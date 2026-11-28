@@ -169,7 +169,7 @@ const AgendaItemCardBase: React.FC<AgendaItemCardProps> = ({
     "Sessão de Tratamento": "border-l-[#F97316]",
   };
 
-  const exames = examesAgendados(ag.customData, ag.procedimentoSigtap, ag.nomeProcedimento);
+  const exames = React.useMemo(()=>examesAgendados(ag.customData, ag.procedimentoSigtap, ag.nomeProcedimento),[ag.customData,ag.procedimentoSigtap,ag.nomeProcedimento]);
   return (
     <React.Fragment>
       {showMorningDivider && (

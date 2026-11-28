@@ -175,6 +175,22 @@ describe('Check-in Expresso: recepção e teclado', () => {
     await waitFor(() => expect(input).toHaveValue(''));
   });
 
+  it("check-in com procedimento pendente não confirma chegada até salvar; depois usa a mesma RPC",async()=>{
+    const input=await openQuickCheckin();fireEvent.change(input,{target:{value:"PACIENTE"}});
+    await screen.findByRole("button",{name:/Confirmar Chegada Agora/});
+    fireEvent.click(screen.getByRole("button",{name:"Adicionar exame ou procedimento"}));
+    fireEvent.click(screen.getByRole("button",{name:"Selecionar exame teste"}));
+    expect(screen.getByRole("button",{name:/Confirmar Chegada Agora/})).toBeDisabled();
+    fireEvent.keyDown(input,{key:"Enter"});expect(f.rpc).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button",{name:"Salvar procedimentos"}));
+    await waitFor(()=>expect(screen.getByRole("button",{name:/Confirmar Chegada Agora/})).toBeEnabled());
+    expect(screen.getByRole("button",{name:"Remover EXAME TESTE"})).toBeTruthy();
+    expect(f.rpc).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button",{name:/Confirmar Chegada Agora/}));
+    await waitFor(()=>expect(f.rpc).toHaveBeenCalledWith("confirmar_chegada_atendimento",expect.objectContaining({p_agendamento_id:"ag1"})));
+    expect(f.rpc).toHaveBeenCalledTimes(1);
+  });
+
   it('navega por ArrowDown e Enter para selecionar; Enter seguinte confirma', async () => {
     f.patients = [
       { id: 'p1', nome: 'PACIENTE TESTE', criadoEm: '', cpf: '', cns: '' },

@@ -23,5 +23,7 @@ export async function saveAppointmentPlannedProcedures(target:ProcedureTarget,or
  for(const key of ["custom_data","procedimento_sigtap","nome_procedimento"] as const)q=guard(q,key,row[key]);
  const saved=await q.select(columns).maybeSingle();
  if(saved.error||!saved.data||saved.data.id!==row.id)throw Error(saved.error?.message||"O agendamento mudou ou não há permissão para salvar. Atualize e confira antes de tentar novamente.");
- return saved.data as Row;
+ const confirmed=saved.data as Row;
+ if(!samePlannedProcedures(examesAgendados(confirmed.custom_data,confirmed.procedimento_sigtap||"",confirmed.nome_procedimento||""),patch.custom_data.procedimentos_agendados)||confirmed.procedimento_sigtap!==patch.procedimento_sigtap||confirmed.nome_procedimento!==patch.nome_procedimento)throw Error("O servidor não confirmou a lista de procedimentos esperada. Reabra o agendamento para conferir.");
+ return confirmed;
 }
