@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import { buildAdmissionPlan, defaultAdmissionOptions, reviewAdmissionCycles, type ExistingAdmissionCycle, type ExistingAdmissionSession } from "./treatmentAdmissionPlanning";
+import type { CapacityPlanningInput } from "./treatmentCapacityPlanning";
+import { addDaysToDateStr } from "./utils";
+const p={id:"p",unitId:"u",name:"Profissional",profession:"Fisioterapeuta",appointmentDurationMinutes:30};
+const base=():CapacityPlanningInput=>({today:"2026-11-30",endDate:"2027-04-01",periodDates:Array.from({length:123},(_,i)=>addDaysToDateStr("2026-11-30",i)),professionals:[p],availabilities:[{professionalId:"p",unitId:"u",startDate:"2026-11-30",endDate:"2027-04-01",weekdays:[1,3],vacanciesPerDay:2,vacanciesPerHour:0,startTime:"08:00",endTime:"11:00"}],appointments:[],blocks:[],externalQuotas:[],pendingSessions:[],queueDemand:[]});
+const opts={...defaultAdmissionOptions(p.profession,30,[1,3]),includeEvaluation:true};
+const cycle:ExistingAdmissionCycle={id:"c",patient_id:"patient",professional_id:"p",unit_id:"u",status:"em_andamento",total_sessions:2,sessions_done:0,frequency:"2x_semana",start_date:"2026-11-30",end_date_predicted:"2026-12-02"};
+const session=(n:number,date:string|null):ExistingAdmissionSession=>({cycle_id:"c",patient_id:"patient",professional_id:"p",session_number:n,status:"pendente_agendamento",scheduled_date:date,appointment_id:null});
+describe("projeção de admissões sem gravar ou duplicar vagas",()=>{
+  it("usa 12 apenas para fisio e seis para outras profissões",()=>{
+    expect(opts.sessions).toBe(12);expect(defaultAdmissionOptions("Fonoaudiologia",30,[1]).sessions).toBe(6);
+  });
+  it("simula avaliação mais todas as sessões e conserva cada vaga na grade virtual",()=>{
+    const input=base();const before=JSON.stringify(input);
+    const result=buildAdmissionPlan(input,p,[],[],opts,0);
+    expect(result.recommended).toBeGreaterThan(0);
+    for(const plan of result.plans) {
+      expect(plan.sessions).toHaveLength(12);expect(new Set(plan.sessions.map(s=>s.date)).size).toBe(12);
+      expect(plan.evaluation!.date<plan.start).toBe(true);expect(plan.start<=result.admissionEnd).toBe(true);
+      expect(plan.end).toBe(plan.sessions[11].date);
+    }
+    expect(result.days.reduce((n,s)=>n+s.projected,0)).toBe(result.plans.length*13);
+    expect(result.days.every(s=>s.remaining>=0&&s.available===s.projected+s.remaining+s.backlogBuffer+s.margin)).toBe(true);
+    expect(JSON.stringify(input)).toBe(before);
+  });
+  it("preserva sessões datadas e não anuncia recomendação se houver pendências sem cobertura",()=>{
+    const input=base();const result=buildAdmissionPlan(input,p,[cycle],[session(1,"2026-11-30"),session(2,null)],opts,0);
+    expect(result.unresolved).toBe(1);expect(result.recommended).toBeNull();
+    expect(result.days.find(s=>s.date==="2026-11-30")?.available).toBe(1);
+    expect(result.days.reduce((n,s)=>n+s.backlogBuffer,0)).toBe(1);
+  });
+  it("não desconta duas vezes um vínculo válido e detecta vínculo divergente",()=>{
+    const input=base();input.appointments=[{id:"a",professionalId:"p",unitId:"u",date:"2026-11-30",time:"08:00",status:"confirmado"}];
+    const linked={...session(1,"2026-11-30"),status:"agendada",appointment_id:"a"};
+    const coverage=reviewAdmissionCycles(input,p,[cycle],[linked,session(2,"2026-12-02")]);
+    expect(coverage.reviews[0]).toMatchObject({booked:1,datedPending:1,unresolved:0});
+    expect(coverage.pending).toHaveLength(1);
+    expect(reviewAdmissionCycles(input,p,[cycle],[{...linked,scheduled_date:"2026-12-02"},session(2,"2026-12-07")]).reviews[0].review).toBe(true);
+  });
+  it("ignora outro profissional/unidade, respeita bloqueios e sinaliza horizonte insuficiente",()=>{
+    const input=base();input.blocks=[{startDate:"2026-12-02",endDate:"2026-12-02",allDay:true,unitId:"u"}];
+    const result=buildAdmissionPlan(input,p,[{...cycle,unit_id:"other"}],[],opts,0);
+    expect(result.cycles).toHaveLength(0);expect(result.days.some(d=>d.date==="2026-12-02")).toBe(false);
+    input.endDate="2026-12-10";expect(buildAdmissionPlan(input,p,[],[],opts,0).recommended).toBeNull();
+  });
+});

@@ -1,0 +1,177 @@
+import { statusOcupaVaga } from "./appointmentCapacity";
+import { isActiveTreatmentCycleStatus } from "./treatmentCycleStatus";
+import { planInitialEvaluations, type CapacityPlanningInput, type CapacityPlanningProfessionalInput, type EvaluationSlot } from "./treatmentCapacityPlanning";
+import { getDefaultSessionsByProfession } from "./treatmentSessionDefaults";
+import { addDaysToDateStr, isoDayOfWeek } from "./utils";
+import type { PendingTreatmentSessionInput } from "./treatmentCapacityAnalytics";
+
+export type AdmissionShift = "Manhã" | "Tarde" | "Noite";
+export type AdmissionSlot = { date: string; time: string; shift: AdmissionShift };
+export type ExistingAdmissionCycle = {
+  id: string; patient_id: string; professional_id: string; unit_id: string; status: string;
+  total_sessions: number; sessions_done: number; frequency: string; start_date: string | null; end_date_predicted: string | null;
+};
+export type ExistingAdmissionSession = {
+  cycle_id: string; patient_id: string; professional_id: string; session_number: number; status: string; scheduled_date: string | null; appointment_id: string | null;
+};
+export type ActiveCycleReview = {
+  cycleId: string; patientId: string; total: number; done: number; remaining: number; status: string; frequency: string;
+  start: string | null; predictedEnd: string | null; lastKnownDate: string | null; booked: number; datedPending: number;
+  unresolved: number; review: boolean; sessions: Array<{number:number; date:string|null; time:string|null; status:string}>;
+};
+export type AdmissionOptions = { admissionDays: number; sessions: number; weekdays: number[]; marginPercent: number; shift: AdmissionShift | "qualquer"; includeEvaluation: boolean };
+export type NewAdmission = { number: number; evaluation: AdmissionSlot | null; start: string; end: string; sessions: AdmissionSlot[]; skippedDates: number };
+export type AdmissionDay = { date: string; shift: AdmissionShift; time: string; available: number; backlogBuffer: number; margin: number; projected: number; remaining: number };
+export type AdmissionResult = {
+  professional: CapacityPlanningProfessionalInput; options: AdmissionOptions; start: string; admissionEnd: string; forecastEnd: string;
+  cycles: ActiveCycleReview[]; patients: number; unresolved: number; pointSlots: number; potential: number; recommended: number | null;
+  plans: NewAdmission[]; days: AdmissionDay[]; state: "projetado" | "revisão" | "insuficiente"; reasons: string[]; capped: boolean;
+};
+const shiftOf = (time: string): AdmissionShift => time < "12:00" ? "Manhã" : time < "18:00" ? "Tarde" : "Noite";
+const keyOf = (date:string, time:string) => date + "|" + time;
+const validDate = (date:string|null|undefined): date is string => !!date && /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date+"T12:00:00Z")) && new Date(date+"T12:00:00Z").toISOString().slice(0,10) === date;
+export const defaultAdmissionOptions = (profession:string, days:number, weekdays:number[]): AdmissionOptions => ({
+  admissionDays: days, sessions:getDefaultSessionsByProfession(profession), weekdays, marginPercent:0, shift:"qualquer", includeEvaluation:true,
+});
+
+/** A linked session is protected by the live appointment only if its exact identity and date match. */
+export function reviewAdmissionCycles(input: CapacityPlanningInput, p: CapacityPlanningProfessionalInput, cycles: ExistingAdmissionCycle[], sessions: ExistingAdmissionSession[]) {
+  const scoped = cycles.filter(c=>c.professional_id===p.id && c.unit_id===p.unitId && isActiveTreatmentCycleStatus(c.status));
+  const byCycle = new Map<string,ExistingAdmissionSession[]>();
+  for (const s of sessions) { const rows=byCycle.get(s.cycle_id)||[]; rows.push(s); byCycle.set(s.cycle_id,rows); }
+  const bookedById = new Map(input.appointments.filter(a=>a.id && a.professionalId===p.id && a.unitId===p.unitId && statusOcupaVaga(a.status)).map(a=>[a.id!,a]));
+  const claimed = new Set<string>();
+  const pending: PendingTreatmentSessionInput[] = [];
+  const reviews: ActiveCycleReview[] = [];
+  for(const c of scoped) {
+    const rows=byCycle.get(c.id)||[];
+    const total=Number(c.total_sessions), done=Number(c.sessions_done);
+    const validCounts=Number.isInteger(total)&&total>0&&Number.isInteger(done)&&done>=0&&done<=total;
+    const remaining=validCounts?total-done:0;
+    let review=!validCounts || rows.length!==total;
+    let booked=0, datedPending=0, covered=0;
+    const seen = new Set<number>(), coveredDates = new Set<string>();
+    const detail:ActiveCycleReview["sessions"]=[];
+    for(const s of [...rows].sort((a,b)=>a.session_number-b.session_number)) {
+      const same=s.patient_id===c.patient_id && s.professional_id===p.id;
+      const unique=Number.isInteger(s.session_number)&&s.session_number>=1&&s.session_number<=total&&!seen.has(s.session_number);
+      seen.add(s.session_number);
+      if(!same||!unique) review=true;
+      const date=validDate(s.scheduled_date)?s.scheduled_date:null;
+      const appointment=s.appointment_id?bookedById.get(s.appointment_id):undefined;
+      const isLinked=!!appointment && appointment.date===date && !!appointment.time && !claimed.has(s.appointment_id!);
+      detail.push({number:s.session_number,date,time:isLinked?String(appointment!.time).slice(0,5):null,status:s.status});
+      if(s.status==="realizada") continue;
+      if(!same||!unique) continue;
+      if(s.status!=="agendada" && s.status!=="pendente_agendamento") continue;
+      if(!date||date<input.today) continue;
+      if(coveredDates.has(date)) review=true;
+      coveredDates.add(date);
+      if(date>input.endDate) { review=true; continue; }
+      if(isLinked) { claimed.add(s.appointment_id!); booked++; covered++; continue; }
+      if(s.appointment_id || s.status==="agendada") review=true;
+      // Preserve any dated unlinked work as demand even when its link is inconsistent.
+      pending.push({professionalId:p.id,unitId:p.unitId,cycleStatus:"em_andamento",status:"pendente_agendamento",scheduledDate:date,appointmentId:null});
+      datedPending++; covered++;
+    }
+    const unresolved=Math.max(0,remaining-covered);
+    if(unresolved || covered>remaining || rows.filter(s=>s.status==="realizada").length!==done) review=true;
+    const known=detail.map(s=>s.date).filter((s):s is string=>!!s).sort();
+    reviews.push({cycleId:c.id,patientId:c.patient_id,total:validCounts?total:0,done:validCounts?done:0,remaining,status:c.status,frequency:c.frequency,start:c.start_date,predictedEnd:c.end_date_predicted,lastKnownDate:known[known.length-1]||null,booked,datedPending,unresolved,review,sessions:detail});
+  }
+  return {reviews,pending,unresolved:reviews.reduce((n,c)=>n+c.unresolved,0)};
+}
+
+const MAX_PLANS=200;
+/** Deterministic feasible scenario, not a mathematical maximum or a reservation. */
+export function buildAdmissionPlan(input: CapacityPlanningInput,p:CapacityPlanningProfessionalInput,cycles:ExistingAdmissionCycle[],sessions:ExistingAdmissionSession[],options:AdmissionOptions,nowMinute:number):AdmissionResult {
+  const o={...options,weekdays:[...new Set(options.weekdays)].sort((a,b)=>a-b)};
+  if(![7,15,30,60,90].includes(o.admissionDays)||!Number.isInteger(o.sessions)||o.sessions<1||o.sessions>200||!o.weekdays.length||o.weekdays.some(d=>!Number.isInteger(d)||d<1||d>6)||!Number.isInteger(o.marginPercent)||o.marginPercent<0||o.marginPercent>50) throw Error("Parâmetros de admissão inválidos.");
+  if(!input.professionals.some(x=>x.id===p.id&&x.unitId===p.unitId)) throw Error("Profissional fora do escopo.");
+  const admissionEnd=addDaysToDateStr(input.today,o.admissionDays-1);
+  const days=Math.min(365,Math.max(0,Math.round((Date.parse(input.endDate+"T00:00:00Z")-Date.parse(input.today+"T00:00:00Z"))/86400000)+1));
+  const forecastEnd=days>0?addDaysToDateStr(input.today,days-1):input.today;
+  const reviewed=reviewAdmissionCycles({...input,endDate:forecastEnd},p,cycles,sessions);
+  const reasons:string[]=[];
+  if(days<o.admissionDays) reasons.push("A janela carregada não cobre o período de admissão.");
+  if(reviewed.unresolved) reasons.push(reviewed.unresolved+" sessão(ões) restantes sem cobertura futura verificável. O cenário desconta uma reserva virtual para esse estoque; a distribuição real precisa ser conferida.");
+  if(reviewed.reviews.some(c=>c.review)) reasons.push("Há ciclos com dados, vínculos ou quantidades que exigem conferência.");
+  if(input.professionals.some(x=>x.id===p.id&&x.unitId!==p.unitId)) reasons.push("Profissional possui grade em mais de uma unidade no escopo. Conferir a compatibilidade antes de confirmar admissões.");
+  // Preserve every original dated pending row not represented by the independently read cycle set:
+  // a mismatch means the snapshot changed and is not a basis for an unconditional recommendation.
+  const original=input.pendingSessions.filter(s=>s.professionalId===p.id&&s.unitId===p.unitId&&s.status==="pendente_agendamento"&&!s.appointmentId);
+  const pendingCounts=new Map<string,number>();
+  for(const s of reviewed.pending) if(s.scheduledDate) pendingCounts.set(s.scheduledDate,(pendingCounts.get(s.scheduledDate)||0)+1);
+  const originalCounts=new Map<string,number>();
+  for(const s of original) if(s.scheduledDate&&s.scheduledDate>=input.today&&s.scheduledDate<=forecastEnd) originalCounts.set(s.scheduledDate,(originalCounts.get(s.scheduledDate)||0)+1);
+  const protectedPending=[...reviewed.pending];
+  for(const [date,count] of originalCounts) for(let i=pendingCounts.get(date)||0;i<count;i++) {
+    protectedPending.push({professionalId:p.id,unitId:p.unitId,cycleStatus:"em_andamento",status:"pendente_agendamento",scheduledDate:date,appointmentId:null});
+    if(!reasons.includes("As sessões pendentes mudaram desde a carga da grade; atualize os dados.")) reasons.push("As sessões pendentes mudaram desde a carga da grade; atualize os dados.");
+  }
+  const oldUndated=original.filter(s=>!s.scheduledDate||s.scheduledDate<input.today).length;
+  const unresolved=Math.max(reviewed.unresolved,oldUndated);
+  if(oldUndated>reviewed.unresolved) reasons.push("Há pendências anteriores não reconciliadas; atualize a análise.");
+  const scoped={...input,endDate:forecastEnd,pendingSessions:protectedPending};
+  const baseline=planInitialEvaluations(scoped,p,Math.max(1,days),nowMinute);
+  if(baseline.review) reasons.push("A grade contém conflitos, cotas ou pendências que exigem revisão; horários não comprovados foram excluídos.");
+  const offers=[...baseline.offers].sort((a,b)=>a.date.localeCompare(b.date)||a.time.localeCompare(b.time));
+  const ledger=new Map<string,AdmissionDay>();
+  for(const s of offers) {
+    const k=keyOf(s.date,s.time);
+    if(ledger.has(k)) { if(!reasons.includes("A grade contém horários repetidos.")) reasons.push("A grade contém horários repetidos."); continue; }
+    ledger.set(k,{date:s.date,time:s.time,shift:shiftOf(s.time),available:s.count,backlogBuffer:0,margin:0,projected:0,remaining:s.count});
+  }
+  const entries=[...ledger.values()];
+  const pointSlots=entries.filter(s=>s.date<=admissionEnd).reduce((n,s)=>n+s.available,0);
+  // A date-less backlog has no known cadence. Reserve a virtual budget, but never promote
+  // the resulting scenario to an unconditional recommendation.
+  let backlog=unresolved;
+  for(const s of entries) {const n=Math.min(backlog,s.remaining);s.backlogBuffer=n;s.remaining-=n;backlog-=n;if(!backlog)break;}
+  if(backlog>0) reasons.push("O estoque sem cobertura supera a capacidade disponível na janela.");
+  // Reserve a per-day budget, not ceil per slot (which would discard every singleton).
+  const byDate=new Map<string,AdmissionDay[]>();
+  for(const s of entries) {const day=byDate.get(s.date)||[];day.push(s);byDate.set(s.date,day);}
+  for(const day of byDate.values()) {
+    let reserve=Math.ceil(day.reduce((n,s)=>n+s.remaining,0)*o.marginPercent/100);
+    for(const s of [...day].reverse()) {const n=Math.min(reserve,s.remaining);s.margin=n;s.remaining-=n;reserve-=n;if(!reserve)break;}
+  }
+  const allowed=(s:AdmissionDay)=>s.remaining>0&&(o.shift==="qualquer"||s.shift===o.shift);
+  const plans:NewAdmission[]=[];
+  // For each admission, require a separate earlier evaluation (if selected), unique dates,
+  // a consistent shift, and all prescribed sessions within the loaded grade.
+  // The bounded search allows skipped selected weekdays, at most 14 calendar days of delay
+  // beyond the nominal treatment length. It is an explicit planning assumption.
+  for(const candidate of entries) {
+    if(candidate.date>admissionEnd||plans.length>=MAX_PLANS) break;
+    while(allowed(candidate)&&plans.length<MAX_PLANS) {
+      const chosen:AdmissionDay[]=[];
+      let skipped=0;
+      const firstPossible=o.includeEvaluation?addDaysToDateStr(candidate.date,1):candidate.date;
+      const deadline=addDaysToDateStr(firstPossible,Math.ceil(o.sessions/o.weekdays.length)*7+14);
+      const shift=candidate.shift;
+      if(!o.includeEvaluation&&!o.weekdays.includes(isoDayOfWeek(candidate.date))) break;
+      let lastStart=addDaysToDateStr(firstPossible,14);
+      if(lastStart>admissionEnd)lastStart=admissionEnd;
+      for(const [date,day] of byDate) {
+        if(date<firstPossible||date>deadline||!o.weekdays.includes(isoDayOfWeek(date))) continue;
+        if(!chosen.length&&date>lastStart) break;
+        const slot=!o.includeEvaluation&&!chosen.length&&date===candidate.date?candidate:
+          day.find(s=>allowed(s)&&s.shift===shift&&s.time===candidate.time)||day.find(s=>allowed(s)&&s.shift===shift);
+        if(!slot) {skipped++;continue;}
+        chosen.push(slot);
+        if(chosen.length===o.sessions)break;
+      }
+      if(chosen.length!==o.sessions)break;
+      const evaluation=o.includeEvaluation?candidate:null;
+      for(const s of [...(evaluation?[evaluation]:[]),...chosen]) {s.remaining--;s.projected++;}
+      const toSlot=(s:AdmissionDay):AdmissionSlot=>({date:s.date,time:s.time,shift:s.shift});
+      plans.push({number:plans.length+1,evaluation:evaluation?toSlot(evaluation):null,start:chosen[0].date,end:chosen[chosen.length-1].date,sessions:chosen.map(toSlot),skippedDates:skipped});
+    }
+  }
+  const nominalEnd=addDaysToDateStr(admissionEnd,Math.ceil(o.sessions/o.weekdays.length)*7+14);
+  if(forecastEnd<nominalEnd) reasons.push("A projeção termina antes da janela conservadora necessária para testar todos os inícios. Amplie a análise para avaliar mais oportunidades.");
+  const capped=plans.length===MAX_PLANS;
+  if(capped) reasons.push("Limite técnico de 200 planos simulados nesta análise; o resultado não é o teto máximo.");
+  return {professional:p,options:o,start:input.today,admissionEnd,forecastEnd,cycles:reviewed.reviews,patients:new Set(reviewed.reviews.map(c=>c.patientId)).size,unresolved,pointSlots,potential:plans.length,recommended:reasons.length?null:plans.length,plans,days:entries,state:reasons.length?"revisão":plans.length?"projetado":"insuficiente",reasons,capped};
+}
