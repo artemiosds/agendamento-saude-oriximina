@@ -47,7 +47,7 @@ describe("planejamento de admissões integrado",()=>{
   const {view,props}=setup(true);
   fireEvent.click(screen.getByRole("checkbox",{name:/Consultar nomes dos pacientes/}));
   fireEvent.click(screen.getByRole("button",{name:"Simular novas admissões"}));
-  await screen.findByText(/Nome autorizado de teste/);
+  await screen.findByRole("button",{name:/Nome autorizado de teste/});
   expect(mock.filters).toContainEqual(["pacientes","eq","unidade_id","u1"]);
   expect(mock.filters).toContainEqual(["pacientes","in","id",["patient1"]]);
   view.rerender(<TreatmentAdmissionPanel {...props} maySeeNames={false}/>);

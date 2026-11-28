@@ -44,6 +44,8 @@ describe("projeção de admissões sem gravar ou duplicar vagas",()=>{
     const coverage=reviewAdmissionCycles(input,p,[cycle],[linked,session(2,"2026-12-02")]);
     expect(coverage.reviews[0]).toMatchObject({booked:1,datedPending:1,unresolved:0});
     expect(coverage.pending).toHaveLength(1);
+    expect(coverage.reviews[0].sessions[0]).toMatchObject({verified:true,time:"08:00"});
+    expect(coverage.reviews[0].sessions[1]).toMatchObject({verified:false,time:null});
     expect(reviewAdmissionCycles(input,p,[cycle],[{...linked,scheduled_date:"2026-12-02"},session(2,"2026-12-07")]).reviews[0].review).toBe(true);
   });
   it("ignora outro profissional/unidade, respeita bloqueios e sinaliza horizonte insuficiente",()=>{
@@ -125,4 +127,13 @@ it("encontra ciclos em dias alternativos quando a seleção inicial não comport
   expect(r.search?.baselineCount).toBe(0);expect(r.potential).toBeGreaterThan(0);
   expect(r.plans.every(plan=>plan.sessions.every(s=>[2,4].includes(new Date(s.date+"T12:00:00Z").getUTCDay())))).toBe(true);
   expect(r.days.reduce((n,d)=>n+d.projected,0)).toBe(r.potential*6);
+});
+
+it("não exibe data ou horário de sessão com identidade divergente no detalhamento",()=>{
+ const input=base();
+ input.appointments=[{id:"a",patientId:"patient",professionalId:"p",unitId:"u",date:"2026-11-30",time:"08:00",status:"confirmado"}];
+ const row={...session(1,"2026-11-30"),patient_id:"terceiro",status:"agendada",appointment_id:"a"};
+ const c=reviewAdmissionCycles(input,p,[cycle],[row,session(2,"2026-12-02")]).reviews[0];
+ expect(c.review).toBe(true);expect(c.sessions[0]).toMatchObject({date:null,time:null,status:"vinculo_inconsistente",verified:false});
+ expect(c.unresolved).toBe(1);
 });

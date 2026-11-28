@@ -10,7 +10,7 @@ export const TIMELINE_KINDS:Record<TimelineKind,{short:string;label:string;color
   evaluation:{short:"E",label:"Avaliação sugerida",color:"#cffafe",ink:"#155e75"},
   proposed:{short:"N",label:"Sessão de novo ciclo simulada",color:"#ccfbf1",ink:"#115e59"},
 };
-export const timelineNote="A faixa representa o intervalo cadastrado ou simulado, não ocupação diária. Somente os marcadores representam sessões registradas ou propostas. Término cadastrado é previsão, não alta; proposta não é reserva. Datas anteriores e posteriores ao recorte são sinalizadas, e sessões sem data não são inventadas.";
+export const timelineNote="A faixa representa o intervalo cadastrado ou simulado, não ocupação diária. Somente os marcadores representam sessões registradas ou propostas. Término cadastrado é previsão, não alta; proposta não é reserva. Datas anteriores e posteriores ao recorte são sinalizadas, e sessões sem data não são inventadas. Para ciclos atuais, as datas são as registradas nas sessões, não necessariamente a data efetiva de realização.";
 export type TimelineEvent={date:string|null;time:string|null;kind:TimelineKind;label:string};
 export type TimelineRow={key:string;label:string;group:"current"|"new";start:string|null;end:string|null;lastKnown:string|null;progress:string;remaining:number;unresolved:number;review:boolean;events:TimelineEvent[]};
 export type TimelineColumn={start:string;end:string;future:boolean;afterAdmission:boolean;crossesAdmissionEnd:boolean};
