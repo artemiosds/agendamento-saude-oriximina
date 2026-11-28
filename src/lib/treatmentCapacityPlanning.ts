@@ -48,6 +48,7 @@ export interface CapacityPlanningAvailabilityInput extends CapacityAvailabilityI
 
 export interface CapacityPlanningAppointmentInput extends CapacityAppointmentInput {
   id?: string;
+  patientId?: string;
   origin?: string | null;
 }
 

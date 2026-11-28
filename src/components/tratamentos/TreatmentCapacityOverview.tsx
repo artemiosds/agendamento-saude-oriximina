@@ -1,4 +1,5 @@
 import RegulationCockpit from "./RegulationCockpit";
+import TreatmentAdmissionPanel from "./TreatmentAdmissionPanel";
 import MapaVagasSemanalPrint from "./MapaVagasSemanalPrint";
 import { resolveProfessionalCbo } from "@/lib/sigtapClinicalValidation";
 import { statusOcupaVaga } from "@/lib/appointmentCapacity";
@@ -455,6 +456,8 @@ export default function TreatmentCapacityOverview({ onCreateFromSimulation }: Pr
           }));
 
         const appointments: CapacityPlanningAppointmentInput[] = appointmentRows.map((row) => ({
+          id: String(row.id || ""),
+          patientId: String(row.paciente_id || ""),
           professionalId: String(row.profissional_id),
           unitId: String(row.unidade_id),
           date: String(row.data || ""),
@@ -774,7 +777,7 @@ export default function TreatmentCapacityOverview({ onCreateFromSimulation }: Pr
   return (
     <section className="clinical-premium space-y-3 p-3" aria-label="Visão de capacidade e demanda">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex items-center gap-3 flex-1 min-w-0"><span className="clinical-dock-icon clinical-tone-teal"><Users className="w-4 h-4"/></span><div className="min-w-0"><h2 className="text-sm font-semibold">Capacidade e demanda</h2><p className="text-xs text-muted-foreground">Vagas para avaliação inicial e carga assistencial por unidade e profissional.</p></div></div>
+        <div className="flex items-center gap-3 flex-1 min-w-0"><span className="clinical-dock-icon clinical-tone-teal"><Users className="w-4 h-4"/></span><div className="min-w-0"><h2 className="text-sm font-semibold">Capacidade e demanda</h2><p className="text-xs text-muted-foreground">Mapa de vagas, ciclos em andamento e planejamento de novas admissões por unidade e profissional.</p></div></div>
         <div className="flex flex-wrap gap-2">
           {isOpen && !loading && !error && cycleCapacityInput && <MapaVagasSemanalPrint input={cycleCapacityInput} professionals={operationalProfessionals} loadedAt={loadedAt} periodDays={Number(loadedPeriodDays)} disabled={isRefreshing || loadedPeriodDays !== periodDays} />}
           {isOpen && (
@@ -873,6 +876,11 @@ export default function TreatmentCapacityOverview({ onCreateFromSimulation }: Pr
         </div>
       ) : snapshot ? (
         <>
+          {cycleCapacityInput && <TreatmentAdmissionPanel input={cycleCapacityInput} professionals={operationalProfessionals}
+            periodDays={Number(loadedPeriodDays)} loadedAt={loadedAt} disabled={isRefreshing || !!error || permissionsLoading || loadedPeriodDays !== periodDays}
+            maySeeNames={!!user && ["master","profissional","gestao","coordenador"].includes(user.role) && !permissionsLoading && hasPermission("tratamento","can_view") && hasPermission("pacientes","can_view")}
+            scopeKey={JSON.stringify([user?.id,user?.role,isGlobalAdmin,unitFilter,userUnidadeId])}
+            onExtendForecast={(days)=>setRequestedForecastDays(value=>Math.max(value,days))} />}
           {cycleCapacityInput && <RegulationCockpit input={cycleCapacityInput} period={Number(loadedPeriodDays)} professionals={operationalProfessionals}
             queueAvailable={queueReadStatus === "available"} canSchedule={!!user && ["recepcao","master","gestao","coordenador"].includes(user.role) && hasPermission("agenda","can_view") && hasPermission("agenda","can_create")} />}
           <details className="space-y-4"><summary className="cursor-pointer font-semibold">Ver Detalhamento Técnico e Auditoria de Capacidade</summary>

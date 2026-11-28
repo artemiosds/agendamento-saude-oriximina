@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildAdmissionPlan, defaultAdmissionOptions, reviewAdmissionCycles, type ExistingAdmissionCycle, type ExistingAdmissionSession } from "./treatmentAdmissionPlanning";
+import { buildAdmissionPlan, defaultAdmissionOptions, reviewAdmissionCycles, summarizeAdmissionWeeks, type ExistingAdmissionCycle, type ExistingAdmissionSession } from "./treatmentAdmissionPlanning";
 import type { CapacityPlanningInput } from "./treatmentCapacityPlanning";
 import { addDaysToDateStr } from "./utils";
 const p={id:"p",unitId:"u",name:"Profissional",profession:"Fisioterapeuta",appointmentDurationMinutes:30};
@@ -23,6 +23,10 @@ describe("projeção de admissões sem gravar ou duplicar vagas",()=>{
     expect(result.days.reduce((n,s)=>n+s.projected,0)).toBe(result.plans.length*13);
     expect(result.days.every(s=>s.remaining>=0&&s.available===s.projected+s.remaining+s.backlogBuffer+s.margin)).toBe(true);
     expect(JSON.stringify(input)).toBe(before);
+    const weeks=summarizeAdmissionWeeks(result);
+    expect(weeks.reduce((n,w)=>n+w.starts,0)).toBe(result.plans.length);
+    expect(weeks.reduce((n,w)=>n+w.projected,0)).toBe(result.plans.length*13);
+    expect(weeks.every(w=>w.free===w.projected+w.reserved+w.remaining)).toBe(true);
   });
   it("preserva sessões datadas e não anuncia recomendação se houver pendências sem cobertura",()=>{
     const input=base();const result=buildAdmissionPlan(input,p,[cycle],[session(1,"2026-11-30"),session(2,null)],opts,0);
@@ -31,7 +35,7 @@ describe("projeção de admissões sem gravar ou duplicar vagas",()=>{
     expect(result.days.reduce((n,s)=>n+s.backlogBuffer,0)).toBe(1);
   });
   it("não desconta duas vezes um vínculo válido e detecta vínculo divergente",()=>{
-    const input=base();input.appointments=[{id:"a",professionalId:"p",unitId:"u",date:"2026-11-30",time:"08:00",status:"confirmado"}];
+    const input=base();input.appointments=[{id:"a",patientId:"patient",professionalId:"p",unitId:"u",date:"2026-11-30",time:"08:00",status:"confirmado"}];
     const linked={...session(1,"2026-11-30"),status:"agendada",appointment_id:"a"};
     const coverage=reviewAdmissionCycles(input,p,[cycle],[linked,session(2,"2026-12-02")]);
     expect(coverage.reviews[0]).toMatchObject({booked:1,datedPending:1,unresolved:0});

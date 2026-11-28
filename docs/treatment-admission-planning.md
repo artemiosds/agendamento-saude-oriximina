@@ -1,0 +1,16 @@
+# Planejamento de admissões — metodologia e homologação
+
+- A janela de admissões é a seleção de 7/15/30/60/90 dias do módulo. A grade futura é ampliável até 365 dias para esta análise, separada do simulador individual já existente.
+- Padrão institucional editável: Fisioterapia 12 sessões; demais profissões 6. Frequência semanal e dias de preferência são parâmetros de cenário, não prescrição. A avaliação inicial separada é incluída por padrão.
+- A simulação começa por uma vaga de avaliação (se selecionada), busca o início do ciclo dentro da janela escolhida e consome as sessões completas em datas distintas, no mesmo turno, preferindo o mesmo horário. Pode pular dias sem encaixe, com tolerância de 14 dias além da duração nominal. Cada vaga é descontada apenas na grade virtual.
+- A consulta do ciclo usa o profissional e a unidade selecionados, estados ativos existentes, todas as sessões mínimas necessárias, e concilia o vínculo com o agendamento carregado por id, paciente, profissional, unidade e data. A consulta não altera nada no banco.
+- Pendências com data protegem vagas. Estoque sem cobertura é descontado como orçamento virtual, não como compromisso real por data; divergência, sobreposição de unidade conhecida, conflito, cota incerta ou horizonte incompleto tornam o cenário condicional. A recomendação fica não confirmada mesmo quando há propostas para orientar a revisão.
+- O resultado é um cenário viável encontrado por busca cronológica, não uma prova de teto máximo. Limite de 200 propostas por profissional e 365 dias; não promete novas grades, altas ou liberação por previsão de término.
+- A impressão usa o mesmo resultado, com cabeçalho/rodapé institucional. Modelo gerencial por profissional, operacional e completo. O mapa tradicional permanece intacto. Nomes só são buscados mediante opção explícita, perfil autorizado, permissões de pacientes e tratamento e filtros de IDs/unidade; relatórios gerenciais e operacionais nunca recebem nomes.
+- Não há migration, alteração de RLS, agendamento automático, gravação de ciclo, mudança na fila ou bloqueio de recepção.
+
+## Homologação a realizar
+- Rodar Vitest e TypeScript e conferir CI.
+- Testar cenário vazio, lotado, grade com 1/2 dias semanais, sábado, bloqueio parcial e integral, cotas externas, 30/60/90 dias, sessões datadas e sem data, paciente com múltiplos ciclos, concorrência e atualização do snapshot.
+- Conferir permissões reais do Lovable Cloud por perfil; não imprimir dados nominais de pacientes reais para teste. Conferir PDF A4 multipágina, identidade institucional e totais em navegador.
+- A consolidação simultânea de todos os profissionais/unidades, frequências mensais/manuais em lote e uma auditoria global de conflitos entre unidades não são parte da primeira entrega; manter o simulador individual e escopo por profissional até validação dessas extensões.

@@ -1,6 +1,6 @@
 import { statusOcupaVaga } from "./appointmentCapacity";
 import { isActiveTreatmentCycleStatus } from "./treatmentCycleStatus";
-import { planInitialEvaluations, type CapacityPlanningInput, type CapacityPlanningProfessionalInput, type EvaluationSlot } from "./treatmentCapacityPlanning";
+import { planInitialEvaluations, type CapacityPlanningInput, type CapacityPlanningProfessionalInput } from "./treatmentCapacityPlanning";
 import { getDefaultSessionsByProfession } from "./treatmentSessionDefaults";
 import { addDaysToDateStr, isoDayOfWeek } from "./utils";
 import type { PendingTreatmentSessionInput } from "./treatmentCapacityAnalytics";
@@ -25,7 +25,7 @@ export type AdmissionDay = { date: string; shift: AdmissionShift; time: string; 
 export type AdmissionResult = {
   professional: CapacityPlanningProfessionalInput; options: AdmissionOptions; start: string; admissionEnd: string; forecastEnd: string;
   cycles: ActiveCycleReview[]; patients: number; unresolved: number; pointSlots: number; potential: number; recommended: number | null;
-  plans: NewAdmission[]; days: AdmissionDay[]; state: "projetado" | "revisão" | "insuficiente"; reasons: string[]; capped: boolean;
+  plans: NewAdmission[]; days: AdmissionDay[]; currentBookings: Record<string,number>; currentDatedPending: Record<string,number>; state: "projetado" | "revisão" | "insuficiente"; reasons: string[]; capped: boolean;
 };
 const shiftOf = (time: string): AdmissionShift => time < "12:00" ? "Manhã" : time < "18:00" ? "Tarde" : "Noite";
 const keyOf = (date:string, time:string) => date + "|" + time;
@@ -59,7 +59,7 @@ export function reviewAdmissionCycles(input: CapacityPlanningInput, p: CapacityP
       if(!same||!unique) review=true;
       const date=validDate(s.scheduled_date)?s.scheduled_date:null;
       const appointment=s.appointment_id?bookedById.get(s.appointment_id):undefined;
-      const isLinked=!!appointment && appointment.date===date && !!appointment.time && !claimed.has(s.appointment_id!);
+      const isLinked=!!appointment && appointment.date===date && appointment.patientId===c.patient_id && !!appointment.time && !claimed.has(s.appointment_id!);
       detail.push({number:s.session_number,date,time:isLinked?String(appointment!.time).slice(0,5):null,status:s.status});
       if(s.status==="realizada") continue;
       if(!same||!unique) continue;
@@ -153,9 +153,10 @@ export function buildAdmissionPlan(input: CapacityPlanningInput,p:CapacityPlanni
       if(!o.includeEvaluation&&!o.weekdays.includes(isoDayOfWeek(candidate.date))) break;
       let lastStart=addDaysToDateStr(firstPossible,14);
       if(lastStart>admissionEnd)lastStart=admissionEnd;
-      for(const [date,day] of byDate) {
-        if(date<firstPossible||date>deadline||!o.weekdays.includes(isoDayOfWeek(date))) continue;
+      for(let date=firstPossible;date<=deadline&&date<=forecastEnd;date=addDaysToDateStr(date,1)) {
+        if(!o.weekdays.includes(isoDayOfWeek(date))) continue;
         if(!chosen.length&&date>lastStart) break;
+        const day=byDate.get(date)||[];
         const slot=!o.includeEvaluation&&!chosen.length&&date===candidate.date?candidate:
           day.find(s=>allowed(s)&&s.shift===shift&&s.time===candidate.time)||day.find(s=>allowed(s)&&s.shift===shift);
         if(!slot) {skipped++;continue;}
@@ -173,5 +174,33 @@ export function buildAdmissionPlan(input: CapacityPlanningInput,p:CapacityPlanni
   if(forecastEnd<nominalEnd) reasons.push("A projeção termina antes da janela conservadora necessária para testar todos os inícios. Amplie a análise para avaliar mais oportunidades.");
   const capped=plans.length===MAX_PLANS;
   if(capped) reasons.push("Limite técnico de 200 planos simulados nesta análise; o resultado não é o teto máximo.");
-  return {professional:p,options:o,start:input.today,admissionEnd,forecastEnd,cycles:reviewed.reviews,patients:new Set(reviewed.reviews.map(c=>c.patientId)).size,unresolved,pointSlots,potential:plans.length,recommended:reasons.length?null:plans.length,plans,days:entries,state:reasons.length?"revisão":plans.length?"projetado":"insuficiente",reasons,capped};
+  const currentBookings:Record<string,number>={}, currentDatedPending:Record<string,number>={};
+  for(const a of input.appointments) if(a.professionalId===p.id&&a.unitId===p.unitId&&a.origin!=="externo"&&statusOcupaVaga(a.status)&&a.date>=input.today&&a.date<=forecastEnd) currentBookings[a.date]=(currentBookings[a.date]||0)+1;
+  for(const s of protectedPending) if(s.scheduledDate&&s.scheduledDate>=input.today&&s.scheduledDate<=forecastEnd) currentDatedPending[s.scheduledDate]=(currentDatedPending[s.scheduledDate]||0)+1;
+  return {professional:p,options:o,start:input.today,admissionEnd,forecastEnd,cycles:reviewed.reviews,patients:new Set(reviewed.reviews.map(c=>c.patientId).filter(Boolean)).size,unresolved,pointSlots,potential:plans.length,recommended:reasons.length?null:plans.length,plans,days:entries,currentBookings,currentDatedPending,state:reasons.length?"revisão":plans.length?"projetado":"insuficiente",reasons,capped};
+}
+
+export type AdmissionWeek = {start:string; end:string; booked:number; pending:number; free:number; projected:number; reserved:number; remaining:number; starts:number; evaluations:number};
+export function summarizeAdmissionWeeks(result:AdmissionResult):AdmissionWeek[] {
+  const weeks:AdmissionWeek[]=[];
+  const indexByDate=new Map<string,AdmissionWeek>();
+  for(let start=result.start;start<=result.forecastEnd;start=addDaysToDateStr(start,7)) {
+    const end=[addDaysToDateStr(start,6),result.forecastEnd].sort()[0];
+    const week:AdmissionWeek={start,end,booked:0,pending:0,free:0,projected:0,reserved:0,remaining:0,starts:0,evaluations:0};
+    weeks.push(week);
+    for(let day=start;day<=end;day=addDaysToDateStr(day,1)) {
+      indexByDate.set(day,week);week.booked+=result.currentBookings[day]||0;week.pending+=result.currentDatedPending[day]||0;
+    }
+  }
+  for(const day of result.days) {const w=indexByDate.get(day.date);if(w){w.free+=day.available;w.projected+=day.projected;w.reserved+=day.backlogBuffer+day.margin;w.remaining+=day.remaining;}}
+  for(const p of result.plans) {const w=indexByDate.get(p.start);if(w)w.starts++;if(p.evaluation){const e=indexByDate.get(p.evaluation.date);if(e)e.evaluations++;}}
+  return weeks;
+}
+export function admissionCycleLabels(cycles:ActiveCycleReview[],names?:ReadonlyMap<string,string>) {
+  const patientNumbers=new Map<string,number>();
+  return cycles.map((c,i)=>{
+    const key=c.patientId||"cycle-"+i;
+    if(!patientNumbers.has(key))patientNumbers.set(key,patientNumbers.size+1);
+    return {cycle:c,label:(names?.get(c.patientId)||"Paciente "+String(patientNumbers.get(key)).padStart(2,"0"))+" · ciclo "+String(i+1).padStart(2,"0")};
+  });
 }
