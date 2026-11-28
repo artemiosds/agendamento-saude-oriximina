@@ -13,6 +13,9 @@ export async function saveAppointmentPlannedProcedures(target:ProcedureTarget,or
  if(!appointmentProcedureEditable(row.tipo,row.status,row.custom_data)||row.tipo!==target.tipo||row.status!==target.status)throw Error("O atendimento mudou em outro terminal. Atualize a Agenda antes de editar.");
  const current=examesAgendados(row.custom_data,row.procedimento_sigtap||"",row.nome_procedimento||"");
  if(!samePlannedProcedures(current,original))throw Error("Os procedimentos foram alterados em outro terminal. Reabra o agendamento para conferir.");
+ const link=await db.from("treatment_sessions").select("id").eq("appointment_id",row.id).limit(1);
+ if(link.error||!Array.isArray(link.data))throw Error("Não foi possível conferir o vínculo com Gestão de Tratamentos.");
+ if(link.data.length)throw Error("Este agendamento pertence a uma sessão de tratamento. Utilize o fluxo próprio.");
  const patch=plannedProcedurePatch(row.custom_data,draft);
  // Existing RLS is authoritative. Compare-and-swap on all fields used for the merge:
  // a competing status, identity, or JSON update cannot silently overwrite data.

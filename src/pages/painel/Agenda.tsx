@@ -2809,7 +2809,7 @@ const Agenda: React.FC = () => {
     if (event.key === "Enter" && !quickConfirming) { event.preventDefault(); if (quickSelected) void handleQuickArrival(); else { const candidate = quickMatches[quickActiveIndex] || (quickMatches.length === 1 ? quickMatches[0] : null); if (candidate) { setQuickSelectedId(candidate.id); setQuickActiveIndex(-1); } } }
   };
   const openQuickPatientConference = () => {
-    if (!quickSelected) return;
+    if (!quickSelected||quickProceduresPending||quickConfirming) return;
     const prof = quickProfessional;
     const unit = unidades.find((u) => u.id === quickSelected.unidadeId);
     setConferenciaModal({
@@ -2943,7 +2943,7 @@ const Agenda: React.FC = () => {
                   <Button type="button" onClick={() => void handleQuickArrival()} disabled={quickConfirming||quickProceduresPending} className="bg-emerald-600 text-white hover:bg-emerald-700">
                     <Zap className="mr-2 h-4 w-4" /> {quickConfirming ? "Confirmando..." : "Confirmar Chegada Agora (Enter)"}
                   </Button>
-                  <Button type="button" variant="outline" onClick={openQuickPatientConference}>
+                  <Button type="button" variant="outline" disabled={quickProceduresPending||quickConfirming} onClick={openQuickPatientConference}>
                     <FileText className="mr-2 h-4 w-4" /> Conferência Completa / Atualizar Dados
                   </Button>
                 </div>

@@ -1060,7 +1060,7 @@ const Triagem: React.FC = () => {
           <DialogHeader className="clinical-hub-hero flex flex-col gap-2 pr-8 space-y-0 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0 flex-1">
               <p className="clinical-hub-eyebrow">Ficha de triagem</p><DialogTitle className="clinical-hub-name font-display break-words">{selectedItem?resolvePaciente(selectedItem.pacienteId,selectedItem.pacienteNome):"Paciente"}</DialogTitle>
-              {selectedItem&&<PlannedProcedureChips items={filaOrdenada.find(x=>x.filaId===selectedItem.filaId&&x.pacienteId===selectedItem.pacienteId&&x.unidadeId===selectedItem.unidadeId)?.procedimentosAgendados||selectedItem.procedimentosAgendados||[]}/> }
+              {selectedItem&&<PlannedProcedureChips items={filaOrdenada.find(x=>x.filaId===selectedItem.filaId&&x.pacienteId===selectedItem.pacienteId&&x.unidadeId===selectedItem.unidadeId)?.procedimentosAgendados||[]}/> }
             </div>
             {selectedItem?.unidadeId && (
               <ChamarPacienteButton

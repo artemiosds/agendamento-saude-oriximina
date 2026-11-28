@@ -166,3 +166,5 @@ it("filtra a fila da Triagem sem renumerar sua posição oficial nem executar a�
   expect(f.rpc).not.toHaveBeenCalled();expect(f.update).not.toHaveBeenCalled();
  }finally{f.ag=original.ag;f.queue=original.queue;f.patients=original.patients;}
 });
+
+it("exibe procedimento agendado somente do vínculo exato da triagem",()=>{const original=f.ag;try{f.ag=[{...original[0],customData:{procedimentos_agendados:[{codigo:"0205010040",nome:"EXAME TESTE"}]}} as any];render(<Triagem/>);expect(screen.getByText("EXAME TESTE")).toBeTruthy();expect(screen.getByText("Procedimentos agendados")).toBeTruthy();expect(f.rpc).not.toHaveBeenCalled();}finally{f.ag=original;}});

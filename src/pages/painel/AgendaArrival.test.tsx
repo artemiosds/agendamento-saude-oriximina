@@ -24,6 +24,7 @@ vi.mock('@/contexts/PacientesContext', () => ({ usePacientes: () => ({ pacientes
 vi.mock('@/contexts/AgendamentosContext', () => ({ useAgendamentos: () => {
   const [agendamentos, set] = useState(f.rows); f.setter = set;
   return { agendamentos, updateAgendamento: f.update, refreshAgendamentos: f.refresh, applyCareFlowAgendamentoUpdate: f.apply,
+    applyPlannedProceduresUpdate: (row:any)=>set(rows=>rows.map(a=>a.id===row.id?{...a,customData:row.custom_data,procedimentoSigtap:row.procedimento_sigtap,nomeProcedimento:row.nome_procedimento}:a)),
     loadAgendaRange: f.loadRange, completeAgendaDates: f.complete,
     loadAgendaExceptions: f.exceptions, setAgendaSelectedDate: f.selected };
 } }));
@@ -91,6 +92,8 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: {
   removeChannel: vi.fn(),
 } }));
 vi.mock("@/hooks/useQueueViewMetadata",()=>({useQueueViewMetadata:(targets:any[])=>({complete:true,map:new Map(targets.map(t=>[t.id,{patient:{dataNascimento:t.patientId==="p2"?"1930-01-01":"1990-01-01"},patientKnown:true,risk:t.patientId==="p3"?"laranja":"",tea:false,known:true}]))})}));
+vi.mock('@/components/documents/SigtapProcedurePicker',()=>({default:({onChange}:any)=><button type="button" onClick={()=>onChange({codigo:'0205010040',nome:'EXAME TESTE'})}>Selecionar exame teste</button>}));
+vi.mock('@/services/appointmentPlannedProcedures',()=>({saveAppointmentPlannedProcedures:vi.fn(async(target:any,_base:any,items:any[])=>({id:target.id,custom_data:{procedimentos_agendados:items},procedimento_sigtap:items[0]?.codigo||'',nome_procedimento:items[0]?.nome||''}))}));
 import Agenda from './Agenda';
 
 beforeEach(() => {
@@ -448,4 +451,15 @@ it("profissional abre em Aptos, mantém seleção manual, e posições não muda
   expect(screen.getByTestId("position-ag1").textContent).toBe(original);
   expect(f.rpc).not.toHaveBeenCalled();expect(f.update).not.toHaveBeenCalled();
  }finally{f.user=oldUser;}
+});
+
+it("permite vincular procedimento na edição sem executar remarcação nem chegada",async()=>{
+ renderAgenda();fireEvent.click(await screen.findByRole("button",{name:"Editar teste"}));
+ const dialog=screen.getByRole("dialog");
+ fireEvent.click(within(dialog).getByRole("button",{name:"Adicionar exame ou procedimento"}));
+ fireEvent.click(within(dialog).getByRole("button",{name:"Selecionar exame teste"}));
+ expect(within(dialog).getByRole("button",{name:"Salvar Alterações"})).toBeDisabled();
+ fireEvent.click(within(dialog).getByRole("button",{name:"Salvar procedimentos"}));
+ await waitFor(()=>expect(within(dialog).queryByRole("button",{name:"Salvar procedimentos"})).toBeNull());
+ expect(f.rpc).not.toHaveBeenCalled();expect(f.update).not.toHaveBeenCalled();
 });

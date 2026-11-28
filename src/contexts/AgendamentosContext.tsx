@@ -893,7 +893,8 @@ export const AgendamentosSliceProvider: React.FC<{ children: React.ReactNode }> 
   const applyPlannedProceduresUpdate=useCallback((row:{id:string;custom_data:Record<string,unknown>|null;procedimento_sigtap:string|null;nome_procedimento:string|null})=>{
     setAgendamentos(prev=>prev.map(a=>a.id===row.id?{...a,customData:{...(a.customData||{}),procedimentos_agendados:row.custom_data?.procedimentos_agendados||[]},procedimentoSigtap:row.procedimento_sigtap||"",nomeProcedimento:row.nome_procedimento||""}:a));
     invalidateCache(queryKeys.agendamentos.all);
-  },[invalidateCache]);
+    void Promise.resolve(logAction({acao:"editar_procedimentos_agendados",entidade:"agendamento",entidadeId:row.id,detalhes:{procedimentos_agendados:row.custom_data?.procedimentos_agendados||[]}})).catch(error=>console.error("Falha na auditoria de procedimentos agendados:",error));
+  },[invalidateCache,logAction]);
 
   const addAtendimento = useCallback(
     async (a: Atendimento) => {
