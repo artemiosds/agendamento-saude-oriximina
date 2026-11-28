@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
 import MapaVagasSemanalPrint from "./MapaVagasSemanalPrint";
-import { renderWeeklyOfferMap } from "@/lib/weeklyOfferPrint";
+import { renderWeeklyOfferMap, summarizeWeeklyOfferMap } from "@/lib/weeklyOfferPrint";
+import type { WeeklySafeOfferRow } from "@/lib/treatmentCapacityPlanning";
 import { addDaysToDateStr, todayLocalStr } from "@/lib/utils";
 
 const printDocument = vi.hoisted(() =>
@@ -45,5 +46,73 @@ describe("mapa de balcão sem dados de pacientes", () => {
     await waitFor(() => expect(printDocument).toHaveBeenCalledOnce());
     expect(printDocument.mock.calls[0][0]).toContain(`Mapa de Ofertas do Período — ${new Date(today+"T12:00:00").toLocaleDateString("pt-BR")} a ${new Date(endDate+"T12:00:00").toLocaleDateString("pt-BR")} (30 dias)`);
     expect(printDocument.mock.calls[0][2]["Período"]).toContain("(30 dias)");
+  });
+});
+
+
+describe("consolidação das vagas impressas", () => {
+  const start = "2026-11-28", end = "2026-12-04";
+  // Reproduce only the counts from the institutional sample, using fictitious professionals.
+  const sample = [
+    ["p1","Enfermagem", [10,10,9,10,10], "Manhã"],
+    ["p2","Fisioterapia", [0,0,1,0,4], "Tarde"],
+    ["p3","Fisioterapia", [0,2,0,0,1], "Manhã"],
+    ["p4","Fisioterapia", [0,2,0,2,3], "Tarde"],
+    ["p5","Fisioterapia", [0,0,0,2,0], "Manhã"],
+    ["p6","Fonoaudiologia", [1,0,0,0,0], "Manhã"],
+    ["p6","Fonoaudiologia", [0,0,0,0,2], "Tarde"],
+    ["p7","Fonoaudiologia", [1,0,2,0,0], "Manhã"],
+    ["p7","Fonoaudiologia", [0,0,0,0,5], "Tarde"],
+    ["p8","Fonoaudiologia", [0,0,3,0,0], "Manhã"],
+    ["p8","Fonoaudiologia", [1,1,0,1,0], "Tarde"],
+    ["p10","Medicina", [16,0,0,0,0], "Manhã"],
+    ["p10","Medicina", [0,3,0,6,0], "Tarde"],
+    ["p11","Nutrição", [7,7,10,5,10], "Tarde"],
+    ["p12","Serviço Social", [10,10,10,10,10], "Manhã"],
+  ] as const;
+  const rows: WeeklySafeOfferRow[] = sample.flatMap(([professionalId, specialty, counts, shift]) =>
+    counts.flatMap((vacancies, i) => vacancies ? [{
+      professionalId, unitId:"u1", professionalName:"Profissional "+professionalId, specialty,
+      date:addDaysToDateStr(start,i+2), shift, vacancies,
+      times:[{date:addDaysToDateStr(start,i+2),time:shift==="Manhã"?"07:30":"13:30",count:vacancies,singleVisit:false}],
+    }] : []));
+  rows.push({professionalId:"p9",unitId:"u1",professionalName:"Profissional p9",specialty:"Medicina",date:"2026-11-29",shift:"Manhã",vacancies:5,times:[{date:"2026-11-29",time:"08:00",count:5,singleVisit:false}]});
+  it("reconcilia exatamente as 202 vagas por dia, turno, unidade e especialidade", () => {
+    const summary = summarizeWeeklyOfferMap(rows,start,end);
+    expect(summary.total).toBe(202);
+    expect(summary.professionals).toBe(12);
+    expect(summary.daysWithOffers).toBe(6);
+    expect(summary.shiftTotals).toEqual({"Manhã":132,"Tarde":70,"Noite":0});
+    expect(summary.daily.map(d=>d.total)).toEqual([0,5,46,35,35,36,45]);
+    expect(Object.fromEntries(summary.specialties)).toEqual({"Enfermagem":49,"Fisioterapia":17,"Fonoaudiologia":17,"Medicina":30,"Nutrição":39,"Serviço Social":50});
+    expect(summary.units.get("u1")).toBe(202);
+  });
+  it("imprime total geral, subtotais, horários e identidade no cabeçalho repetível", () => {
+    const html = renderWeeklyOfferMap(rows,start,end,new Map([["u1","CER II"]]));
+    expect(html).toContain('data-offer-total="202"');
+    expect(html).toContain("Distribuição por dia e turno");
+    expect(html).toContain("Total do profissional: <strong>49 vagas</strong>");
+    expect(html).toContain("07:30 (10)");
+    expect(html).toContain("Resumo por especialidade");
+    expect(html).toContain("Resumo por unidade");
+    expect(html).toMatch(/<thead[^>]*>[\s\S]*?Profissional p1 · Enfermagem/);
+  });
+  it("mantém zero como total legítimo, inclusive dias sem oferta", () => {
+    const summary = summarizeWeeklyOfferMap([],start,end);
+    expect(summary.total).toBe(0);
+    expect(summary.daily).toHaveLength(7);
+    expect(summary.daily.every(d=>d.total===0)).toBe(true);
+    expect(renderWeeklyOfferMap([],start,end,new Map())).toContain('data-offer-total="0"');
+  });
+  it("não mistura profissionais homônimos, unidades ou turnos", () => {
+    const extra = {...rows[0],unitId:"u2",professionalId:"other",shift:"Noite" as const,vacancies:3};
+    const summary = summarizeWeeklyOfferMap([...rows,extra],start,end);
+    expect(summary.total).toBe(205);
+    expect(summary.professionals).toBe(13);
+    expect(summary.units.get("u2")).toBe(3);
+    expect(summary.shiftTotals.Noite).toBe(3);
+  });
+  it("rejeita uma oferta fora do intervalo em vez de gerar totais divergentes", () => {
+    expect(()=>summarizeWeeklyOfferMap(rows,"2026-11-28","2026-11-29")).toThrow("Oferta fora do período");
   });
 });
