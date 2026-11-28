@@ -21,18 +21,18 @@ export function useQueueViewMetadata(targets:QueueViewTarget[],scope:string,enab
     const patients=new Map<string,QueuePriorityPatient>(),risks=new Map<string,{risk:string;tea:boolean}>();
     for(const unit of [...new Set(rows.map(r=>r.unitId))]){
      for(const ids of chunk([...new Set(rows.filter(r=>r.unitId===unit).map(r=>r.patientId))],100)){
-      const {data,error}=await supabase.from("pacientes").select("id,data_nascimento,is_gestante,is_pne,is_autista").eq("unidade_id",unit).in("id",ids);
+      const {data,error}=await supabase.from("pacientes").select("id,data_nascimento,is_gestante,is_pne,is_autista,custom_data").eq("unidade_id",unit).in("id",ids);
       if(cancelled)return;if(error||!data)throw Error("Cadastro indisponível");
-      for(const p of data)patients.set(unit+"|"+p.id,{dataNascimento:p.data_nascimento,isGestante:!!p.is_gestante,isPne:!!p.is_pne,isAutista:!!p.is_autista});
+      for(const p of data){const c=p.custom_data as Record<string,unknown>|null;patients.set(unit+"|"+p.id,{dataNascimento:p.data_nascimento,isGestante:!!(p.is_gestante??c?.is_gestante),isPne:!!(p.is_pne??c?.is_pne),isAutista:!!(p.is_autista??c?.is_autista)});}
      }
     }
     for(const ids of chunk(rows.map(r=>r.id),100)){
      // Latest confirmed classification for the current encounter, not a historical risk.
-     for(let offset=0;;offset+=500){
+     for(let offset=0;offset<=10000;offset+=500){
       const {data,error}=await supabase.from("triage_records").select("id,agendamento_id,classificacao_risco,confirmado_em,custom_data").in("agendamento_id",ids).not("confirmado_em","is",null).order("confirmado_em",{ascending:false}).order("id",{ascending:false}).range(offset,offset+499);
       if(cancelled)return;if(error||!data)throw Error("Classificação indisponível");
       for(const r of data){if(risks.has(r.agendamento_id))continue;const c=r.custom_data as Record<string,unknown>|null;risks.set(r.agendamento_id,{risk:r.classificacao_risco||"",tea:hasTriageTea(c?.comorbidades)});}
-      if(data.length<500)break;
+      if(data.length<500)break;if(offset===10000)throw Error("Limite de classificações excedido");
      }
     }
     if(!cancelled){const map=new Map<string,Metadata>();for(const row of rows){const patient=patients.get(row.unitId+"|"+row.patientId),risk=risks.get(row.id);map.set(row.id,{patient,patientKnown:!!patient,risk:risk?.risk||"",tea:!!risk?.tea,known:true});}setSnapshot({key,scope,map,complete:true});}

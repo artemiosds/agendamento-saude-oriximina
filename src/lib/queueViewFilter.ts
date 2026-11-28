@@ -25,7 +25,7 @@ export function queueViewEntry(info:QueueViewInfo,today=new Date()){
  const arrival=arrivalSeconds(info.arrival);
  // A positive recorded priority is enough to show the patient; missing information
  // must never be interpreted as evidence of no priority.
- const category=!info.waiting?"other":priority?"priority":!info.known||!info.patientKnown?"unknown":"arrival";
+ const category=!info.waiting?"other":priority?"priority":!info.known||!info.patientKnown||legal.age===null?"unknown":"arrival";
  return {category,legal,risk,arrival,unclassified:risk===6,waiting:info.waiting} as const;
 }
 export function buildQueueView<T>(items:readonly T[],info:(row:T)=>QueueViewInfo,mode:QueueViewMode,today=new Date()){
@@ -41,4 +41,5 @@ export function buildQueueView<T>(items:readonly T[],info:(row:T)=>QueueViewInfo
  const visible=mode==="all"?rows:rows.filter(r=>r.category===mode).sort((a,b)=>mode==="priority"?compareClinicalAndLegalPriority(a.risk,a.legal,b.risk,b.legal)||compareArrival(a,b):compareArrival(a,b));
  return {items:visible.map(r=>r.row),counts};
 }
+export function queueViewLabels(info:QueueViewInfo){const r=queueViewEntry(info);return {legal:r.legal.tier<3?(r.legal.tier===0?"Superprioridade 80+":r.legal.tier===1?"Prioridade 60+":"Prioridade legal"):"",risk:r.risk<=5?riskLabels[r.risk]:"",riskWeight:r.risk,unknown:r.category==="unknown",missingArrival:r.waiting&&r.arrival===null};}
 export function nextQueueMode(current:QueueViewMode,clicked:QueueViewMode):QueueViewMode{return current===clicked?"all":clicked;}

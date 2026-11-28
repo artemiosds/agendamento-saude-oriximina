@@ -1,0 +1,10 @@
+import {renderHook,waitFor} from "@testing-library/react";
+import {describe,it,expect,vi,beforeEach} from "vitest";
+import {useQueueViewMetadata} from "./useQueueViewMetadata";
+const m=vi.hoisted(()=>({calls:[] as unknown[][],fail:false}));
+vi.mock("@/integrations/supabase/client",()=>({supabase:{from:(table:string)=>{const q:any={};q.select=()=>q;q.eq=(k:string,v:string)=>{m.calls.push([table,k,v]);return q;};q.in=(k:string,v:string[])=>{m.calls.push([table,k,v]);return q;};q.not=()=>q;q.order=()=>q;q.range=async()=>({data:m.fail?null:[{id:"t",agendamento_id:"a",classificacao_risco:"laranja",confirmado_em:"2026-11-28",custom_data:{}}],error:m.fail?{}:null});q.then=(resolve:any,reject:any)=>Promise.resolve({data:m.fail?null:[{id:"p",data_nascimento:"1940-01-01",is_gestante:false,is_pne:false,is_autista:false}],error:m.fail?{}:null}).then(resolve,reject);return q;}}}));
+beforeEach(()=>{m.calls=[];m.fail=false;});
+describe("metadados da fila",()=>{
+ it("consulta só identificadores atuais, escopo de unidade e risco confirmado",async()=>{const target=[{id:"a",patientId:"p",unitId:"u"}];const v=renderHook(()=>useQueueViewMetadata(target,"scope",true));await waitFor(()=>expect(v.result.current.complete).toBe(true));expect(v.result.current.map.get("a")).toMatchObject({patientKnown:true,risk:"laranja"});expect(m.calls).toContainEqual(["pacientes","unidade_id","u"]);expect(m.calls).toContainEqual(["triage_records","agendamento_id",["a"]]);});
+ it("descarta o recorte anterior ao revogar acesso e falha fechada",async()=>{const target=[{id:"a",patientId:"p",unitId:"u"}];const v=renderHook(({scope,enabled})=>useQueueViewMetadata(target,scope,enabled),{initialProps:{scope:"s",enabled:true}});await waitFor(()=>expect(v.result.current.complete).toBe(true));v.rerender({scope:"other",enabled:false});expect(v.result.current.map.size).toBe(0);expect(v.result.current.complete).toBe(false);m.fail=true;v.rerender({scope:"other",enabled:true});await waitFor(()=>expect(v.result.current.complete).toBe(false));expect(v.result.current.map.size).toBe(0);});
+});

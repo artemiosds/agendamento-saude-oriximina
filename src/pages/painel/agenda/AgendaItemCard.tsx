@@ -42,7 +42,12 @@ import { cn, todayLocalStr } from "@/lib/utils";
 import { isArrivalAlreadyProcessed } from "@/lib/triageCompletion";
 import PassaporteClinico from "@/components/prontuario/PassaporteClinico";
 
+import FilaPriorityMarkers from "@/components/FilaPriorityMarkers";
+import type {QueueViewInfo} from "@/lib/queueViewFilter";
+
 export interface AgendaItemCardProps {
+  queueViewInfo?:QueueViewInfo;
+  queueViewPosition?:number;
   onOverlayChange?: (id: string, open: boolean) => void;
   ag: any;
   showMorningDivider: boolean;
@@ -104,6 +109,7 @@ const AgendaItemCardBase: React.FC<AgendaItemCardProps> = ({
   salaChamadaPadrao,
   lastAppt,
   triageRisco,
+  queueViewInfo,queueViewPosition,
   iniciadoEm,
   displayStatus,
   displayStatusLabel,
@@ -303,6 +309,7 @@ const AgendaItemCardBase: React.FC<AgendaItemCardProps> = ({
               </>
             );
           })()}
+          {queueViewInfo&&<FilaPriorityMarkers info={queueViewInfo} position={queueViewPosition} showLegal={queueViewPosition!==undefined} showRisk={queueViewPosition!==undefined}/>}
           {(() => {
             const riscoRaw = triageRisco;
             if (!riscoRaw) return null;

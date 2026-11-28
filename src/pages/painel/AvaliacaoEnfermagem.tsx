@@ -1,3 +1,4 @@
+import FilaPriorityMarkers from "@/components/FilaPriorityMarkers";
 import FilaPrioridadeToggle from "@/components/FilaPrioridadeToggle";
 import {buildQueueView,type QueueViewMode} from "@/lib/queueViewFilter";
 import {useQueueViewMetadata} from "@/hooks/useQueueViewMetadata";
@@ -111,7 +112,9 @@ const AvaliacaoEnfermagem: React.FC = () => {
   const mayView=!!user&&can("avaliacao_enfermagem","can_view");
   useEffect(()=>setQueueMode("all"),[queueScope,mayView]);
   const queueMetadata=useQueueViewMetadata(fila.map(item=>({id:item.id,patientId:item.pacienteId,unitId:item.unidadeId})),queueScope,mayView);
-  const queueView=buildQueueView(fila,item=>{const m=queueMetadata.map.get(item.id);return {waiting:true,patient:m?.patient,patientKnown:!!m?.patientKnown,risk:m?.risk,tea:m?.tea,arrival:item.horaChegada,known:queueMetadata.complete&&!!m?.known};},queueMode==="arrival"&&!queueMetadata.complete?"all":queueMode);
+  const queueInfo=(item:FilaItem)=>{const m=queueMetadata.map.get(item.id);return {waiting:true,patient:m?.patient,patientKnown:!!m?.patientKnown,risk:m?.risk,tea:m?.tea,arrival:item.horaChegada,known:queueMetadata.complete&&!!m?.known};};
+  const activeQueueMode=queueMetadata.complete?queueMode:"all";
+  const queueView=buildQueueView(fila,queueInfo,activeQueueMode);
   const loading = false;
   const [dialogOpen, setDialogOpen] = useState(false);
   const [selected, setSelected] = useState<FilaItem | null>(null);
@@ -289,7 +292,7 @@ const AvaliacaoEnfermagem: React.FC = () => {
         <p className="text-muted-foreground text-sm">{fila.length} paciente(s) aguardando avaliação</p>
       </div>
 
-      <FilaPrioridadeToggle mode={queueMode==="arrival"&&!queueMetadata.complete?"all":queueMode} onChange={setQueueMode} counts={queueView.counts} ready={queueMetadata.complete}/>
+      <FilaPrioridadeToggle mode={activeQueueMode} onChange={setQueueMode} counts={queueView.counts} ready={queueMetadata.complete}/>
       {loading ? (
         <div className="flex justify-center py-12"><Loader2 className="w-8 h-8 animate-spin text-primary" /></div>
       ) : queueView.items.length === 0 ? (
@@ -300,7 +303,7 @@ const AvaliacaoEnfermagem: React.FC = () => {
         </Card>
       ) : (
         <div className="space-y-2">
-          {queueView.items.map(item => {
+          {queueView.items.map((item,index) => {
             const waitMinutes = item.criadoEm ? differenceInMinutes(now, new Date(item.criadoEm)) : 0;
             const waitLabel = waitMinutes >= 60 ? `${Math.floor(waitMinutes / 60)}h${waitMinutes % 60}min` : `${waitMinutes}min`;
             const espBadge = item.especialidadeDestino ? ESPECIALIDADE_LABELS[item.especialidadeDestino] || item.especialidadeDestino.toUpperCase() : null;
@@ -310,6 +313,7 @@ const AvaliacaoEnfermagem: React.FC = () => {
                   <span className="text-lg font-mono font-bold text-primary w-16 shrink-0">{item.horaChegada}</span>
                   <div className="flex-1 min-w-0">
                     <p className="font-semibold text-foreground">{item.pacienteNome}</p>
+                    {queueMetadata.complete&&<FilaPriorityMarkers info={queueInfo(item)} position={activeQueueMode==="all"?undefined:index+1}/> }
                     {espBadge && <Badge variant="outline" className="text-[10px] border-primary/30 text-primary mt-0.5">{espBadge}</Badge>}
                   </div>
                   <div className="flex items-center gap-2">

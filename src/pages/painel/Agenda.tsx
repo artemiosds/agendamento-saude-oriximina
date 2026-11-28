@@ -12,7 +12,7 @@ import PatientRegistrationBoundary from '@/components/agenda/PatientRegistration
 import TriageReconciliationPanel from "@/components/TriageReconciliationPanel";
 import { confirmCareArrival } from "@/services/careFlowService";
 import FilaPrioridadeToggle from "@/components/FilaPrioridadeToggle";
-import {buildQueueView,type QueueViewMode,WAITING_AGENDA_STATUSES} from "@/lib/queueViewFilter";
+import {buildQueueView,clinicalRiskWeight,type QueueViewMode,WAITING_AGENDA_STATUSES} from "@/lib/queueViewFilter";
 import {useQueueViewMetadata} from "@/hooks/useQueueViewMetadata";
 import React, { useState, useMemo, useCallback, useEffect } from "react";
 const CadastroPacienteNaAgenda = React.lazy(() => import("@/components/agenda/CadastroPacienteNaAgenda"));
@@ -1107,8 +1107,8 @@ const Agenda: React.FC = () => {
   const queueMetadata=useQueueViewMetadata(queueWaiting.map(ag=>({id:ag.id,patientId:ag.pacienteId,unitId:ag.unidadeId})),queueScope,queueToday&&!!user&&can("agenda","can_view"),triageMap);
   const queueWaitingIds=new Set(queueWaiting.map(a=>a.id));
   const liveArrival=useMemo(()=>new Map(fila.map(f=>[f.id,f.horaChegada])),[fila]);
-  const queueInfo=(ag:(typeof filtered)[number])=>{const m=queueMetadata.map.get(ag.id);const pac=pacienteById.get(ag.pacienteId);return {waiting:queueWaitingIds.has(ag.id),patient:pac||m?.patient,patientKnown:!!pac||!!m?.patientKnown,risk:m?.risk,tea:m?.tea,arrival:liveArrival.get(ag.id)||arrivalMap[ag.id],known:queueMetadata.complete&&!!m?.known};};
-  const activeQueueMode=queueToday&&(queueMetadata.complete||queueMode!=="arrival")?queueMode:"all";
+  const queueInfo=(ag:(typeof filtered)[number])=>{const m=queueMetadata.map.get(ag.id);const pac=pacienteById.get(ag.pacienteId);return {waiting:queueWaitingIds.has(ag.id),patient:pac||m?.patient,patientKnown:!!pac||!!m?.patientKnown,risk:clinicalRiskWeight(triageMap[ag.id]?.risco)<clinicalRiskWeight(m?.risk)?triageMap[ag.id]?.risco:m?.risk,tea:!!m?.tea||!!triageMap[ag.id]?.tea,arrival:liveArrival.get(ag.id)||arrivalMap[ag.id],known:queueMetadata.complete&&!!m?.known};};
+  const activeQueueMode=queueToday&&queueMetadata.complete?queueMode:"all";
   const queueView=buildQueueView(filtered,queueInfo,activeQueueMode);
   const queueUrgency=buildQueueView(queueWaiting,queueInfo,"all").counts;
   const visibleAgenda=activeQueueMode==="all"?filtered:queueView.items;
@@ -3776,6 +3776,8 @@ const Agenda: React.FC = () => {
                     salaChamadaPadrao={salaChamadaByProfissional.get(`${ag.profissionalId}|${ag.unidadeId}`)}
                     lastAppt={lastProntuarios[ag.pacienteId]}
                     triageRisco={triageMap[ag.id]?.risco}
+                    queueViewInfo={queueMetadata.complete&&queueWaitingIds.has(ag.id)?queueInfo(ag):undefined}
+                    queueViewPosition={activeQueueMode==="all"?undefined:idx+1}
                     iniciadoEm={agendamentosRaw[ag.id]?.iniciado_em ?? null}
                     displayStatus={displayStatus}
                     displayStatusLabel={statusLabels[displayStatus] || ag.status}
