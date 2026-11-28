@@ -1,0 +1,51 @@
+import { admissionFrequencyLabel, admissionNominalDays, buildAdmissionPlan, defaultAdmissionOptions, type AdmissionOptions, type AdmissionResult, type ExistingAdmissionCycle, type ExistingAdmissionSession } from "./treatmentAdmissionPlanning";
+import type { CapacityPlanningInput,CapacityPlanningProfessionalInput } from "./treatmentCapacityPlanning";
+import { classifyTreatmentCapacitySpecialty,normalizeCapacityText } from "./treatmentCapacityAnalytics";
+import { isActiveTreatmentCycleStatus } from "./treatmentCycleStatus";
+export type ConsolidatedAdmissionRow={professional:CapacityPlanningProfessionalInput;specialty:string;options:AdmissionOptions|null;source:string;result:AdmissionResult|null;note:string};
+export function buildAdmissionConsolidated(input:CapacityPlanningInput,professionals:CapacityPlanningProfessionalInput[],cycles:ExistingAdmissionCycle[],sessions:ExistingAdmissionSession[],periodDays:number,nowMinute:number) {
+  const pairs=new Set(professionals.map(p=>p.id+"|"+p.unitId));
+  const scopedCycles=cycles.filter(c=>pairs.has(c.professional_id+"|"+c.unit_id)&&isActiveTreatmentCycleStatus(c.status));
+  const rows:ConsolidatedAdmissionRow[]=professionals.map(p=>{
+    const specialty=classifyTreatmentCapacitySpecialty(p.profession)||p.profession;
+    const cs=scopedCycles.filter(c=>c.professional_id===p.id&&c.unit_id===p.unitId);
+    const counts=new Map<string,number>();
+    for(const c of cs){const f=c.frequency==="semanal"?"1x_semana":c.frequency;if(/^[1-6]x_semana$/.test(f)||f==="mensal"||f==="manual")counts.set(f,(counts.get(f)||0)+1);}
+    const historical=[...counts].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))[0]?.[0];
+    const isFisio=normalizeCapacityText(p.profession).includes("fisio");
+    const isContinuous=/fisio|fono|psico|nutri|terapia ocupacional|terapeuta ocupacional/.test(normalizeCapacityText(p.profession));
+    if(!cs.length&&!isContinuous)return {professional:p,specialty,options:null,source:"Não aplicado",result:null,note:"Sem ciclo ativo e sem perfil contínuo identificado. Consulte o mapa de vagas pontuais ou simule individualmente."};
+    const frequency=historical||(isFisio?"2x_semana":"1x_semana");
+    const weekdays=[...new Set(input.availabilities.filter(a=>a.professionalId===p.id&&a.unitId===p.unitId).flatMap(a=>a.weekdays))].filter(d=>d>=1&&d<=6).sort((a,b)=>a-b);
+    const required=/^[1-6]x_semana$/.test(frequency)?Number(frequency[0]):0;
+    const options={...defaultAdmissionOptions(p.profession,periodDays,weekdays.slice(0,required||1)),frequency:(frequency==="mensal"?"mensal":frequency==="manual"?"manual":"weekly") as AdmissionOptions["frequency"]};
+    const source=historical?"Frequência predominante nos ciclos ativos; dias sugeridos pela grade.":"Cenário gerencial inicial; frequência não comprovada.";
+    if(required>weekdays.length||!weekdays.length)return {professional:p,specialty,options,source,result:null,note:"Grade sem dias suficientes para a frequência do cenário."};
+    const result=buildAdmissionPlan(input,p,cs,sessions,options,nowMinute);
+    return {professional:p,specialty,options,source,result,note:result.reasons.join(" ")};
+  });
+  // Pairs sharing a clinician have independent scenarios, so they cannot be summed.
+  const byId=new Map<string,number>();for(const p of input.professionals)byId.set(p.id,(byId.get(p.id)||0)+1);
+  const eligible=rows.filter(r=>r.result?.recommended!=null&&(byId.get(r.professional.id)||0)===1);
+  const group=new Map<string,{unitId:string;unitName:string;specialty:string;recommended:number;confirmedRows:number;conditionalRows:number;notApplied:number}>();
+  for(const row of rows){
+    const p=row.professional,k=p.unitId+"|"+row.specialty;
+    const item=group.get(k)||{unitId:p.unitId,unitName:p.unitName||p.unitId,specialty:row.specialty,recommended:0,confirmedRows:0,conditionalRows:0,notApplied:0};
+    if(eligible.includes(row)){item.recommended+=row.result!.recommended!;item.confirmedRows++;}
+    else if(row.options)item.conditionalRows++;
+    else item.notApplied++;
+    group.set(k,item);
+  }
+  return {rows,groups:[...group.values()],recommendedSubtotal:eligible.reduce((n,r)=>n+r.result!.recommended!,0),confirmedRows:eligible.length,conditionalRows:rows.filter(r=>r.options&&!eligible.includes(r)).length,notApplied:rows.filter(r=>!r.options).length,forecastNeeded:Math.min(365,Math.max(90,...rows.filter(r=>r.options).map(r=>periodDays+admissionNominalDays(r.options!)+1)))};
+}
+export type ConsolidatedAdmissionResult=ReturnType<typeof buildAdmissionConsolidated>;
+const esc=(v:unknown)=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]||c));
+export function renderConsolidatedAdmissionReport(result:ConsolidatedAdmissionResult,periodDays:number) {
+  const cell=(v:unknown)=>"<td style='padding:4px'>"+esc(v)+"</td>";
+  const table=(headers:string[],rows:unknown[][])=>`<table style="width:100%;border-collapse:collapse;font-size:9pt;line-height:1.2"><thead style="display:table-header-group"><tr>${headers.map(h=>"<th>"+esc(h)+"</th>").join("")}</tr></thead><tbody>${rows.map(r=>'<tr style="break-inside:avoid-page">'+r.map(cell).join("")+"</tr>").join("")}</tbody></table>`;
+  return `<p style="font-size:10pt"><strong>Planejamento gerencial · ${periodDays} dias</strong><br>Sem identificação de pacientes. Subtotal de cenários recomendados: <strong>${result.recommendedSubtotal}</strong> · ${result.confirmedRows} profissional/unidade com cenário confirmado · ${result.conditionalRows} exigem revisão · ${result.notApplied} não aplicados.</p>
+  <p style="font-size:9pt">O subtotal não é teto máximo da rede: não agrega cenários condicionais ou grades do mesmo profissional em múltiplas unidades. Os parâmetros partem da frequência predominante registrada (ou cenário inicial explicitamente indicado), da grade e da regra de 12/6 sessões. Confirme individualmente a continuidade.</p>
+  <h2 style="font-size:12pt">Consolidado por unidade e especialidade</h2>${table(["Unidade","Especialidade","Admissões recomendadas","Analisados","Revisão","Não aplicados"],result.groups.map(g=>[g.unitName,g.specialty,g.recommended,g.confirmedRows,g.conditionalRows,g.notApplied]))}
+  <h2 style="font-size:12pt;margin-top:12px">Profissionais e parâmetros</h2>${table(["Profissional / unidade","Sessões / frequência","Vagas pontuais","Recomendação / cenário","Orientação"],result.rows.map(r=>[r.professional.name+" · "+(r.professional.unitName||r.professional.unitId),r.options?r.options.sessions+" · "+admissionFrequencyLabel(r.options):"—",r.result?.pointSlots??"—",r.result?r.result.recommended===null?"Revisão / "+r.result.potential:r.result.recommended:"Não apurado",r.source+" "+r.note]))}
+  <p style="font-size:9pt;margin-top:12px">Nenhum agendamento, reserva ou alta foi realizado. Relatório de planejamento; consulte o relatório individual para início, término e datas de cada sessão. Atualize a grade antes de utilizar.</p>`;
+}

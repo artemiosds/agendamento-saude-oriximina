@@ -49,3 +49,20 @@ describe("projeção de admissões sem gravar ou duplicar vagas",()=>{
     input.endDate="2026-12-10";expect(buildAdmissionPlan(input,p,[],[],opts,0).recommended).toBeNull();
   });
 });
+
+describe("frequências mensal e manual",()=>{
+  it("simula mensal em datas distintas com horizonte suficiente e sem fim de semana",()=>{
+    const input=base();input.endDate="2027-12-01";input.availabilities[0]={...input.availabilities[0],endDate:input.endDate,weekdays:[1,2,3,4,5]};
+    const result=buildAdmissionPlan(input,p,[],[],{...opts,frequency:"mensal",sessions:6,weekdays:[]},0);
+    expect(result.recommended).toBeGreaterThan(0);
+    const first=result.plans[0];expect(first.sessions).toHaveLength(6);expect(first.end>addDaysToDateStr(first.start,120)).toBe(true);
+    expect(first.sessions.every(s=>![0,6].includes(new Date(s.date+"T12:00:00").getDay()))).toBe(true);
+    expect(result.days.every(d=>d.remaining>=0)).toBe(true);
+  });
+  it("mantém a referência semanal para manual",()=>{
+    const result=buildAdmissionPlan(base(),p,[],[],{...opts,frequency:"manual",sessions:6,weekdays:[]},0);
+    expect(result.plans.length).toBeGreaterThan(0);
+    expect(result.plans[0].sessions).toHaveLength(6);
+    expect(result.plans[0].end>=addDaysToDateStr(result.plans[0].start,35)).toBe(true);
+  });
+});

@@ -876,7 +876,7 @@ export default function TreatmentCapacityOverview({ onCreateFromSimulation }: Pr
         </div>
       ) : snapshot ? (
         <>
-          {cycleCapacityInput && <TreatmentAdmissionPanel input={cycleCapacityInput} professionals={operationalProfessionals}
+          {cycleCapacityInput && hasPermission("tratamento","can_view") && <TreatmentAdmissionPanel input={cycleCapacityInput} professionals={operationalProfessionals}
             periodDays={Number(loadedPeriodDays)} loadedAt={loadedAt} disabled={isRefreshing || !!error || permissionsLoading || loadedPeriodDays !== periodDays}
             maySeeNames={!!user && ["master","profissional","gestao","coordenador"].includes(user.role) && !permissionsLoading && hasPermission("tratamento","can_view") && hasPermission("pacientes","can_view")}
             scopeKey={JSON.stringify([user?.id,user?.role,isGlobalAdmin,unitFilter,userUnidadeId])}
