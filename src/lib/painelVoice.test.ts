@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { carregarVozPainel, escolherVozPainel, textoChamadaPainel } from './painelVoice';
+import { carregarVozPainel, escolherVozPainel, textoChamadaPainel, instrucaoDestinoPainel } from './painelVoice';
 
 const voice = (name: string, lang = 'pt-BR', isDefault = false) => ({ name, lang, default: isDefault } as SpeechSynthesisVoice);
 afterEach(() => vi.useRealTimers());
@@ -35,7 +35,34 @@ describe('voz do painel', () => {
     const assertion = expect(cancelled).rejects.toMatchObject({ name: 'AbortError' });
     controller.abort(); await assertion; expect(vi.getTimerCount()).toBe(0);
   });
-  it('usa pausas e texto fluido preservando nome e destino', () => {
-    expect(textoChamadaPainel('JOÃO DA SILVA', 'SALA 2')).toBe('Paciente joão da silva, favor comparecer à sala 2.');
+  it.each([
+    ['TRIAGEM', 'à triagem'],
+    ['triagem 2', 'à triagem 2'],
+    ['CONSULTÓRIO 2', 'ao consultório 2'],
+    ['Consultório 4', 'ao Consultório 4'],
+    ['CONSULTORIO 6', 'ao consultorio 6'],
+    ['SALA 3', 'à sala 3'],
+    ['RECEPÇÃO', 'à recepção'],
+    ['RECEPCAO', 'à recepcao'],
+    ['FARMÁCIA', 'à farmácia'],
+    ['ENFERMAGEM', 'à enfermagem'],
+    ['AVALIAÇÃO DE ENFERMAGEM', 'à avaliação de enfermagem'],
+    ['GUICHÊ 1', 'ao guichê 1'],
+    ['LABORATÓRIO', 'ao laboratório'],
+    ['À TRIAGEM', 'à triagem'],
+    ['AO CONSULTÓRIO 2', 'ao consultório 2'],
+    ['A SALA 3', 'à sala 3'],
+    ['OS CONSULTÓRIOS', 'aos consultórios'],
+    ['SALAS 1 E 2', 'às salas 1 e 2'],
+    ['CER II', 'ao local indicado: cer ii'],
+    ['  TRIAGEM   1  ', 'à triagem 1'],
+    ['Salada de testes', 'ao local indicado: Salada de testes'],
+  ])('locução correta e sem duplicação para %s', (local,expected) => {
+    expect(textoChamadaPainel('  JOÃO   DA SILVA  ', local)).toBe('joão da silva, dirija-se '+expected+'.');
+  });
+  it('compartilha a concordância com o texto visual sem alterar o local recebido',()=>{
+    expect(instrucaoDestinoPainel('TRIAGEM')).toEqual({prefixo:'Dirija-se à',destino:'TRIAGEM'});
+    expect(instrucaoDestinoPainel('CONSULTÓRIO 2')).toEqual({prefixo:'Dirija-se ao',destino:'CONSULTÓRIO 2'});
+    expect(instrucaoDestinoPainel('À TRIAGEM')).toEqual({prefixo:'Dirija-se à',destino:'TRIAGEM'});
   });
 });

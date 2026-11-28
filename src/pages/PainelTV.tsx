@@ -7,7 +7,7 @@ import { playlistPainel, videoSeguro } from '@/lib/painelVideo';
 import { useAuth } from "@/contexts/AuthContext";
 import { Volume2, Mic, Maximize } from "lucide-react";
 
-import { carregarVozPainel, escolherVozPainel, textoChamadaPainel } from "@/lib/painelVoice";
+import { carregarVozPainel, escolherVozPainel, textoChamadaPainel, instrucaoDestinoPainel } from "@/lib/painelVoice";
 import { PainelAudioModeSelect } from '@/components/painel/PainelAudioModeSelect';
 import { PAINEL_VOICE_TEST, preferenciaAudioPainel, salvarModoAudioPainel, type PainelAudioMode } from '@/lib/painelAudioMode';
 import { PainelMp3Player } from '@/lib/painelMp3';
@@ -455,8 +455,8 @@ export default function PainelTV() {
             <>
               <p className="text-3xl uppercase opacity-80 mb-6">Paciente</p>
               <p className={`text-7xl xl:text-8xl font-extrabold leading-tight break-words ${destaque ? "animate-pulse" : ""}`}>{atual.pacienteNome}</p>
-              <p className="text-3xl uppercase opacity-80 mt-12 mb-3">Dirija-se ao</p>
-              <p className="text-6xl font-bold">{atual.local}</p>
+              <p className="text-3xl uppercase opacity-80 mt-12 mb-3">{instrucaoDestinoPainel(atual.local).prefixo}</p>
+              <p className="text-6xl font-bold">{instrucaoDestinoPainel(atual.local).destino}</p>
               {atual.profissionalNome && <p className="text-2xl opacity-80 mt-6">{atual.profissionalNome}</p>}
             </>
           ) : (

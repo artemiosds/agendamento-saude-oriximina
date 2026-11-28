@@ -47,6 +47,14 @@ describe('TV: isolamento, recepção e áudio', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
     expect(fixture.removed).toContain(old); expect(fixture.channels.map(ch => ch.name)).toEqual(['painel-chamadas-A', 'painel-chamadas-B']);
   });
+  it('mostra a concordância correta na chamada visual sem alterar o destino da fila', async () => {
+    await show();
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar sem áudio (somente exibição)' }));
+    act(() => fixture.channels[0].event({ payload: { ...call('1'), local: 'TRIAGEM' } }));
+    expect(screen.getByText('Dirija-se à')).toBeInTheDocument();
+    expect(screen.getAllByText('TRIAGEM').length).toBeGreaterThan(0);
+    expect(screen.getByText('PACIENTE 1')).toBeInTheDocument();
+  });
   it('rejeita mensagens incompletas e de outra unidade', async () => {
     await show(); const ch = fixture.channels[0];
     act(() => { ch.event({ payload: { id: 'invalido' } }); ch.event({ payload: call('1', 'B') }); });
@@ -98,11 +106,11 @@ describe('TV: modo MP3 sem suporte à síntese do navegador', () => {
       expect(screen.getByText(/Som ativado.*MP3 local/)).toBeInTheDocument();
       fireEvent.click(screen.getByTitle('Testar voz')); await act(async () => { await vi.advanceTimersByTimeAsync(0); });
       expect(screen.getByText(/Teste reproduzido/)).toBeInTheDocument();
-      act(() => fixture.channels[0].event({ payload: call('MP3') }));
+      act(() => fixture.channels[0].event({ payload: { ...call('MP3'), local: 'TRIAGEM' } }));
       await act(async () => { await vi.advanceTimersByTimeAsync(0); });
       expect(screen.getByText('PACIENTE MP3')).toBeInTheDocument();
       expect(workers).toHaveLength(2); expect(workers.every(w => w.terminate.mock.calls.length === 1)).toBe(true);
-      expect(workers[1].postMessage).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining('paciente mp3') }));
+      expect(workers[1].postMessage).toHaveBeenCalledWith(expect.objectContaining({ text: 'paciente mp3, dirija-se à triagem.' }));
       expect(revoke).toHaveBeenCalledTimes(failCall ? 1 : 2);
       expect(fixture.channels).toHaveLength(1);
       if (failCall) {
