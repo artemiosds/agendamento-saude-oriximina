@@ -18,6 +18,7 @@ export interface SigtapPickerValue {
 
 interface Props {
   normalizeSearch?: (value: string) => string;
+  cacheSchedulingSearch?:boolean;
   value?: SigtapPickerValue | null;
   onChange: (value: SigtapPickerValue | null) => void;
   placeholder?: string;
@@ -31,10 +32,12 @@ interface Props {
   };
 }
 
+const schedulingCache=new Map<string,{expires:number;items:SigtapPickerValue[]}>();
 const SigtapProcedurePicker: React.FC<Props> = ({
   value,
   onChange,
   normalizeSearch,
+  cacheSchedulingSearch=false,
   placeholder = "Buscar procedimento SIGTAP por código ou nome...",
   disabled,
   validation,
@@ -51,6 +54,11 @@ const SigtapProcedurePicker: React.FC<Props> = ({
       setResults([]); setLoading(false);
       return;
     }
+    const cacheKey=q.toLowerCase();
+    const cached=cacheSchedulingSearch?schedulingCache.get(cacheKey):undefined;
+    if(cached&&cached.expires>Date.now()){setResults(cached.items);setLoading(false);return;}
+    if(cacheSchedulingSearch){setResults([]);setLoading(false);}
+    const controller=cacheSchedulingSearch?new AbortController():null;
     const timer = window.setTimeout(async () => {
       setLoading(true);
       try {
@@ -63,18 +71,18 @@ const SigtapProcedurePicker: React.FC<Props> = ({
         request = numeric
           ? request.ilike("codigo", `%${q.replace(/[%_]/g, "")}%`)
           : request.ilike("nome", `%${q.replace(/[%_]/g, " ")}%`);
-        const { data, error } = await request;
+        const { data, error } = await (controller?request.abortSignal(controller.signal):request);
         if (error) throw error;
-        if (!cancelled) setResults((data || []).map((item: any) => ({ codigo: item.codigo, nome: item.nome })));
+        if (!cancelled){const items=(data||[]).map((item:any)=>({codigo:item.codigo,nome:item.nome}));if(cacheSchedulingSearch){if(schedulingCache.size>=50)schedulingCache.delete(schedulingCache.keys().next().value!);schedulingCache.set(cacheKey,{items,expires:Date.now()+60_000});}setResults(items);}
       } catch (error) {
-        console.error("[SigtapProcedurePicker] busca:", error);
+        if(!cancelled)console.error("[SigtapProcedurePicker] busca:", error);
         if (!cancelled) setResults([]);
       } finally {
         if (!cancelled) setLoading(false);
       }
     }, 250);
-    return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [query, normalizeSearch]);
+    return () => { cancelled = true; window.clearTimeout(timer);controller?.abort(); };
+  }, [query, normalizeSearch,cacheSchedulingSearch]);
 
   useEffect(() => {
     let cancelled = false;
@@ -163,6 +171,7 @@ const SigtapProcedurePicker: React.FC<Props> = ({
                 <button
                   type="button"
                   key={item.codigo}
+                  disabled={disabled}
                   onClick={() => { onChange(item); setQuery(""); setResults([]); }}
                   className="w-full text-left px-3 py-2 border-b last:border-b-0 hover:bg-muted/50"
                 >

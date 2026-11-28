@@ -3,6 +3,8 @@ import type { User } from "@/types";
 import TriageReconciliationPanel from "@/components/TriageReconciliationPanel";
 import { startCareTriage, saveCareTriageDraft, completeCareTriage } from "@/services/careFlowService";
 import FilaPriorityMarkers from "@/components/FilaPriorityMarkers";
+import PlannedProcedureChips from "@/components/agenda/PlannedProcedureChips";
+import {examesAgendados,type ExameAgendado} from "@/lib/agendamentoSigtap";
 import FilaPrioridadeToggle from "@/components/FilaPrioridadeToggle";
 import {buildQueueView,mergeQueuePatient,type QueueViewMode,type QueueViewInfo} from "@/lib/queueViewFilter";
 import {useQueueViewMetadata} from "@/hooks/useQueueViewMetadata";
@@ -60,6 +62,7 @@ const TRIAGE_CATEGORY_LABELS: Record<string, string> = {
 interface Agendamento {
   id: string;
   filaId: string;
+  procedimentosAgendados?:ExameAgendado[];
   filaStatus: string;
   filaCriadoEm?: string;
   filaHoraChegada?: string;
@@ -320,6 +323,7 @@ const TriagemItem = React.memo(({
           {!filtroAtivo && <p className="mb-1 text-xs text-muted-foreground">{posicaoEspecialidade}º em {especialidade}</p>}
           <p className="font-semibold text-sm sm:text-base break-words [overflow-wrap:anywhere]">{resolvePaciente(item.pacienteId, item.pacienteNome)}</p>
           <p className="clinical-record-type text-xs font-semibold">{especialidade}</p>
+          <PlannedProcedureChips items={item.procedimentosAgendados||[]}/>
           {queueInfo&&<FilaPriorityMarkers info={queueInfo} position={viewPosition} showLegal={viewPosition!==undefined||!item.prioridadeLegal||item.prioridadeLegal.tier===3}/> }
           <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">
             {item.pacienteDataNascimento && item.pacienteIdade != null ? (
@@ -631,6 +635,8 @@ const Triagem: React.FC = () => {
           agendamentoPorId.get(item.id)
           ?? agendamentoTriagemPorPacienteUnidade.get(`${item.pacienteId}|${item.unidadeId}`);
 
+        const exact=agendamentoPorId.get(item.id);
+        const planned=exact&&exact.pacienteId===item.pacienteId&&exact.unidadeId===item.unidadeId?examesAgendados(exact.customData,exact.procedimentoSigtap,exact.nomeProcedimento):[];
         const profissionalId = agendamentoRelacionado?.profissionalId || item.profissionalId || "";
 
         const pac = pacientePorId.get(item.pacienteId);
@@ -639,6 +645,7 @@ const Triagem: React.FC = () => {
         return {
           id: agendamentoRelacionado?.id || item.id,
           filaId: item.id,
+          procedimentosAgendados:planned,
           filaStatus: item.status,
           filaCriadoEm: item.criadoEm,
           filaHoraChegada: item.horaChegada,
@@ -1053,6 +1060,7 @@ const Triagem: React.FC = () => {
           <DialogHeader className="clinical-hub-hero flex flex-col gap-2 pr-8 space-y-0 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0 flex-1">
               <p className="clinical-hub-eyebrow">Ficha de triagem</p><DialogTitle className="clinical-hub-name font-display break-words">{selectedItem?resolvePaciente(selectedItem.pacienteId,selectedItem.pacienteNome):"Paciente"}</DialogTitle>
+              {selectedItem&&<PlannedProcedureChips items={filaOrdenada.find(x=>x.filaId===selectedItem.filaId&&x.pacienteId===selectedItem.pacienteId&&x.unidadeId===selectedItem.unidadeId)?.procedimentosAgendados||selectedItem.procedimentosAgendados||[]}/> }
             </div>
             {selectedItem?.unidadeId && (
               <ChamarPacienteButton

@@ -3,8 +3,9 @@ import { startClinicalAttendance } from '@/services/clinicalAttendance';
 import AgendaProfessionalFilter from "./agenda/AgendaProfessionalFilter";
 import { buildAgendaListPrint, escapeAgendaPrintMeta } from "@/lib/agendaListPrint";
 import { OperationalVirtualList } from "@/components/OperationalVirtualList";
-import SigtapProcedurePicker from '@/components/documents/SigtapProcedurePicker';
-import { termoSigtap, type ExameAgendado } from '@/lib/agendamentoSigtap';
+import PlannedProcedureField from '@/components/agenda/PlannedProcedureField';
+import AppointmentProcedureEditor from '@/components/agenda/AppointmentProcedureEditor';
+import { type ExameAgendado } from '@/lib/agendamentoSigtap';
 import { EscalaProfissionais } from '@/components/EscalaProfissionais';
 import { containsEvaluationSlot, readRegulationCapacity, type RegulationScope, type RegulationSelection } from "@/services/regulationCapacity";
 import { isValidSearchHorizon, strictSpecialtyOf, type ManualAvailabilityScope } from "@/lib/localizarVagas";
@@ -312,6 +313,7 @@ const Agenda: React.FC = () => {
     addAgendamentoTransactionally,
     updateAgendamento,
     applyCareFlowAgendamentoUpdate,
+    applyPlannedProceduresUpdate,
     refreshAgendamentos,
     loadAgendaRange,
     completeAgendaDates,
@@ -454,9 +456,8 @@ const Agenda: React.FC = () => {
   const [retornoAg, setRetornoAg] = useState<{ pacienteId: string; pacienteNome: string } | null>(null);
   const [retornoForm, setRetornoForm] = useState({ data: "", hora: "" });
   const [exames, setExames] = useState<ExameAgendado[]>([]);
-  const [mostrarExames, setMostrarExames] = useState(false);
   useEffect(() => {
-    if (!dialogOpen) { setExames([]); setMostrarExames(false); }
+    if (!dialogOpen) { setExames([]); }
   }, [dialogOpen]);
   const [newAg, setNewAg] = useState({
     pacienteId: "",
@@ -705,6 +706,8 @@ const Agenda: React.FC = () => {
     observacoes: string;
   } | null>(null);
   const canEdit = can('agenda', 'can_edit');
+  const [editProceduresPending,setEditProceduresPending]=useState(false);
+  const [quickProceduresPending,setQuickProceduresPending]=useState(false);
 
   // ── Modal de conferência de dados (Novo Agendamento + Confirmar Chegada) ──
   const [conferenciaModal, setConferenciaModal] = useState<{
@@ -2477,7 +2480,7 @@ const Agenda: React.FC = () => {
   }, []);
 
   const handleSaveEdit = useCallback(async () => {
-    if (!editAg) return;
+    if (!editAg||editProceduresPending) return;
     try {
       await loadAgendaRange(editAg.data, editAg.data);
       const prof = profissionais.find((p) => p.id === editAg.profissionalId);
@@ -2575,7 +2578,7 @@ const Agenda: React.FC = () => {
       console.error(err);
       toast.error(err instanceof Error ? err.message : "Erro ao editar agendamento.");
     }
-  }, [editAg, editTimeAllowed, profissionais, agendamentos, updateAgendamento, logAction, user, isGlobalAdmin, refreshAgendamentos, loadAgendaRange]);
+  }, [editAg, editProceduresPending, editTimeAllowed, profissionais, agendamentos, updateAgendamento, logAction, user, isGlobalAdmin, refreshAgendamentos, loadAgendaRange]);
 
   // Refs para handlers estáveis passados ao AgendaItemCard memoizado.
   const handleOpenEditRef = React.useRef(handleOpenEdit);
@@ -2755,9 +2758,10 @@ const Agenda: React.FC = () => {
   React.useEffect(() => { if (quickSelected) setQuickPriorityDraft(quickExistingPriority); }, [quickSelected?.id, quickSelected?.pacienteId, quickPatient]);
   React.useEffect(() => { if (!quickCheckinOpen) return; const id = globalThis.setTimeout(() => quickSearchRef.current?.focus(), 0); return () => globalThis.clearTimeout(id); }, [quickCheckinOpen]);
   React.useEffect(() => { const f2 = (event: KeyboardEvent) => { if (event.key === "F2") { event.preventDefault(); setQuickCheckinOpen(true); globalThis.setTimeout(() => quickSearchRef.current?.focus(), 0); } }; globalThis.addEventListener("keydown", f2); return () => globalThis.removeEventListener("keydown", f2); }, []);
-  const clearQuickSearch = () => { setQuickSearch(""); setQuickSelectedId(""); setQuickActiveIndex(-1); globalThis.setTimeout(() => quickSearchRef.current?.focus(), 0); };
+  const clearQuickSearch = () => { if(quickProceduresPending){toast.warning("Salve ou descarte os procedimentos antes de trocar o paciente.");return;} setQuickSearch(""); setQuickSelectedId(""); setQuickActiveIndex(-1); globalThis.setTimeout(() => quickSearchRef.current?.focus(), 0); };
   const handleQuickArrival = async () => {
     if (!quickSelected || quickConfirmingRef.current) return;
+    if(quickProceduresPending){toast.warning("Salve ou descarte os procedimentos antes de confirmar a chegada.");return;}
     if (quickSelected.data !== todayLocalStr() || !["agendado", "confirmado"].includes(String(quickSelected.status || "").toLowerCase())) { toast.error("Este agendamento não está mais pendente de chegada. Atualize a busca."); return; }
     if (user?.usuario !== "admin.sms" && user?.unidadeId && quickSelected.unidadeId !== user.unidadeId) { toast.error("Agendamento fora da unidade autorizada."); return; }
     quickConfirmingRef.current = true; setQuickConfirming(true);
@@ -2852,7 +2856,7 @@ const Agenda: React.FC = () => {
               <p className="text-xs text-muted-foreground">Localize o paciente de hoje por nome, CPF ou CNS e confirme a chegada.</p>
             </div>
           </div>
-          <Button type="button" variant={quickCheckinOpen ? "secondary" : "outline"} className="border-primary/30" onClick={() => setQuickCheckinOpen((open) => !open)}>
+          <Button type="button" variant={quickCheckinOpen ? "secondary" : "outline"} className="border-primary/30" onClick={() => {if(quickProceduresPending){toast.warning("Salve ou descarte os procedimentos antes de fechar.");return;}setQuickCheckinOpen((open) => !open);}}>
             <UserCheck className="mr-2 h-4 w-4" /> {quickCheckinOpen ? "Fechar Check-in" : "⚡ Check-in Expresso"}
           </Button>
         </div>
@@ -2862,6 +2866,7 @@ const Agenda: React.FC = () => {
               ref={quickSearchRef}
               autoFocus
               value={quickSearch}
+              disabled={quickProceduresPending||quickConfirming}
               onChange={(event) => { setQuickSearch(event.target.value); setQuickSelectedId(""); setQuickActiveIndex(-1); }}
               onKeyDown={handleQuickSearchKeyDown}
               placeholder="Digite CPF, CNS ou Nome do Paciente agendado para hoje... (F2 para abrir)"
@@ -2928,13 +2933,14 @@ const Agenda: React.FC = () => {
                   <p><span className="text-muted-foreground">Especialidade:</span> {quickProfessional?.profissao || (quickProfessional as any)?.especialidade || quickProfessional?.cargo || "Não informada"}</p>
                   <p><span className="text-muted-foreground">Atendimento:</span> {quickSelected.tipo || "Consulta"}</p>
                 </div>
+                <div className="mt-3"><AppointmentProcedureEditor key={JSON.stringify([user?.id,quickSelected.id,quickSelected.pacienteId,quickSelected.unidadeId])} appointment={quickSelected} allowed={canAgendaEdit&&!isProfissional&&!!user&&(isGlobalAdmin||user.unidadeId===quickSelected.unidadeId)} disabled={quickConfirming} onSaved={applyPlannedProceduresUpdate} onPending={setQuickProceduresPending}/></div>
                 <div className="mt-3 flex flex-wrap gap-2" aria-label="Prioridades e mobilidade">
                   <Button type="button" size="sm" variant={quickPriorityDraft.is_pne ? "default" : "outline"} aria-pressed={quickPriorityDraft.is_pne} disabled={!quickPatient || quickExistingPriority.is_pne} onClick={() => setQuickPriorityDraft((p) => ({ ...p, is_pne: !p.is_pne }))}>♿ Cadeirante / PNE</Button>
                   <Button type="button" size="sm" variant={quickPriorityDraft.is_gestante ? "default" : "outline"} aria-pressed={quickPriorityDraft.is_gestante} disabled={!quickPatient || quickExistingPriority.is_gestante} onClick={() => setQuickPriorityDraft((p) => ({ ...p, is_gestante: !p.is_gestante }))}>🤰 Gestante</Button>
                   <Button type="button" size="sm" variant={quickPriorityDraft.is_autista ? "default" : "outline"} aria-pressed={quickPriorityDraft.is_autista} disabled={!quickPatient || quickExistingPriority.is_autista} onClick={() => setQuickPriorityDraft((p) => ({ ...p, is_autista: !p.is_autista }))}>🧩 TEA / Autista</Button>
                 </div>
                 <div className="mt-3 flex flex-wrap gap-2">
-                  <Button type="button" onClick={() => void handleQuickArrival()} disabled={quickConfirming} className="bg-emerald-600 text-white hover:bg-emerald-700">
+                  <Button type="button" onClick={() => void handleQuickArrival()} disabled={quickConfirming||quickProceduresPending} className="bg-emerald-600 text-white hover:bg-emerald-700">
                     <Zap className="mr-2 h-4 w-4" /> {quickConfirming ? "Confirmando..." : "Confirmar Chegada Agora (Enter)"}
                   </Button>
                   <Button type="button" variant="outline" onClick={openQuickPatientConference}>
@@ -3198,15 +3204,7 @@ const Agenda: React.FC = () => {
                       </SelectContent>
                     </Select>
                   </div>}
-                  {newAg.tipo !== "Sessão de Tratamento" && (
-                    mostrarExames || isDiagnosticBooking || ["Exame","Procedimento"].includes(newAg.tipo) ? <section className="space-y-2">
-                      <Label>Exames / Procedimentos do SUS (SIGTAP)</Label>
-                      <SigtapProcedurePicker normalizeSearch={termoSigtap} onChange={item => {
-                        if (item) setExames(current => current.some(p=>p.codigo===item.codigo) ? current : [...current,item]);
-                      }}/>
-                      <div className="flex flex-wrap gap-2">{exames.map(p=><Button key={p.codigo} type="button" size="sm" variant="secondary" aria-label={'Remover '+p.nome} onClick={()=>setExames(current=>current.filter(x=>x.codigo!==p.codigo))}>{p.nome} ×</Button>)}</div>
-                    </section> : <Button type="button" variant="outline" onClick={()=>setMostrarExames(true)}>Adicionar exame ou procedimento</Button>
-                  )}
+                  {newAg.tipo !== "Sessão de Tratamento" && <PlannedProcedureField key={dialogOpen?"new-open":"new-closed"} items={exames} onChange={setExames} forceOpen={isDiagnosticBooking||["Exame","Procedimento"].includes(newAg.tipo)} disabled={createLock.isLocked}/>}
                   {isDiagnosticBooking && <div className="space-y-2 rounded-lg border border-violet-200 bg-violet-50 p-3 text-sm text-violet-950"><Label>Exame a agendar *</Label><Select value={selectedDiagnosticExamId} onValueChange={value => { setSelectedDiagnosticExamId(value); setNewAg(prev => ({ ...prev, hora: "" })); }}><SelectTrigger><SelectValue placeholder="Selecione o exame" /></SelectTrigger><SelectContent>{diagnosticRoomConfig?.exames.map(exam => <SelectItem key={exam.id} value={exam.id}>{exam.tipoExame}</SelectItem>)}</SelectContent></Select><strong>{selectedDiagnosticExam?.tipoExame || "Selecione um exame"}</strong><p className="text-xs">Agendamento por aparelho • slot de {selectedDiagnosticExam?.duracaoSlot || "—"} minutos. O responsável selecionado será registrado no agendamento.</p>{selectedDiagnosticExam?.exigePreparo && <div className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-2"><strong>Preparo cadastrado pela unidade</strong><p className="mt-1 whitespace-pre-wrap">{selectedDiagnosticExam.instrucoesPreparo || "A unidade exige preparo, mas ainda não cadastrou as instruções. Confirme antes de agendar."}</p></div>}<p className="text-xs">Contraste: {selectedDiagnosticExam?.exigeContraste || "—"} • Prazo de resultado: {selectedDiagnosticExam?.prazoResultadoDias || 0} dia(s)</p></div>}
                   <div>
                     <Label>{isDiagnosticBooking ? "Horários disponíveis do aparelho" : isTurnoMode ? 'Turno de Atendimento' : 'Horário Disponível'}</Label>
@@ -3996,7 +3994,7 @@ const Agenda: React.FC = () => {
       </Dialog>
 
       {/* EDITAR agendamento dialog */}
-      <Dialog open={editDialogOpen} onOpenChange={(open) => { if (!open) { setEditDialogOpen(false); setEditAg(null); } }}>
+      <Dialog open={editDialogOpen} onOpenChange={(open) => { if (!open) { if(editProceduresPending){toast.warning("Salve ou descarte os procedimentos antes de fechar.");return;} setEditDialogOpen(false); setEditAg(null); } }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="font-display">Editar Agendamento</DialogTitle>
@@ -4142,6 +4140,7 @@ const Agenda: React.FC = () => {
 
               </div>
               <div>
+                {originalEditAppointment&&<AppointmentProcedureEditor key={JSON.stringify([user?.id,editAg.id,originalEditAppointment.pacienteId,originalEditAppointment.unidadeId])} appointment={originalEditAppointment} allowed={canAgendaEdit&&!!user&&(isGlobalAdmin||user.unidadeId===originalEditAppointment.unidadeId)&&(!isProfissional||user.id===originalEditAppointment.profissionalId)&&editAg.tipo!=="Sessão de Tratamento"} disabled={editLock.isLocked} onSaved={applyPlannedProceduresUpdate} onPending={setEditProceduresPending}/>}
                 <Label>Observações</Label>
                 <Textarea
                   value={editAg.observacoes}
@@ -4152,7 +4151,7 @@ const Agenda: React.FC = () => {
               <Button
                 onClick={() => editLock.run(handleSaveEdit)}
                 className="w-full gradient-primary text-primary-foreground"
-                disabled={editLock.isLocked || !editAg.hora || !editAg.profissionalId || (editScheduleChanged && !editTimeAllowed)}
+                disabled={editLock.isLocked || editProceduresPending || !editAg.hora || !editAg.profissionalId || (editScheduleChanged && !editTimeAllowed)}
               >
                 {editLock.isLocked ? "Salvando..." : "Salvar Alterações"}
               </Button>

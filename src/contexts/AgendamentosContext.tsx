@@ -44,6 +44,7 @@ interface AgendamentosContextType {
   deleteAgendamentoTransactionally: (id: string, persist: () => Promise<void>) => Promise<void>;
   applyTreatmentAgendamentoUpdate: (appointment: Agendamento) => void;
   applyCareFlowAgendamentoUpdate: (row: Record<string, unknown>) => void;
+  applyPlannedProceduresUpdate: (row: {id:string;custom_data:Record<string,unknown>|null;procedimento_sigtap:string|null;nome_procedimento:string|null})=>void;
   refreshAgendamentos: () => Promise<void>;
   activateLegacyAgendamentos: () => Promise<void>;
   ensureAgendamentosForDate: (date: string) => Promise<void>;
@@ -889,6 +890,11 @@ export const AgendamentosSliceProvider: React.FC<{ children: React.ReactNode }> 
     applyTreatmentAgendamentoUpdate(mapAgendamentoRow(row));
   }, [applyTreatmentAgendamentoUpdate]);
 
+  const applyPlannedProceduresUpdate=useCallback((row:{id:string;custom_data:Record<string,unknown>|null;procedimento_sigtap:string|null;nome_procedimento:string|null})=>{
+    setAgendamentos(prev=>prev.map(a=>a.id===row.id?{...a,customData:{...(a.customData||{}),procedimentos_agendados:row.custom_data?.procedimentos_agendados||[]},procedimentoSigtap:row.procedimento_sigtap||"",nomeProcedimento:row.nome_procedimento||""}:a));
+    invalidateCache(queryKeys.agendamentos.all);
+  },[invalidateCache]);
+
   const addAtendimento = useCallback(
     async (a: Atendimento) => {
       try {
@@ -975,6 +981,7 @@ export const AgendamentosSliceProvider: React.FC<{ children: React.ReactNode }> 
       deleteAgendamentoTransactionally,
       applyTreatmentAgendamentoUpdate,
       applyCareFlowAgendamentoUpdate,
+      applyPlannedProceduresUpdate,
       refreshAgendamentos,
       activateLegacyAgendamentos,
       ensureAgendamentosForDate,
@@ -999,6 +1006,7 @@ export const AgendamentosSliceProvider: React.FC<{ children: React.ReactNode }> 
       deleteAgendamentoTransactionally,
       applyTreatmentAgendamentoUpdate,
       applyCareFlowAgendamentoUpdate,
+      applyPlannedProceduresUpdate,
       refreshAgendamentos,
       activateLegacyAgendamentos,
       ensureAgendamentosForDate,
