@@ -1,14 +1,15 @@
 import { admissionCycleLabels, admissionFrequencyLabel, summarizeAdmissionDays, summarizeAdmissionWeeks, type AdmissionResult } from "./treatmentAdmissionPlanning";
 import { shortDate } from "./weeklyOfferPrint";
 import { admissionDemandNote,type AdmissionDemandSummary } from "./treatmentAdmissionDemand";
+import { renderAdmissionTimeline } from "./treatmentAdmissionTimelinePrint";
 export type AdmissionReportMode="gerencial"|"operacional"|"completo";
-export type AdmissionReportSections={availability:boolean;cycles:boolean;plans:boolean;projection:boolean;guidance:boolean};
-export const DEFAULT_ADMISSION_REPORT_SECTIONS:AdmissionReportSections={availability:true,cycles:true,plans:true,projection:true,guidance:true};
+export type AdmissionReportSections={availability:boolean;cycles:boolean;plans:boolean;projection:boolean;timeline?:boolean;guidance:boolean};
+export const DEFAULT_ADMISSION_REPORT_SECTIONS:AdmissionReportSections={availability:true,cycles:true,plans:true,projection:true,timeline:true,guidance:true};
 const esc=(value:unknown)=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]||c));
 const date=(value:string|null|undefined)=>value?esc(shortDate(value)):"Não informada";
 const n=(value:number)=>value.toLocaleString("pt-BR");
 const weekdayLabels=["","Seg","Ter","Qua","Qui","Sex","Sáb"];
-const statusLabels:Record<string,string>={em_andamento:"Em andamento",aguardando_vaga:"Aguardando vaga",em_fila:"Em fila",realizada:"Realizada",agendada:"Agendada",pendente_agendamento:"Pendente de agendamento",paciente_faltou:"Falta do paciente",profissional_faltou:"Falta do profissional",cancelada:"Cancelada",remarcada:"Remarcada"};
+const statusLabels:Record<string,string>={em_andamento:"Em andamento",aguardando_vaga:"Aguardando vaga",em_fila:"Em fila",realizada:"Realizada",agendada:"Agendada",pendente_agendamento:"Pendente de agendamento",paciente_faltou:"Falta do paciente",profissional_faltou:"Falta do profissional",cancelada:"Cancelada",remarcada:"Remarcada",vinculo_inconsistente:"Vínculo inconsistente"};
 const status=(value:string)=>esc(statusLabels[value]||value||"Não informado");
 const frequency=(value:string)=>esc(/^\d+x_semana$/.test(value)?value.replace("x_semana","x/semana"):value==="mensal"?"Mensal":value==="manual"?"Manual":value==="semanal"?"Semanal":value||"Não informada");
 const h=(value:string)=>`<h2 style="font-size:12pt;color:#17465d;margin:12px 0 4px;break-after:avoid-page">${esc(value)}</h2>`;
@@ -17,7 +18,7 @@ export const admissionReportTitle=(mode:AdmissionReportMode)=>mode==="gerencial"
 /** All three report modes use the exact same calculated snapshot; names only in the explicit complete mode. */
 export function renderAdmissionReport(result:AdmissionResult,mode:AdmissionReportMode,selected:AdmissionReportSections=DEFAULT_ADMISSION_REPORT_SECTIONS,names?:ReadonlyMap<string,string>,demand?:AdmissionDemandSummary) {
   const r=result,o=r.options;
-  const sections=mode==="completo"?selected:mode==="operacional"?{availability:true,cycles:false,plans:true,projection:true,guidance:true}:{availability:false,cycles:false,plans:false,projection:true,guidance:true};
+  const sections=mode==="completo"?selected:mode==="operacional"?{availability:true,cycles:false,plans:true,projection:true,timeline:true,guidance:true}:{availability:false,cycles:false,plans:false,projection:true,timeline:false,guidance:true};
   const nominal=mode==="completo"&&sections.cycles&&!!names?.size;
   const labels=admissionCycleLabels(r.cycles,nominal?names:undefined);
   const recommendation=r.recommended===null?"Não confirmada":n(r.recommended);
@@ -45,6 +46,7 @@ export function renderAdmissionReport(result:AdmissionResult,mode:AdmissionRepor
     r.days.filter(d=>d.date<=r.admissionEnd).map(d=>[date(d.date),esc(d.shift+" · "+d.time),n(d.available),n(d.backlogBuffer+d.margin),n(d.projected),n(d.remaining)]))+
     '<p style="font-size:9pt">¹ Estoque sem data e margem do cenário. ² Avaliações e sessões propostas, não agendadas. ³ Saldo exclusivamente virtual; não representa reserva na Agenda.</p>';
   }
+  if(sections.timeline&&(sections.cycles||sections.plans))html+=renderAdmissionTimeline(r,nominal?names:undefined,{current:sections.cycles,proposed:sections.plans});
   if(sections.cycles) {
     html+=h("2. Pacientes em tratamento e ciclos atuais")+(labels.length?table(["Paciente / ciclo","Início","Frequência","Realizadas / total","Restantes","Agendadas verificadas / pendentes datadas","Término cadastrado / última data registrada"],
       labels.map(({cycle:c,label})=>[esc(label)+"<br>"+status(c.status)+(c.review?"<br><strong>Revisar</strong>":""),date(c.start),frequency(c.frequency),n(c.done)+"/"+n(c.total),n(c.remaining),n(c.booked)+" / "+n(c.datedPending)+"<br>Sem cobertura: "+n(c.unresolved),date(c.predictedEnd)+"<br>"+date(c.lastKnownDate)])):"<p>Nenhum ciclo ativo encontrado no escopo consultado.</p>");

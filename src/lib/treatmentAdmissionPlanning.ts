@@ -17,7 +17,7 @@ export type ExistingAdmissionSession = {
 export type ActiveCycleReview = {
   cycleId: string; patientId: string; total: number; done: number; remaining: number; status: string; frequency: string;
   start: string | null; predictedEnd: string | null; lastKnownDate: string | null; booked: number; datedPending: number;
-  unresolved: number; review: boolean; sessions: Array<{number:number; date:string|null; time:string|null; status:string}>;
+  unresolved: number; review: boolean; sessions: Array<{number:number; date:string|null; time:string|null; status:string; verified?:boolean}>;
 };
 export type AdmissionFrequency = "weekly" | "mensal" | "manual";
 export type AdmissionOptions = { searchMode?: "fixed" | "optimized"; frequency?: AdmissionFrequency; admissionDays: number; sessions: number; weekdays: number[]; marginPercent: number; shift: AdmissionShift | "qualquer"; includeEvaluation: boolean };
@@ -64,7 +64,8 @@ export function reviewAdmissionCycles(input: CapacityPlanningInput, p: CapacityP
       const date=validDate(s.scheduled_date)?s.scheduled_date:null;
       const appointment=s.appointment_id?bookedById.get(s.appointment_id):undefined;
       const isLinked=!!appointment && appointment.date===date && appointment.patientId===c.patient_id && !!appointment.time && !claimed.has(s.appointment_id!);
-      detail.push({number:s.session_number,date,time:same&&unique&&isLinked?String(appointment!.time).slice(0,5):null,status:s.status});
+      const verified=!!(same&&unique&&isLinked&&date&&date>=input.today&&date<=input.endDate&&s.status==="agendada");
+      detail.push({number:s.session_number,date:same&&unique?date:null,time:same&&unique&&isLinked?String(appointment!.time).slice(0,5):null,status:same&&unique?s.status:"vinculo_inconsistente",verified});
       if(s.status==="realizada") continue;
       if(!same||!unique) continue;
       if(s.status!=="agendada" && s.status!=="pendente_agendamento") continue;
