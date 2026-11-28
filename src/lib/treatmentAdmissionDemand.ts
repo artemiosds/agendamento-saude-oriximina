@@ -17,13 +17,13 @@ function age(value:string|null|undefined,today:string) {
 }
 export type AdmissionDemandSummary={
   state:"unavailable"|"unsupported"|"review"|"available";note:string;
-  visibleRequests:number|null;eligible:number|null;missingCbo:number|null;missingDestination:number|null;otherProfessional:number|null;alreadyCovered:number|null;otherStatus:number|null;unverified:number|null;
+  visibleRequests:number|null;eligible:number|null;missingCbo:number|null;missingDestination:number|null;incompatibleCbo:number|null;otherProfessional:number|null;alreadyCovered:number|null;otherStatus:number|null;unverified:number|null;
   wait:{dated:number;undated:number;oldest:number|null;average:number|null}|null;
   capacity:number|null;conditional:number;absorbable:number|null;remainingDemand:number|null;capacityWithoutMatchedDemand:number|null;
 };
 export function summarizeAdmissionDemand(read:AdmissionQueueRead,p:CapacityProfessionalInput,today:string,result:AdmissionResult|null):AdmissionDemandSummary {
   const base={capacity:result?.recommended??null,conditional:result?.recommended===null?result.potential:0};
-  const empty={...base,visibleRequests:null,eligible:null,missingCbo:null,missingDestination:null,otherProfessional:null,alreadyCovered:null,otherStatus:null,unverified:null,wait:null,absorbable:null,remainingDemand:null,capacityWithoutMatchedDemand:null};
+  const empty={...base,visibleRequests:null,eligible:null,missingCbo:null,missingDestination:null,incompatibleCbo:null,otherProfessional:null,alreadyCovered:null,otherStatus:null,unverified:null,wait:null,absorbable:null,remainingDemand:null,capacityWithoutMatchedDemand:null};
   if(!read.available)return {...empty,state:"unavailable",note:read.note};
   const visible=[...new Map(read.rows.filter(r=>sameArea(r,p)).map(r=>[r.id,r])).values()];
   const visibleRequests=visible.length;
@@ -37,6 +37,7 @@ export function summarizeAdmissionDemand(read:AdmissionQueueRead,p:CapacityProfe
   return {...base,state:"available",note:read.note,visibleRequests,eligible,
     missingCbo:visible.filter(r=>apt(r)&&!validCbo(r.cboCode)).length,
     missingDestination:visible.filter(r=>apt(r)&&!r.destinationProfession).length,
+    incompatibleCbo:visible.filter(r=>apt(r)&&validCbo(r.cboCode)&&(r.cboCode||"").replace(/[.\s-]/g,"")!==(p.cboCode||"").replace(/[.\s-]/g,"")).length,
     otherProfessional:visible.filter(r=>apt(r)&&!!r.professionalId&&r.professionalId!==p.id).length,
     alreadyCovered:visible.filter(r=>apt(r)&&(r.linkedToAppointment===true||r.inTreatment===true)).length,
     otherStatus:visible.filter(r=>!apt(r)).length,
@@ -63,8 +64,8 @@ export function consolidateAdmissionDemand(read:AdmissionQueueRead,rows:DemandCo
     const summary=summaries.find(s=>s.key===k)!.summary;
     const group=groups.get(gk)||{unitId:p.unitId,unitName:p.unitName||p.unitId,specialty:area,eligible:null,absorbable:null,remaining:null,conditional:false};
     if(summary.state==="available"){
-      group.eligible=0;
-      if(row.result?.recommended!=null&&(multi.get(p.id)?.size||0)===1){capacities.set(k,row.result.recommended);group.absorbable=0;}
+      if(group.eligible===null)group.eligible=0;
+      if(row.result?.recommended!=null&&(multi.get(p.id)?.size||0)===1){capacities.set(k,row.result.recommended);if(group.absorbable===null)group.absorbable=0;}
       else group.conditional=true;
       for(const r of eligibleEvaluationRequests(read.rows,p,today)){
         const key=demandKey(r);
@@ -74,13 +75,13 @@ export function consolidateAdmissionDemand(read:AdmissionQueueRead,rows:DemandCo
     groups.set(gk,group);
   }
   // More constrained cases first, then deterministic keys. Only counts are returned.
-  const ordered=[...cases].sort((a,b)=>a[1].choices.size-b[1].choices.size||a[0].localeCompare(b[0]));
+  const ordered=[...cases].filter(([,c])=>[...c.choices].some(k=>(capacities.get(k)||0)>0)).sort((a,b)=>a[1].choices.size-b[1].choices.size||a[0].localeCompare(b[0]));
   const assigned=new Map<string,string[]>();
   const matched=new Map<string,string>();
   // Augmenting paths across professional buckets find a feasible maximum for this compatibility graph;
   // clinical priorities and patient-specific availability are deliberately outside this model.
   function assign(id:string,seen:Set<string>):boolean {
-    const choices=[...(cases.get(id)?.choices||[])].filter(k=>capacities.has(k)).sort();
+    const choices=[...(cases.get(id)?.choices||[])].filter(k=>(capacities.get(k)||0)>0).sort();
     for(const k of choices){
       if(seen.has(k))continue;seen.add(k);
       const bucket=assigned.get(k)||[];
@@ -89,7 +90,8 @@ export function consolidateAdmissionDemand(read:AdmissionQueueRead,rows:DemandCo
     }
     return false;
   }
-  for(const [id] of ordered)assign(id,new Set());
+  const totalCapacity=[...capacities.values()].reduce((n,v)=>n+v,0);
+  for(const [id] of ordered){if(matched.size>=totalCapacity)break;assign(id,new Set());}
   for(const [id,c] of cases){
     const first=normalized.find(r=>c.choices.has(pair(r.professional)))!.professional;
     const group=groups.get(JSON.stringify([first.unitId,specialty(first.profession)||first.profession]))!;

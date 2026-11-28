@@ -37,6 +37,8 @@ describe("planejamento de admissões integrado",()=>{
   await waitFor(()=>expect(mock.print).toHaveBeenCalledOnce());
   expect(mock.print.mock.calls[0][1]).toContain("Paciente 01");
   expect(mock.print.mock.calls[0][1]).toContain("Comparação de cenários de admissão");
+  expect(mock.print.mock.calls[0][1]).toContain("Demanda da fila e capacidade de absorção");
+  expect(mock.print.mock.calls[0][1]).toContain("Fila não consultada ou sem permissão de leitura");
   expect(mock.print.mock.calls[0][1]).toContain("Distribuição de vagas por dia e turno");
   expect(mock.print.mock.calls[0][1]).not.toContain("patient1");
  });
@@ -68,4 +70,16 @@ it("sugere frequência histórica e amplia automaticamente o horizonte, sem cons
  await waitFor(()=>expect(extend).toHaveBeenCalledWith(365));
  expect((screen.getByRole("button",{name:"Simular novas admissões"}) as HTMLButtonElement).disabled).toBe(true);
  expect(mock.tables).toHaveLength(0);
+});
+
+it("oculta a análise de demanda e impede impressão de snapshot anterior ao perder acesso à fila",async()=>{
+ const props={input,professionals:[p],periodDays:30,loadedAt:Date.now(),maySeeNames:false,scopeKey:"scope1",onExtendForecast:vi.fn(),queueAvailable:true};
+ const view=render(<TreatmentAdmissionPanel {...props}/>);
+ fireEvent.click(screen.getByRole("button",{name:"Abrir planejamento"}));
+ fireEvent.change(screen.getByLabelText("Profissional e unidade"),{target:{value:"p1|u1"}});
+ fireEvent.click(screen.getByRole("button",{name:"Simular novas admissões"}));
+ await screen.findByRole("region",{name:"Demanda da fila e capacidade de absorção"});
+ view.rerender(<TreatmentAdmissionPanel {...props} queueAvailable={false}/>);
+ expect(screen.queryByRole("region",{name:"Demanda da fila e capacidade de absorção"})).toBeNull();
+ expect(screen.queryByRole("button",{name:"Imprimir planejamento assistencial"})).toBeNull();
 });
