@@ -25,7 +25,7 @@ export default function TreatmentAdmissionConsolidated({input,professionals,peri
  const result=snapshot?.key===scope&&snapshot.input===input?snapshot.result:null;
  const fresh=()=>admissionSnapshotFresh(input.today,todayLocalStr(),loadedAt);
   const [clock,setClock]=useState(()=>Date.now());
-  useEffect(()=>{setClock(Date.now());const timer=setInterval(()=>setClock(Date.now()),1000);return ()=>clearInterval(timer);},[loadedAt]);
+  useEffect(()=>{const now=Date.now();setClock(now);const delay=loadedAt+120_001-now;if(delay<=0)return;const timer=setTimeout(()=>setClock(Date.now()),delay);return ()=>clearTimeout(timer);},[loadedAt]);
   const expired=!admissionSnapshotFresh(input.today,todayLocalStr(),loadedAt,clock);
  useLayoutEffect(()=>{request.current++;setSnapshot(null);setBusy(false);setError("");},[input,scope,disabled]);
  useLayoutEffect(()=>()=>{request.current++;},[]);
@@ -69,7 +69,7 @@ export default function TreatmentAdmissionConsolidated({input,professionals,peri
  };
  const print=async()=>{
   if(!result||!snapshot||disabled||printing)return;
-  const generation=request.current;const allowed=()=>generation===request.current&&admissionSnapshotFresh(input.today,todayLocalStr(),loadedAt,Date.now(),snapshot.when);
+  const generation=++request.current;const allowed=()=>generation===request.current&&admissionSnapshotFresh(input.today,todayLocalStr(),loadedAt,Date.now(),snapshot.when);
   if(!fresh()||Date.now()-snapshot.when>120_000){toast.error("Atualize e refaça a análise antes de imprimir.");return;}
   setPrinting(true);
   try{await openPrintDocument("Planejamento gerencial consolidado",renderConsolidatedAdmissionReport(result,periodDays,snapshot.demand),{"Período":periodDays+" dias a partir de "+shortDate(input.today),"Grade carregada até":shortDate(input.endDate),"Base consultada":new Date(loadedAt).toLocaleString("pt-BR"),"Simulação":new Date(snapshot.when).toLocaleString("pt-BR")},undefined,allowed);}

@@ -137,3 +137,13 @@ it("não exibe data ou horário de sessão com identidade divergente no detalham
  expect(c.review).toBe(true);expect(c.sessions[0]).toMatchObject({date:null,time:null,status:"vinculo_inconsistente",verified:false});
  expect(c.unresolved).toBe(1);
 });
+
+it("rejeita ciclos duplicados e grade inválida, e não recomenda agendamentos duplicados",()=>{
+ expect(()=>buildAdmissionPlan(base(),p,[cycle,cycle],[],opts,0)).toThrow("Ciclos duplicados");
+ expect(()=>buildAdmissionPlan({...base(),endDate:"2026-02-30"},p,[],[],opts,0)).toThrow();
+ const input=base(),booking={id:"a",patientId:"patient",professionalId:"p",unitId:"u",date:"2026-11-30",time:"08:00",status:"confirmado"};
+ input.appointments=[booking,booking];
+ const r=buildAdmissionPlan(input,p,[],[],opts,0);
+ expect(r.recommended).toBeNull();expect(r.currentBookings[booking.date]).toBe(1);
+ expect(r.reasons.some(s=>s.includes("Agendamentos duplicados"))).toBe(true);
+});

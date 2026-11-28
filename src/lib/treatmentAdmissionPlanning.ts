@@ -3,7 +3,7 @@ import { statusOcupaVaga } from "./appointmentCapacity";
 import { isActiveTreatmentCycleStatus } from "./treatmentCycleStatus";
 import { planInitialEvaluations, type CapacityPlanningInput, type CapacityPlanningProfessionalInput } from "./treatmentCapacityPlanning";
 import { getDefaultSessionsByProfession } from "./treatmentSessionDefaults";
-import { addDaysToDateStr, isoDayOfWeek } from "./utils";
+import { addDaysToDateStr } from "./utils";
 import type { PendingTreatmentSessionInput } from "./treatmentCapacityAnalytics";
 
 export type AdmissionShift = "Manhã" | "Tarde" | "Noite";
@@ -75,7 +75,7 @@ export function reviewAdmissionCycles(input: CapacityPlanningInput, p: CapacityP
       if(coveredDates.has(date)) review=true;
       coveredDates.add(date);
       if(date>input.endDate) { review=true; continue; }
-      if(isLinked) { claimed.add(s.appointment_id!); booked++; covered++; continue; }
+      if(isLinked) { claimed.add(s.appointment_id!); booked++; covered++; if(s.status!=="agendada")review=true; continue; }
       if(s.appointment_id || s.status==="agendada") review=true;
       // Preserve any dated unlinked work as demand even when its link is inconsistent.
       pending.push({professionalId:p.id,unitId:p.unitId,cycleStatus:"em_andamento",status:"pendente_agendamento",scheduledDate:date,appointmentId:null});
@@ -137,7 +137,8 @@ function dayCombinations(days:number[],size:number):number[][] {
 const MAX_PLANS=200;
 const addSearchDays=(date:string,days:number)=>{const d=new Date(date+"T12:00:00Z");d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);};
 function allocateAdmissionPlans(entries:AdmissionDay[],o:AdmissionOptions,admissionEnd:string,forecastEnd:string,patterns:number[][]) {
-  const byDate=new Map<string,AdmissionDay[]>();
+  const byDate=new Map<string,AdmissionDay[]>(),weekdayCache=new Map<string,number>();
+  const weekday=(date:string)=>{const stored=weekdayCache.get(date);if(stored!==undefined)return stored;const value=new Date(date+"T12:00:00Z").getUTCDay();weekdayCache.set(date,value);return value;};
   for(const s of entries){const day=byDate.get(s.date)||[];day.push(s);byDate.set(s.date,day);}
   const allowed=(s:AdmissionDay)=>s.remaining>0&&(o.shift==="qualquer"||s.shift===o.shift);
   const plans:NewAdmission[]=[];
@@ -166,10 +167,10 @@ function allocateAdmissionPlans(entries:AdmissionDay[],o:AdmissionOptions,admiss
       if(o.frequency==="weekly") {
         let best:{slots:AdmissionDay[];skipped:number;days:number[];sameTime:number}|undefined;
         for(const pattern of patterns){
-          if(!o.includeEvaluation&&!pattern.includes(isoDayOfWeek(candidate.date)))continue;
+          if(!o.includeEvaluation&&!pattern.includes(weekday(candidate.date)))continue;
           const trial:AdmissionDay[]=[];let missed=0;
           for(let date=firstPossible;date<=deadline&&date<=forecastEnd;date=addSearchDays(date,1)){
-            if(!pattern.includes(isoDayOfWeek(date)))continue;
+            if(!pattern.includes(weekday(date)))continue;
             if(!trial.length&&date>lastStart)break;
             const slot=onDate(date);
             if(!slot){missed++;continue;}
@@ -184,20 +185,20 @@ function allocateAdmissionPlans(entries:AdmissionDay[],o:AdmissionOptions,admiss
       } else {
         // Manual and monthly follow the existing generator's weekday rules:
         // original calendar target, then next matching weekday, never weekend.
-        if(!o.includeEvaluation&&[0,6].includes(isoDayOfWeek(candidate.date)))break;
+        if(!o.includeEvaluation&&[0,6].includes(weekday(candidate.date)))break;
         for(let start=firstPossible;start<=lastStart&&start<=forecastEnd;start=addSearchDays(start,1)) {
-          if([0,6].includes(isoDayOfWeek(start))||(!o.includeEvaluation&&start!==candidate.date))continue;
+          if([0,6].includes(weekday(start))||(!o.includeEvaluation&&start!==candidate.date))continue;
           const first=onDate(start);if(!first)continue;
           const trial=[first];let adjusted=0;
           for(let i=1;i<o.sessions;i++){
             const target=o.frequency==="mensal"?addMonthsClamped(start,i):addSearchDays(start,7*i);
-            const targetWeekday=isoDayOfWeek(target);
+            const targetWeekday=weekday(target);
             const after=addSearchDays(trial[trial.length-1].date,1);
             let next=target<after?after:target;
             let found:AdmissionDay|undefined;
             for(;next<=deadline&&next<=forecastEnd;next=addSearchDays(next,1)) {
-              const weekday=isoDayOfWeek(next);
-              if(weekday===0||weekday===6||(targetWeekday>=1&&targetWeekday<=5&&weekday!==targetWeekday))continue;
+              const dayOfWeek=weekday(next);
+              if(dayOfWeek===0||dayOfWeek===6||(targetWeekday>=1&&targetWeekday<=5&&dayOfWeek!==targetWeekday))continue;
               found=onDate(next);if(found)break;
             }
             if(!found)break;

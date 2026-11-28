@@ -150,6 +150,7 @@ export default function TreatmentCapacityOverview({ onCreateFromSimulation }: Pr
     else if (userUnidadeId) setUnitFilter(userUnidadeId);
   }, [isGlobalAdmin, userUnidadeId]);
 
+  const authorizedDataScope=!!user&&!permissionsLoading&&dataScopeRef.current===JSON.stringify([isGlobalAdmin?unitFilter:userUnidadeId,user?.id,user?.role,isGlobalAdmin,mayReadQueue]);
   const simulationForecastDays = getTreatmentCycleForecastDays(todayLocalStr(), cycleSimulationStart, cycleSimulationFrequency, Number(cycleSimulationSessions));
 
   useEffect(() => {
@@ -784,7 +785,7 @@ export default function TreatmentCapacityOverview({ onCreateFromSimulation }: Pr
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-center gap-3 flex-1 min-w-0"><span className="clinical-dock-icon clinical-tone-teal"><Users className="w-4 h-4"/></span><div className="min-w-0"><h2 className="text-sm font-semibold">Capacidade e demanda</h2><p className="text-xs text-muted-foreground">Mapa de vagas, ciclos em andamento e planejamento de novas admissões por unidade e profissional.</p></div></div>
         <div className="flex flex-wrap gap-2">
-          {isOpen && !loading && !error && cycleCapacityInput && <MapaVagasSemanalPrint input={cycleCapacityInput} professionals={operationalProfessionals} loadedAt={loadedAt} periodDays={Number(loadedPeriodDays)} disabled={isRefreshing || loadedPeriodDays !== periodDays} />}
+          {isOpen && authorizedDataScope && !loading && !error && cycleCapacityInput && <MapaVagasSemanalPrint input={cycleCapacityInput} professionals={operationalProfessionals} loadedAt={loadedAt} periodDays={Number(loadedPeriodDays)} disabled={isRefreshing || loadedPeriodDays !== periodDays} />}
           {isOpen && (
             <Button variant="outline" size="sm" onClick={() => setRefreshKey((value) => value + 1)} disabled={loading || isRefreshing}>
               <RefreshCw className={`mr-2 h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} /> {isRefreshing ? "Atualizando…" : "Atualizar"}
@@ -883,7 +884,7 @@ export default function TreatmentCapacityOverview({ onCreateFromSimulation }: Pr
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {[1, 2, 3, 4].map((item) => <div key={item} className="h-24 animate-pulse rounded-lg bg-muted" />)}
         </div>
-      ) : snapshot ? (
+      ) : snapshot && authorizedDataScope ? (
         <>
           <nav aria-label="Navegação da capacidade e demanda" className="flex flex-wrap gap-2 rounded-lg border bg-muted/30 p-2 text-xs">{[{id:"capacidade-visao-geral",label:"Visão geral e mapa",Icon:LayoutDashboard},{id:"capacidade-planejamento",label:"Admissões e linha do tempo",Icon:BrainCircuit},{id:"capacidade-auditoria",label:"Simulação individual e auditoria",Icon:ClipboardList}].filter(x=>x.id!=="capacidade-planejamento"||hasPermission("tratamento","can_view")).map(({id,label,Icon})=><button key={id} type="button" className="inline-flex items-center gap-1.5 rounded-md border bg-card px-3 py-2 font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={()=>{if(id==="capacidade-planejamento")setPlanningOpenRequest(v=>v+1);const target=document.getElementById(id);if(target instanceof HTMLDetailsElement)target.open=true;target?.scrollIntoView?.({block:"start",behavior:"smooth"});}}><Icon className="h-4 w-4"/>{label}</button>)}</nav>
           <div id="capacidade-visao-geral" className="scroll-mt-20">{cycleCapacityInput && <RegulationCockpit input={cycleCapacityInput} period={Number(loadedPeriodDays)} professionals={operationalProfessionals}
@@ -891,7 +892,7 @@ export default function TreatmentCapacityOverview({ onCreateFromSimulation }: Pr
           <div id="capacidade-planejamento" className="scroll-mt-20">{cycleCapacityInput && hasPermission("tratamento","can_view") && <TreatmentAdmissionPanel input={cycleCapacityInput} professionals={operationalProfessionals}
             frequencyHistory={admissionFrequencyHistory} queueAvailable={mayReadQueue && !permissionsLoading && queueReadStatus === "available" && (isGlobalAdmin || user?.role === "master" || (hasPermission("agenda","can_view") && hasPermission("fila","can_view")))} periodDays={Number(loadedPeriodDays)} loadedAt={loadedAt} disabled={isRefreshing || !!error || permissionsLoading || loadedPeriodDays !== periodDays}
             maySeeNames={!!user && ["master","profissional","gestao","coordenador"].includes(user.role) && !permissionsLoading && hasPermission("tratamento","can_view") && hasPermission("pacientes","can_view")}
-            scopeKey={JSON.stringify([user?.id,user?.role,isGlobalAdmin,unitFilter,userUnidadeId,mayReadQueue])}
+            scopeKey={JSON.stringify([user?.id,user?.role,isGlobalAdmin,unitFilter,userUnidadeId,mayReadQueue,specialtyFilter,professionalFilter])}
             openRequest={planningOpenRequest} preferredProfessionalKey={professionalFilter==="all"?"":professionalFilter}
             onRefreshCapacity={()=>setRefreshKey(v=>v+1)} onExtendForecast={extendForecast} />}</div>
           <details id="capacidade-auditoria" className="space-y-4 scroll-mt-20 rounded-xl border bg-card p-3"><summary className="cursor-pointer font-semibold">Simulação individual, detalhamento técnico e auditoria de capacidade</summary>

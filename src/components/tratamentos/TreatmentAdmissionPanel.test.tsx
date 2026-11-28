@@ -4,7 +4,7 @@ import TreatmentAdmissionPanel from "./TreatmentAdmissionPanel";
 import type { CapacityPlanningInput } from "@/lib/treatmentCapacityPlanning";
 import { addDaysToDateStr } from "@/lib/utils";
 
-const mock=vi.hoisted(()=>({tables:[] as string[],filters:[] as Array<unknown[]>,print:vi.fn(async (_title:string,_html:string,_meta:Record<string,string>)=>{})}));
+const mock=vi.hoisted(()=>({tables:[] as string[],filters:[] as Array<unknown[]>,print:vi.fn(async (_title:string,_html:string,_meta:Record<string,string>,_config?:unknown,_guard?:()=>boolean)=>{})}));
 vi.mock("@/lib/utils",async(importOriginal)=>{const actual=await importOriginal<typeof import("@/lib/utils")>();return {...actual,todayLocalStr:()=>"2026-11-30",nowMinutesInBrazil:()=>0};});
 vi.mock("@/lib/printLayout",()=>({openPrintDocument:mock.print}));
 vi.mock("@/integrations/supabase/client",()=>({supabase:{from:(table:string)=>{
@@ -94,4 +94,26 @@ it("abre o planejamento pelo atalho e aplica o profissional selecionado no filtr
  fireEvent.click(screen.getByRole("button",{name:"Simular novas admissões"}));
  await screen.findByText("Ocupação atual e futura · projeção semanal");
  expect(screen.getByText(/Barras em quantidade de atendimentos/)).toBeTruthy();
+});
+
+it("revoga autorização de impressão pendente ao mudar de escopo",async()=>{
+ const {view,props}=setup(true);
+ fireEvent.click(screen.getByRole("checkbox",{name:/Consultar nomes dos pacientes/}));
+ fireEvent.click(screen.getByRole("button",{name:"Simular novas admissões"}));
+ await screen.findByRole("button",{name:/Nome autorizado de teste/});
+ fireEvent.click(screen.getByRole("button",{name:"Imprimir planejamento assistencial"}));
+ await waitFor(()=>expect(mock.print).toHaveBeenCalledOnce());
+ const guard=mock.print.mock.calls[0][4]!;
+ expect(guard()).toBe(true);
+ view.rerender(<TreatmentAdmissionPanel {...props} maySeeNames={false}/>);
+ expect(guard()).toBe(false);
+});
+it("impede simulação com base vencida e disponibiliza atualização",()=>{
+ const refresh=vi.fn();
+ render(<TreatmentAdmissionPanel input={input} professionals={[p]} periodDays={30} loadedAt={Date.now()-121000} maySeeNames={false} scopeKey="scope1" onExtendForecast={vi.fn()} onRefreshCapacity={refresh}/>);
+ fireEvent.click(screen.getByRole("button",{name:"Abrir planejamento"}));
+ fireEvent.change(screen.getByLabelText("Profissional e unidade"),{target:{value:"p1|u1"}});
+ expect((screen.getByRole("button",{name:"Simular novas admissões"}) as HTMLButtonElement).disabled).toBe(true);
+ fireEvent.click(screen.getByRole("button",{name:"Atualizar disponibilidade"}));
+ expect(refresh).toHaveBeenCalledOnce();expect(mock.tables).toHaveLength(0);
 });
