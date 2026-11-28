@@ -132,11 +132,13 @@ function dayCombinations(days:number[],size:number):number[][] {
   return out;
 }
 const MAX_PLANS=200;
+const addSearchDays=(date:string,days:number)=>{const d=new Date(date+"T12:00:00Z");d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);};
 function allocateAdmissionPlans(entries:AdmissionDay[],o:AdmissionOptions,admissionEnd:string,forecastEnd:string,patterns:number[][]) {
   const byDate=new Map<string,AdmissionDay[]>();
   for(const s of entries){const day=byDate.get(s.date)||[];day.push(s);byDate.set(s.date,day);}
   const allowed=(s:AdmissionDay)=>s.remaining>0&&(o.shift==="qualquer"||s.shift===o.shift);
   const plans:NewAdmission[]=[];
+  const nominalDays=admissionNominalDays(o);
   // For each admission, require a separate earlier evaluation (if selected), unique dates,
   // a consistent shift, and all prescribed sessions within the loaded grade.
   // The bounded search allows skipped selected weekdays, at most 14 calendar days of delay
@@ -147,11 +149,11 @@ function allocateAdmissionPlans(entries:AdmissionDay[],o:AdmissionOptions,admiss
       const chosen:AdmissionDay[]=[];
       let skipped=0;
       let selectedDays=o.weekdays;
-      const firstPossible=o.includeEvaluation?addDaysToDateStr(candidate.date,1):candidate.date;
-      const deadline=addDaysToDateStr(firstPossible,admissionNominalDays(o));
+      const firstPossible=o.includeEvaluation?addSearchDays(candidate.date,1):candidate.date;
+      const deadline=addSearchDays(firstPossible,nominalDays);
       const shift=candidate.shift;
 
-      let lastStart=addDaysToDateStr(firstPossible,14);
+      let lastStart=addSearchDays(firstPossible,14);
       if(lastStart>admissionEnd)lastStart=admissionEnd;
       const onDate=(date:string)=> {
         if(!o.includeEvaluation&&date===candidate.date)return candidate;
@@ -163,7 +165,7 @@ function allocateAdmissionPlans(entries:AdmissionDay[],o:AdmissionOptions,admiss
         for(const pattern of patterns){
           if(!o.includeEvaluation&&!pattern.includes(isoDayOfWeek(candidate.date)))continue;
           const trial:AdmissionDay[]=[];let missed=0;
-          for(let date=firstPossible;date<=deadline&&date<=forecastEnd;date=addDaysToDateStr(date,1)){
+          for(let date=firstPossible;date<=deadline&&date<=forecastEnd;date=addSearchDays(date,1)){
             if(!pattern.includes(isoDayOfWeek(date)))continue;
             if(!trial.length&&date>lastStart)break;
             const slot=onDate(date);
@@ -180,17 +182,17 @@ function allocateAdmissionPlans(entries:AdmissionDay[],o:AdmissionOptions,admiss
         // Manual and monthly follow the existing generator's weekday rules:
         // original calendar target, then next matching weekday, never weekend.
         if(!o.includeEvaluation&&[0,6].includes(isoDayOfWeek(candidate.date)))break;
-        for(let start=firstPossible;start<=lastStart&&start<=forecastEnd;start=addDaysToDateStr(start,1)) {
+        for(let start=firstPossible;start<=lastStart&&start<=forecastEnd;start=addSearchDays(start,1)) {
           if([0,6].includes(isoDayOfWeek(start))||(!o.includeEvaluation&&start!==candidate.date))continue;
           const first=onDate(start);if(!first)continue;
           const trial=[first];let adjusted=0;
           for(let i=1;i<o.sessions;i++){
-            const target=o.frequency==="mensal"?addMonthsClamped(start,i):addDaysToDateStr(start,7*i);
+            const target=o.frequency==="mensal"?addMonthsClamped(start,i):addSearchDays(start,7*i);
             const targetWeekday=isoDayOfWeek(target);
-            const after=addDaysToDateStr(trial[trial.length-1].date,1);
+            const after=addSearchDays(trial[trial.length-1].date,1);
             let next=target<after?after:target;
             let found:AdmissionDay|undefined;
-            for(;next<=deadline&&next<=forecastEnd;next=addDaysToDateStr(next,1)) {
+            for(;next<=deadline&&next<=forecastEnd;next=addSearchDays(next,1)) {
               const weekday=isoDayOfWeek(next);
               if(weekday===0||weekday===6||(targetWeekday>=1&&targetWeekday<=5&&weekday!==targetWeekday))continue;
               found=onDate(next);if(found)break;

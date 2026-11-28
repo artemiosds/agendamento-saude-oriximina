@@ -115,3 +115,14 @@ describe("refinamento de busca e frequência",()=>{
     expect(suggestAdmissionFrequency(p,input,[{...cycle,frequency:"3x_semana"}],30).insufficient).toBe(true);
   });
 });
+
+it("encontra ciclos em dias alternativos quando a seleção inicial não comporta o tratamento",()=>{
+  const input=base();
+  input.availabilities[0]={...input.availabilities[0],weekdays:[1,2,3,4],vacanciesPerDay:3};
+  input.blocks=Array.from({length:123},(_,i)=>addDaysToDateStr(input.today,i)).filter(date=>[1,3].includes(new Date(date+"T12:00:00Z").getUTCDay())).map(date=>({startDate:date,endDate:date,allDay:true,unitId:"u"}));
+  const o={...opts,includeEvaluation:false,sessions:6,weekdays:[1,3],searchMode:"optimized" as const};
+  const r=buildAdmissionPlan(input,p,[],[],o,0);
+  expect(r.search?.baselineCount).toBe(0);expect(r.potential).toBeGreaterThan(0);
+  expect(r.plans.every(plan=>plan.sessions.every(s=>[2,4].includes(new Date(s.date+"T12:00:00Z").getUTCDay())))).toBe(true);
+  expect(r.days.reduce((n,d)=>n+d.projected,0)).toBe(r.potential*6);
+});

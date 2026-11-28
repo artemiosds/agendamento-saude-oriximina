@@ -36,6 +36,7 @@ describe("planejamento de admissões integrado",()=>{
   fireEvent.click(screen.getByRole("button",{name:"Imprimir planejamento assistencial"}));
   await waitFor(()=>expect(mock.print).toHaveBeenCalledOnce());
   expect(mock.print.mock.calls[0][1]).toContain("Paciente 01");
+  expect(mock.print.mock.calls[0][1]).toContain("Comparação de cenários de admissão");
   expect(mock.print.mock.calls[0][1]).toContain("Distribuição de vagas por dia e turno");
   expect(mock.print.mock.calls[0][1]).not.toContain("patient1");
  });
@@ -56,4 +57,15 @@ describe("planejamento de admissões integrado",()=>{
   view.rerender(<TreatmentAdmissionPanel {...props} periodDays={15}/>);
   expect(screen.queryByRole("button",{name:"Imprimir planejamento assistencial"})).toBeNull();
  });
+});
+
+it("sugere frequência histórica e amplia automaticamente o horizonte, sem consultar nomes ou sessões",async()=>{
+ const extend=vi.fn();
+ render(<TreatmentAdmissionPanel input={input} professionals={[p]} periodDays={30} loadedAt={Date.now()} maySeeNames={false} scopeKey="scope1" onExtendForecast={extend} frequencyHistory={[{professional_id:"p1",unit_id:"u1",status:"em_andamento",frequency:"mensal"}]}/>);
+ fireEvent.click(screen.getByRole("button",{name:"Abrir planejamento"}));
+ fireEvent.change(screen.getByLabelText("Profissional e unidade"),{target:{value:"p1|u1"}});
+ expect(screen.getByText(/Frequência predominante nos ciclos ativos: mensal/)).toBeTruthy();
+ await waitFor(()=>expect(extend).toHaveBeenCalledWith(365));
+ expect((screen.getByRole("button",{name:"Simular novas admissões"}) as HTMLButtonElement).disabled).toBe(true);
+ expect(mock.tables).toHaveLength(0);
 });
