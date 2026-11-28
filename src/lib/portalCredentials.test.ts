@@ -70,3 +70,20 @@ describe('primeiro acesso público', () => {
     for (const url of ['http://example.com/portal?credencial=1','https://example.com/other?credencial=1','https://example.com/portal','https://example.com/portal?credencial=1&next=x','https://example.com/portal?credencial=1#x','https://user@example.com/portal?credencial=1','invalid']) expect(portalCredentialRedirect(url)).toBeNull();
   });
 });
+
+import { portalCpfLoginEmail, portalPasswordValid, portalCpfLocked } from '../../supabase/functions/_shared/portal-credentials';
+describe('CPF + data de nascimento no primeiro acesso', () => {
+  it('gera identidade de login só para CPF de 11 dígitos', () => {
+    expect(portalCpfLoginEmail('12345678901')).toBe('cpf12345678901@portal-cpf.sms-oriximina.invalid');
+    expect(portalCpfLoginEmail('123.456.789-01')).toBeNull();
+  });
+  it('exige senha com 8+ caracteres, letras e números', () => {
+    expect(portalPasswordValid('abc12345')).toBe(true);
+    expect(portalPasswordValid('abcdefgh')).toBe(false);
+    expect(portalPasswordValid('1234567')).toBe(false);
+  });
+  it('bloqueia após 5 tentativas falhas', () => {
+    expect(portalCpfLocked(4)).toBe(false);
+    expect(portalCpfLocked(5)).toBe(true);
+  });
+});

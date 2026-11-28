@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { portalEmail, portalCanInvite, PORTAL_INVITE_RESPONSE, portalAccountExclusive, portalFirstAccessIdentity, portalCredentialRedirect } from "../_shared/portal-credentials.ts";
+import { portalEmail, portalCanInvite, PORTAL_INVITE_RESPONSE, portalAccountExclusive, portalFirstAccessIdentity, portalCredentialRedirect, portalCpfLoginEmail, portalPasswordValid, portalCpfLocked } from "../_shared/portal-credentials.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -20,7 +20,9 @@ Deno.serve(async (req) => {
     const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
     const body = await req.json().catch(() => ({}));
     const { action, cpf, dataNascimento } = body || {};
-    // Old clients cannot set a password using demographic information alone.
+    if (action === "activate_cpf" || action === "login_cpf") {
+      return await cpfAccess(admin, url, anonKey, action, body);
+    }
     if (action !== "request_invite") return json({ error: "Atualize o portal para solicitar um link seguro de primeiro acesso." });
     const identity = portalFirstAccessIdentity(cpf, dataNascimento);
     if (!identity) return json({ error: "Confira o CPF e a data de nascimento." }, 400);
@@ -94,3 +96,65 @@ Deno.serve(async (req) => {
     return json({ error: "Erro interno." }, 500);
   }
 });
+
+const sha = async (v: string) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("portal-cpf:" + v))), b => b.toString(16).padStart(2, "0")).join("");
+const GENERIC_FAIL = "CPF, data de nascimento ou senha não conferem. Confira os dados ou procure a unidade.";
+
+// deno-lint-ignore no-explicit-any
+async function cpfAccess(admin: any, url: string, anonKey: string | undefined, action: string, body: any) {
+  if (!anonKey) return json({ error: "Serviço temporariamente indisponível." }, 503);
+  const cpfRaw = typeof body?.cpf === "string" ? body.cpf : "";
+  const cpfD = cpfRaw.replace(/\D/g, "");
+  if (!/^\d{11}$/.test(cpfD)) return json({ error: "Informe um CPF com 11 números." }, 400);
+  const senha = body?.senha;
+  if (!portalPasswordValid(senha)) return json({ error: "A senha deve ter pelo menos 8 caracteres, com letras e números." }, 400);
+  const key = await sha(cpfD);
+  const since = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+  const { count, error: rlError } = await admin.from("action_logs").select("id", { count: "exact", head: true })
+    .eq("acao", "portal_cpf_falha").eq("entidade_id", key).gte("created_at", since);
+  if (rlError || count === null) return json({ error: "Serviço temporariamente indisponível." }, 503);
+  if (portalCpfLocked(count)) return json({ error: "Muitas tentativas. Aguarde 15 minutos ou procure a unidade." }, 429);
+  const fail = async (status = 401, msg = GENERIC_FAIL) => {
+    await admin.from("action_logs").insert({ user_id: key, role: "paciente", acao: "portal_cpf_falha", entidade: "paciente", entidade_id: key, modulo: "portal_paciente", status: "erro", detalhes: { motivo_alteracao: "Tentativa de acesso por CPF não confirmada." } });
+    return json({ error: msg }, status);
+  };
+  const { data: lista, error: lookupError } = await admin.from("pacientes").select("id,auth_user_id,data_nascimento").in("cpf", [cpfD, fmtCpf(cpfD)]);
+  if (lookupError) return json({ error: "Serviço temporariamente indisponível." }, 503);
+  const { data: cfg } = await admin.from("system_config").select("configuracoes").eq("id", "default").maybeSingle();
+  const signIn = async (email: string) => {
+    const pub = createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
+    const { data, error } = await pub.auth.signInWithPassword({ email, password: senha });
+    return error || !data?.session ? null : { access_token: data.session.access_token, refresh_token: data.session.refresh_token };
+  };
+
+  if (action === "activate_cpf") {
+    const identity = portalFirstAccessIdentity(cpfRaw, body?.dataNascimento);
+    if (!identity) return json({ error: "Confira o CPF e a data de nascimento." }, 400);
+    const matches = (lista || []).filter((p: any) => String(p.data_nascimento || "").slice(0, 10) === identity.birth);
+    if (matches.length !== 1) return await fail();
+    const pac = matches[0];
+    if (pac.auth_user_id) return json({ error: "Este cadastro já possui acesso. Entre com CPF e senha ou use Esqueci minha senha." }, 409);
+    if (!portalCanInvite((cfg as any)?.configuracoes?.portalPaciente, pac.id)) return json({ error: "Acesso ao portal indisponível para este cadastro. Procure a unidade." }, 403);
+    const email = portalCpfLoginEmail(cpfD)!;
+    const { data: created, error } = await admin.auth.admin.createUser({ email, password: senha, email_confirm: true, user_metadata: { tipo: "paciente", login: "cpf" } });
+    if (error || !created?.user?.id) return json({ error: "Não foi possível criar o acesso. Procure a unidade." }, 409);
+    const { data: linked, error: linkError } = await admin.from("pacientes").update({ auth_user_id: created.user.id })
+      .eq("id", pac.id).is("auth_user_id", null).select("id").maybeSingle();
+    if (linkError || linked?.id !== pac.id) {
+      await admin.auth.admin.deleteUser(created.user.id);
+      return json({ error: "Não foi possível vincular o acesso. Tente novamente ou procure a unidade." }, 409);
+    }
+    await admin.from("action_logs").insert({ user_id: pac.id, role: "paciente", acao: "portal_primeiro_acesso_cpf", entidade: "paciente", entidade_id: pac.id, paciente_id: pac.id, modulo: "portal_paciente", status: "sucesso", detalhes: { motivo_alteracao: "Primeiro acesso ao portal validado por CPF e data de nascimento." } });
+    const session = await signIn(email);
+    return json({ success: true, session });
+  }
+
+  // login_cpf: only accounts linked to exactly one patient with this CPF.
+  const linkedPatients = (lista || []).filter((p: any) => p.auth_user_id);
+  if (linkedPatients.length !== 1) return await fail();
+  const { data: account, error: accErr } = await admin.auth.admin.getUserById(linkedPatients[0].auth_user_id);
+  if (accErr || !account?.user?.email) return await fail();
+  const session = await signIn(account.user.email);
+  if (!session) return await fail();
+  return json({ success: true, session });
+}

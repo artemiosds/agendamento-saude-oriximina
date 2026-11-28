@@ -53,3 +53,18 @@ export function portalCredentialRedirect(configured?: string | null): string | n
     return url.href;
   } catch { return null; }
 }
+
+/** Login identity created on CPF + birth-date first access; never an inbox, never collides with real e-mails. */
+export const PORTAL_CPF_LOGIN_DOMAIN = 'portal-cpf.sms-oriximina.invalid';
+export function portalCpfLoginEmail(cpfDigits: string): string | null {
+  return /^\d{11}$/.test(cpfDigits) ? `cpf${cpfDigits}@${PORTAL_CPF_LOGIN_DOMAIN}` : null;
+}
+/** Minimum portal password: 8+ chars with letters and numbers. */
+export function portalPasswordValid(value: unknown): value is string {
+  return typeof value === 'string' && value.length >= 8 && value.length <= 72 && /[A-Za-z]/.test(value) && /\d/.test(value);
+}
+/** Failed CPF attempts allowed per window before the first access/login is temporarily locked. */
+export const PORTAL_CPF_MAX_FAILURES = 5;
+export function portalCpfLocked(recentFailures: number): boolean {
+  return recentFailures >= PORTAL_CPF_MAX_FAILURES;
+}

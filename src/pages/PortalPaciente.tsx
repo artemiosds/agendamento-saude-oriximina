@@ -56,7 +56,7 @@ const statusLabels: Record<string, { label: string; class: string }> = {
 };
 
 type RecoveryStep = 'none' | 'verify' | 'sent' | 'newpass' | 'done';
-type FirstStep = 'none' | 'choose' | 'id' | 'assisted' | 'sent';
+type FirstStep = 'none' | 'cpf' | 'choose' | 'id' | 'assisted' | 'sent';
 
 const PortalPaciente: React.FC = () => {
   const navigate = useNavigate();
@@ -220,8 +220,20 @@ const PortalPaciente: React.FC = () => {
   };
 
   const handleLogin = async () => {
-    if (!loginForm.email || !loginForm.senha) { toast.error('Preencha e-mail e senha.'); return; }
+    if (!loginForm.email || !loginForm.senha) { toast.error('Preencha CPF ou e-mail e a senha.'); return; }
     setLoginLoading(true);
+    const cpfDigits = loginForm.email.replace(/\D/g, '');
+    if (!loginForm.email.includes('@') && cpfDigits.length === 11) {
+      try {
+        const { data, error } = await supabase.functions.invoke('patient-first-access', { body: { action: 'login_cpf', cpf: cpfDigits, senha: loginForm.senha } });
+        if (error || !data?.success || !(await applyCpfSession(data.session))) {
+          let msg = 'CPF ou senha incorretos.';
+          try { const b = await (error as any)?.context?.json?.(); if (b?.error) msg = b.error; } catch { /* sem detalhe */ }
+          toast.error(msg);
+        }
+      } catch { toast.error('Erro ao conectar.'); }
+      setLoginLoading(false); return;
+    }
     try {
       const { data, error } = await supabase.auth.signInWithPassword({ email: loginForm.email.trim().toLowerCase(), password: loginForm.senha });
       if (error) { toast.error('E-mail ou senha incorretos.'); setLoginLoading(false); return; }
@@ -411,7 +423,40 @@ const PortalPaciente: React.FC = () => {
     finally { setRecLoading(false); }
   };
 
-  const resetFirst = () => { setFaStep('none'); setFaCpf(''); setFaNasc(''); setFaErro(''); };
+  const [faSenha, setFaSenha] = useState('');
+  const [faSenha2, setFaSenha2] = useState('');
+  const applyCpfSession = async (session: { access_token: string; refresh_token: string } | null | undefined) => {
+    if (!session) return false;
+    const { data, error } = await supabase.auth.setSession(session);
+    if (error || !data.session?.user) return false;
+    const accessCheck = await checkPortalAccess();
+    if (!accessCheck.allowed) { await supabase.auth.signOut(); toast.error(accessCheck.message); return true; }
+    await loadPacienteData(data.session.user.id);
+    return true;
+  };
+  const handleActivateCpf = async () => {
+    setFaErro('');
+    if (firstRequest.current) return;
+    const identity = portalFirstAccessIdentity(faCpf, faNasc);
+    if (!identity) { setFaErro('Confira o CPF (11 números) e a data de nascimento.'); return; }
+    if (faSenha.length < 8 || !/[A-Za-z]/.test(faSenha) || !/\d/.test(faSenha)) { setFaErro('A senha deve ter pelo menos 8 caracteres, com letras e números.'); return; }
+    if (faSenha !== faSenha2) { setFaErro('As senhas não coincidem.'); return; }
+    firstRequest.current = true; setFaLoading(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('patient-first-access', { body: { action: 'activate_cpf', cpf: identity.cpf, dataNascimento: identity.birth, senha: faSenha } });
+      if (error || !data?.success) {
+        let msg = 'Não foi possível ativar o acesso. Confira os dados ou procure a unidade.';
+        try { const b = await (error as any)?.context?.json?.(); if (b?.error) msg = b.error; } catch { /* sem detalhe */ }
+        setFaErro(msg); return;
+      }
+      setFaCpf(''); setFaNasc(''); setFaSenha(''); setFaSenha2('');
+      if (await applyCpfSession(data.session)) { setFaStep('none'); toast.success('Acesso ativado!'); }
+      else { setFaStep('none'); toast.success('Acesso ativado. Entre com seu CPF e senha.'); }
+    } catch { setFaErro('Erro ao conectar ao servidor.'); }
+    finally { firstRequest.current = false; setFaLoading(false); }
+  };
+
+  const resetFirst = () => { setFaStep('none'); setFaCpf(''); setFaNasc(''); setFaSenha(''); setFaSenha2(''); setFaErro(''); };
   const handleFirstVerify = async () => {
     setFaErro('');
     if (firstRequest.current) return;
@@ -456,6 +501,10 @@ const PortalPaciente: React.FC = () => {
                       <ShieldCheck className="w-6 h-6 text-primary shrink-0" />
                       <div><h2 className="font-semibold">Escolha como começar</h2><p className="text-sm text-muted-foreground">Seu cadastro de saúde já existente será utilizado. Não é necessário criar outra ficha.</p></div>
                     </div>
+                    <button type="button" onClick={() => { setFaErro(''); setFaStep('cpf'); }} className="w-full flex items-start gap-3 rounded-xl border-2 border-primary/40 p-4 text-left hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+                      <KeyRound className="w-6 h-6 text-primary shrink-0" />
+                      <span><strong>Ativar com CPF e data de nascimento</strong><span className="block mt-1 text-sm text-muted-foreground">Confirme seus dados da ficha e crie sua senha. Depois entre com CPF e senha.</span></span>
+                    </button>
                     <button type="button" onClick={() => { setFaErro(''); setFaStep('id'); }} className="w-full flex items-start gap-3 rounded-xl border p-4 text-left hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
                       <Mail className="w-6 h-6 text-primary shrink-0" />
                       <span><strong>Tenho e-mail cadastrado</strong><span className="block mt-1 text-sm text-muted-foreground">Solicite um link seguro usando CPF e data de nascimento, sem aprovação manual.</span></span>
@@ -477,6 +526,19 @@ const PortalPaciente: React.FC = () => {
                     <p className="rounded-lg bg-muted p-3 text-sm">{PORTAL_GUIDE_SECURITY}</p>
                     <Button type="button" className="w-full" onClick={() => setFaStep('id')}>Já atualizei meu e-mail — solicitar link</Button>
                     <Button type="button" variant="outline" className="w-full" onClick={() => setFaStep('choose')}>Voltar às opções</Button>
+                  </>
+                ) : faStep === 'cpf' ? (
+                  <>
+                    <div className="flex gap-3 items-start"><KeyRound className="w-6 h-6 text-primary shrink-0" /><div><h2 className="font-semibold">Ativar com CPF</h2><p className="text-sm text-muted-foreground">Informe os dados da sua ficha na unidade e crie uma senha.</p></div></div>
+                    <div><Label htmlFor="portal-cpf-cpf">CPF</Label><Input id="portal-cpf-cpf" value={faCpf} onChange={e => setFaCpf(e.target.value.replace(/\D/g, "").slice(0, 11))} placeholder="Somente números" inputMode="numeric" maxLength={11} disabled={faLoading} autoComplete="off" /></div>
+                    <div><Label htmlFor="portal-cpf-birth">Data de nascimento</Label><Input id="portal-cpf-birth" type="date" value={faNasc} onChange={e => setFaNasc(e.target.value)} disabled={faLoading} autoComplete="bday" /></div>
+                    <div><Label htmlFor="portal-cpf-pass">Crie uma senha</Label><Input id="portal-cpf-pass" type="password" value={faSenha} onChange={e => setFaSenha(e.target.value)} placeholder="Mínimo 8, com letras e números" disabled={faLoading} autoComplete="new-password" /></div>
+                    <div><Label htmlFor="portal-cpf-pass2">Repita a senha</Label><Input id="portal-cpf-pass2" type="password" value={faSenha2} onChange={e => setFaSenha2(e.target.value)} disabled={faLoading} autoComplete="new-password" onKeyDown={e => e.key === 'Enter' && handleActivateCpf()} /></div>
+                    {faErro && <p role="alert" className="text-sm text-destructive text-center">{faErro}</p>}
+                    <Button onClick={handleActivateCpf} className="w-full gradient-primary text-primary-foreground" disabled={faLoading}>
+                      {faLoading && <Loader2 className="w-4 h-4 animate-spin mr-2" />} Ativar e entrar
+                    </Button>
+                    <Button type="button" variant="ghost" className="w-full" disabled={faLoading} onClick={() => { setFaCpf(""); setFaNasc(""); setFaSenha(""); setFaSenha2(""); setFaErro(""); setFaStep("choose"); }}>Voltar às opções</Button>
                   </>
                 ) : faStep === 'id' ? (
                   <>
@@ -541,7 +603,7 @@ const PortalPaciente: React.FC = () => {
                     </div>
                   ) : recoveryStep === 'verify' ? (
                     <div className="space-y-4">
-                      <div><Label>E-mail cadastrado</Label><Input type="email" value={recEmail} onChange={e => setRecEmail(e.target.value)} placeholder="seu@email.com" /></div>
+                      <div><Label>E-mail cadastrado</Label><Input type="email" value={recEmail} onChange={e => setRecEmail(e.target.value)} placeholder="CPF ou seu@email.com" /></div>
                       {recErro && <p className="text-sm text-destructive text-center">{recErro}</p>}
                       <Button onClick={handleVerifyRecovery} className="w-full gradient-primary text-primary-foreground" disabled={recLoading}>
                         {recLoading && <Loader2 className="w-4 h-4 animate-spin mr-2" />} Enviar link seguro
@@ -602,9 +664,9 @@ const PortalPaciente: React.FC = () => {
                     <User className="w-7 h-7 text-primary-foreground" />
                   </div>
                   <h2 className="text-lg font-bold font-display text-foreground">Entrar no Portal</h2>
-                  <p className="text-sm text-muted-foreground">Use seu e-mail cadastrado e sua senha</p>
+                  <p className="text-sm text-muted-foreground">Use seu CPF (ou e-mail) e sua senha</p>
                 </div>
-                <div><Label>E-mail</Label><Input type="email" value={loginForm.email} onChange={e => setLoginForm(p => ({ ...p, email: e.target.value }))} placeholder="seu@email.com" /></div>
+                <div><Label htmlFor="portal-login-id">CPF ou e-mail</Label><Input id="portal-login-id" type="text" autoComplete="username" value={loginForm.email} onChange={e => setLoginForm(p => ({ ...p, email: e.target.value }))} placeholder="seu@email.com" /></div>
                 <div>
                   <Label>Senha</Label>
                   <div className="relative">
@@ -628,7 +690,7 @@ const PortalPaciente: React.FC = () => {
                 <details className="rounded-lg border border-border p-3 text-sm">
                   <summary className="cursor-pointer font-semibold text-foreground">Precisa de ajuda para acessar?</summary>
                   <div className="mt-3 space-y-3 leading-relaxed">
-                    <p><strong>Primeiro acesso:</strong> use CPF e data de nascimento e confira o link recebido no e-mail cadastrado, inclusive a caixa de spam.</p>
+                    <p><strong>Primeiro acesso:</strong> toque em Primeiro acesso, informe CPF e data de nascimento e crie sua senha. Nas próximas vezes, entre com CPF e senha.</p>
                     <p><strong>Esqueceu a senha?</strong> solicite um link pelo botão Esqueci minha senha.</p>
                     <p><strong>Sem CPF, e-mail acessível ou internet?</strong> procure sua unidade de saúde com um documento de identificação. A equipe poderá orientar a atualização da ficha existente. O atendimento presencial continua disponível.</p>
                     <p className="text-muted-foreground">{PORTAL_GUIDE_SECURITY}</p>
