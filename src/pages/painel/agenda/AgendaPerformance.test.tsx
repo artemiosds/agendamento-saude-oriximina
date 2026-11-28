@@ -67,3 +67,16 @@ describe('Agenda: renderização e revalidação', () => {
     expect(result.current.rows).toEqual([]);
   });
 });
+
+it("exibe as posições estimadas separadas e não inventa posição quando não existe",()=>{
+ const p=props("Paciente teste");
+ const view=render(<AgendaItemCard {...p} queuePosition={{present:5,presentTotal:12,ready:3,readyTotal:8,partial:false}}/>);
+ expect(screen.getByText("5º de 12 presentes")).toBeInTheDocument();
+ expect(screen.getByText("3º de 8 aptos")).toBeInTheDocument();
+ expect(screen.getByText("Posição estimada")).toBeInTheDocument();
+ view.rerender(<AgendaItemCard {...p} queuePosition={{present:5,presentTotal:12,ready:null,readyTotal:8,partial:true}}/>);
+ expect(screen.queryByText("3º de 8 aptos")).not.toBeInTheDocument();
+ expect(screen.getByText("Estimativa · dados a conferir")).toBeInTheDocument();
+ view.rerender(<AgendaItemCard {...p}/>);
+ expect(screen.queryByText("5º de 12 presentes")).not.toBeInTheDocument();
+});

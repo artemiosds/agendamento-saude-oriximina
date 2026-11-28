@@ -1123,11 +1123,14 @@ const Agenda: React.FC = () => {
     return map;
   },[queueWaiting,queueMetadata,pacienteById,triageMap,liveArrival,arrivalMap]);
   const queueInfo=useCallback((ag:(typeof filtered)[number]):QueueViewInfo=>queueInfoById.get(ag.id)||{waiting:false,patientKnown:false,known:false},[queueInfoById]);
-  const activeQueueMode=queueToday&&queueMetadata.complete?queueMode:"all";
+  const queueStatusCompatible=statusFilter==="all"||(STATUS_FILTER_GROUPS[statusFilter]||[statusFilter]).some(s=>WAITING_AGENDA_STATUSES.has(s));
+  useEffect(()=>{if(!queueStatusCompatible)setQueueMode("all");},[queueStatusCompatible]);
+  const activeQueueMode=queueToday&&queueMetadata.complete&&queueStatusCompatible?queueMode:"all";
   const queueView=useMemo(()=>buildQueueView(filtered,queueInfo,activeQueueMode),[filtered,queueInfo,activeQueueMode]);
   const queueUrgency=useMemo(()=>buildQueueView(queueWaiting,queueInfo,"all").counts,[queueWaiting,queueInfo]);
   const visibleAgenda=activeQueueMode==="all"?filtered:queueView.items;
-  const queuePositions=useMemo(()=>buildAgendaQueuePositions(queueWaiting,queueInfo,queueToday&&dayReady&&!retainingDaySnapshot&&queueMetadata.complete&&!!user&&can("agenda","can_view"),selectedDate),[queueWaiting,queueInfo,queueToday,dayReady,retainingDaySnapshot,queueMetadata.complete,user,can,selectedDate]);
+  const positionsReady=queueToday&&dayReady&&!retainingDaySnapshot&&queueMetadata.complete&&!!user&&can("agenda","can_view");
+  const queuePositions=useMemo(()=>buildAgendaQueuePositions(queueWaiting,queueInfo,positionsReady,selectedDate),[queueWaiting,queueInfo,positionsReady,selectedDate]);
 
   const filteredPacienteKey = React.useMemo(
     () => [...new Set(filtered.map((f) => f.pacienteId))].sort().join(","),
@@ -1201,6 +1204,8 @@ const Agenda: React.FC = () => {
 
   }, [agendamentosDoDia, selectedDate, filterUnit, filterProf, isProfissional, user, deferredSearchTerm, pacienteById, resolvePaciente, quickPatientId]);
 
+
+  const runningForProfessional=useMemo(()=>isProfissional&&queueToday&&user?agendamentosDoDia.filter(a=>a.profissionalId===user.id&&(!user.unidadeId||a.unidadeId===user.unidadeId)&&String(a.status||"").toLowerCase()==="em_atendimento").length:0,[agendamentosDoDia,isProfissional,queueToday,user]);
 
   // (primeiro item da manhã que ainda não foi concluído).
   const idxPendentesManha = React.useMemo(() => {
@@ -3684,7 +3689,7 @@ const Agenda: React.FC = () => {
             })}
           </div>}
 
-          {isProfissional&&queueToday&&statusFilter!=="em_atendimento"&&(statusCounts.byGroup.em_atendimento||0)>0&&<div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/5 p-2 text-xs"><span><strong>{statusCounts.byGroup.em_atendimento}</strong> atendimento(s) em andamento — retome quando necessário.</span><Button type="button" size="sm" variant="outline" onClick={()=>{setQueueMode("all");setStatusFilter("em_atendimento");}}>Ver em andamento</Button></div>}
+          {isProfissional&&queueToday&&statusFilter!=="em_atendimento"&&runningForProfessional>0&&<div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/5 p-2 text-xs"><span><strong>{runningForProfessional}</strong> atendimento(s) em andamento — retome quando necessário.</span><Button type="button" size="sm" variant="outline" onClick={()=>{setQueueMode("all");setStatusFilter("em_atendimento");}}>Ver em andamento</Button></div>}
           {/* Slot availability summary for selected professional */}
           {(isProfissional || filterProf !== "all") && (
             <div className="max-w-[1100px] mx-auto w-full">
@@ -3747,7 +3752,7 @@ const Agenda: React.FC = () => {
             </Card>
           )}
 
-          {queueToday&&(dayListState==="results"||dayListState==="empty")&&<FilaPrioridadeToggle agenda mode={activeQueueMode} onChange={setQueueMode} counts={queueView.counts} ready={queueMetadata.complete} urgent={queueUrgency.urgent} emergency={queueUrgency.emergency} yellow={queueUrgency.yellow}/>}
+          {queueToday&&(dayListState==="results"||dayListState==="empty")&&<FilaPrioridadeToggle agenda mode={activeQueueMode} onChange={setQueueMode} counts={queueView.counts} ready={queueMetadata.complete&&queueStatusCompatible} urgent={queueUrgency.urgent} emergency={queueUrgency.emergency} yellow={queueUrgency.yellow}/>}
           {queueToday&&queueWaiting.length>0&&<p className="text-[11px] text-muted-foreground">{queuePositions.size?"Posição estimada na fila do profissional e unidade, calculada antes dos filtros de busca, status e prioridade. Pode mudar por risco, prioridade ou novas chegadas; não é promessa de chamada.":"Posições em conferência — aguardando dados completos da fila."}</p>}
           {queueToday&&activeQueueMode!=="all"&&<p className="text-xs text-muted-foreground">Exibindo somente a fila selecionada. A impressão, o radar e a grade completa mantêm os filtros originais da Agenda.</p>}
           <div className={`space-y-2 ${visibleAgenda.length > 50 ? 'perf-dense' : ''}`}>
