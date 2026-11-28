@@ -84,3 +84,14 @@ it("oculta a análise de demanda e impede impressão de snapshot anterior ao per
  expect(screen.queryByRole("region",{name:"Demanda da fila e capacidade de absorção"})).toBeNull();
  expect(screen.queryByRole("button",{name:"Imprimir planejamento assistencial"})).toBeNull();
 });
+
+it("abre o planejamento pelo atalho e aplica o profissional selecionado no filtro geral",async()=>{
+ const props={input,professionals:[p],periodDays:30,loadedAt:Date.now(),maySeeNames:false,scopeKey:"scope1",onExtendForecast:vi.fn()};
+ const view=render(<TreatmentAdmissionPanel {...props}/>);
+ view.rerender(<TreatmentAdmissionPanel {...props} openRequest={1} preferredProfessionalKey="p1|u1"/>);
+ await waitFor(()=>expect((screen.getByLabelText("Profissional e unidade") as HTMLSelectElement).value).toBe("p1|u1"));
+ expect((screen.getByLabelText("Profissional e unidade") as HTMLSelectElement).disabled).toBe(true);
+ fireEvent.click(screen.getByRole("button",{name:"Simular novas admissões"}));
+ await screen.findByText("Ocupação atual e futura · projeção semanal");
+ expect(screen.getByText(/Barras em quantidade de atendimentos/)).toBeTruthy();
+});

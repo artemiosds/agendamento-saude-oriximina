@@ -90,3 +90,10 @@ it("exibe todo o período de 60 dias e mantém busca operacional de 30 dias",()=
  fireEvent.click(screen.getByRole("button",{name:"Localizar vagas e agendar"}));
  expect(JSON.parse(screen.getByTestId("scope").textContent||"{}")).toMatchObject({days:30});
 });
+
+it("não libera a busca na Agenda quando as únicas vagas estão depois dos primeiros 30 dias",()=>{
+ const future={...input,endDate:"2027-01-08",availabilities:input.availabilities.map(a=>({...a,startDate:"2026-12-15",endDate:"2027-01-08"})),queueDemand:[]};
+ render(<MemoryRouter><RegulationCockpit input={future} period={60} professionals={[professional]} queueAvailable canSchedule/></MemoryRouter>);
+ expect(screen.getByLabelText("Datas com vagas nos próximos 60 dias")).toBeTruthy();
+ expect((screen.getByRole("button",{name:"Localizar vagas e agendar"}) as HTMLButtonElement).disabled).toBe(true);
+});

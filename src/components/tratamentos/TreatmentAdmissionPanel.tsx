@@ -120,7 +120,7 @@ export default function TreatmentAdmissionPanel({input,professionals,periodDays,
     {open&&<>
       <p className="text-sm text-muted-foreground">Selecione um profissional no escopo atual. A simulação lê os ciclos e distribui as novas sessões em uma grade virtual, sem reservar horários. O mapa tradicional continua disponível.</p>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <label className="space-y-1 text-sm sm:col-span-2">Profissional e unidade<select className={selectClass} value={professionalKey} onChange={e=>choose(e.target.value)} disabled={!!preferredProfessionalKey}><option value="">Selecione</option>{professionals.map(p=><option key={key(p)} value={key(p)}>{p.name} · {p.profession} · {p.unitName||p.unitId}</option>)}</select></label>
+        <label className="space-y-1 text-sm sm:col-span-2">Profissional e unidade<select className={selectClass} value={professionalKey} onChange={e=>choose(e.target.value)} disabled={!!preferredProfessionalKey&&professionals.some(p=>key(p)===preferredProfessionalKey)}><option value="">Selecione</option>{professionals.map(p=><option key={key(p)} value={key(p)}>{p.name} · {p.profession} · {p.unitName||p.unitId}</option>)}</select></label>
         <label className="space-y-1 text-sm">Sessões por novo ciclo<Input type="number" min={1} max={200} value={options.sessions} onChange={e=>update({sessions:Number(e.target.value)})}/></label>
         <label className="space-y-1 text-sm">Turno<select className={selectClass} value={options.shift} onChange={e=>update({shift:e.target.value as AdmissionOptions["shift"]})}>{["qualquer","Manhã","Tarde","Noite"].map(s=><option key={s}>{s}</option>)}</select></label>
       </div>
