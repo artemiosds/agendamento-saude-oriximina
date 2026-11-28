@@ -19,7 +19,8 @@ const riskColor = { "Capacidade segura": "text-emerald-700", "Atenção": "text-
 
 export default function RegulationCockpit({ input, period, professionals, queueAvailable, canSchedule }: Props) {
   const navigate = useNavigate();
-  const horizon = Math.min(30, period);
+  const horizon = period;
+  const agendaHorizon = Math.min(30, period);
   const rows = useMemo(() => professionals.flatMap(p => {
     const specialty = strictSpecialtyOf(p.profession) || classifyTreatmentCapacitySpecialty(p.profession);
     if (!specialty) return [];
@@ -27,7 +28,7 @@ export default function RegulationCockpit({ input, period, professionals, queueA
     if (!professional) return [];
     const plan = planInitialEvaluations(input, professional, horizon, nowMinutesInBrazil());
     const candidates = eligibleEvaluationRequests(input.queueDemand, professional, input.today);
-    const totals = period === horizon ? plan : planInitialEvaluations(input, professional, period, nowMinutesInBrazil());
+    const totals = plan;
     return [{ professional, specialty, plan, totals, candidates }];
   }), [input, professionals, horizon, period]);
   const firstWeek = Array.from({ length:7 }, (_,i)=>addDaysToDateStr(input.today,i));
@@ -38,14 +39,14 @@ export default function RegulationCockpit({ input, period, professionals, queueA
   const committed = rows.reduce((n,r)=>n+r.totals.occupied+r.totals.datedProjected,0);
   const undated = rows.reduce((n,r)=>n+r.plan.undated,0);
   const cards = [
-    ["Vagas seguras para novos pacientes", slots, `Próximos ${horizon} dias, após proteger os ciclos.`],
+    ["Vagas pontuais disponíveis", slots, `Próximos ${horizon} dias, após proteger sessões datadas. Não equivalem a novos ciclos.`],
     ["Sessões aguardando marcação", rows.reduce((n,r)=>n+r.plan.pending,0), "Ciclos em andamento, sem agendamento vinculado."],
     ["Pacientes aptos na fila (Fisio/Fono)", !regulatedRows ? "Não apurado" : queueAvailable ? demand : "Indisponível", "Pacientes distintos com destino e CBO compatíveis; outras áreas exigem conferência."],
     ["Ocupação da grade regular", operational ? Math.round(100*committed/operational) + "%" : "Sem capacidade", `Agendamentos internos e sessões previstas na janela de ${period} dias sobre ${operational} vagas cadastradas. Não inclui ${undated} pendência(s) sem data vigente.`],
   ];
   return <section aria-label="Cockpit de regulação" className="space-y-4">
-    <h3 className="font-semibold">Regulação e capacidade por especialidade</h3>
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{cards.map(([label,value,note])=><div key={label} className="rounded-lg border p-4">
+    <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-semibold">Visão geral · regulação e mapa de vagas</h3><p className="text-xs text-muted-foreground">Disponibilidade pontual no período de {horizon} dias; use o planejamento para estimar novos ciclos completos.</p></div><Badge variant="outline">{rows.length} vínculo(s) no filtro</Badge></div>
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{cards.map(([label,value,note])=><div key={label} className="rounded-lg border bg-card p-3">
       <p className="text-sm">{label}</p><p className="my-1 text-2xl font-semibold">{value}</p><p className="text-xs text-muted-foreground">{note}</p>
     </div>)}</div>
     <p className="text-xs text-muted-foreground">Pendências sem data vigente permanecem no estoque e exigem planejamento, mas não bloqueiam toda a semana. Horários de sessões ainda sem hora definida são uma distribuição conservadora por data; a oferta é revalidada na Agenda. A fila apta confirmada cobre Fisioterapia e Fonoaudiologia.</p>
@@ -59,8 +60,8 @@ export default function RegulationCockpit({ input, period, professionals, queueA
         if (dateOffers) dateOffers.push(offer);
         else offersByDate.set(offer.date, [offer]);
       }
-      return <article key={key} className="space-y-3 rounded-lg border p-4">
-        <div className="flex flex-wrap justify-between gap-2"><div><h4 className="font-semibold">{p.name}</h4><p className="text-xs text-muted-foreground">{specialty} · {p.unitName || p.unitId}</p></div><strong className={riskColor[plan.risk]}>{plan.risk}</strong></div>
+      return <details key={key} open={rows.length===1?true:undefined} className="space-y-3 rounded-lg border bg-card p-3">
+        <summary className="cursor-pointer"><span className="inline-flex flex-wrap items-baseline gap-x-3 gap-y-1"><span className="font-semibold">{p.name}</span><span className="text-xs text-muted-foreground">{specialty} · {p.unitName || p.unitId}</span><span className="text-sm font-semibold tabular-nums">{plan.count} vagas pontuais</span><strong className={"text-xs "+riskColor[plan.risk]}>{plan.risk}</strong></span></summary>
         <p className="text-sm">{plan.count > 0 ? `${plan.count} vaga(s) disponível(is) após proteger sessões datadas` : "Nenhuma vaga confirmável para avaliação"} · {plan.datedProjected} pendência(s) datada(s) no horizonte{plan.undated > 0 && ` · ${plan.undated} sem data vigente`}{plan.review && " · Revisar pendências ou grade"}</p>
         {plan.count > 0 && <p className="text-sm text-muted-foreground">{p.name} ({specialty}) possui {plan.count} vaga(s) pontual(is) nos próximos {horizon} dias. {specialty !== "Fisioterapia" && specialty !== "Fonoaudiologia" ? "A elegibilidade da fila para esta área exige conferência." : queueAvailable ? `${candidates.length} paciente(s) apto(s) na mesma unidade e com CBO compatível.` : "A fila não está disponível para conferência."} {plan.offers.slice(0,2).map(offer=>`${formatDateBR(offer.date)} às ${offer.time}`).join(" e ")}.</p>}
         {horizon <= 7 ? (
@@ -85,8 +86,8 @@ export default function RegulationCockpit({ input, period, professionals, queueA
         )}
         {orphan && <p className="rounded border border-sky-300 bg-sky-50 p-2 text-sm text-sky-950">Ideal para avaliação inicial ou encaixe único · {formatDateBR(orphan.date)} às {orphan.time}. Mesmo horário indisponível nas três semanas seguintes.</p>}
         {canSchedule && strictSpecialtyOf(p.profession) === specialty && <div className="flex flex-wrap items-end gap-2">
-          <Button type="button" size="sm" variant="outline" disabled={!plan.count} onClick={()=>{
-            const scope = {professionalId:p.id,unitId:p.unitId,specialty,days:horizon as 7 | 15 | 30};
+          <Button type="button" size="sm" variant="outline" disabled={!plan.offers.some(s=>s.date<=addDaysToDateStr(input.today,agendaHorizon-1))} onClick={()=>{
+            const scope = {professionalId:p.id,unitId:p.unitId,specialty,days:agendaHorizon as 7 | 15 | 30};
             if ((specialty === "Fisioterapia" || specialty === "Fonoaudiologia") && queueAvailable && candidates.length > 0) {
               navigate("/painel/agenda",{state:{regulation:{...scope,candidates:candidates.map(c=>({id:c.id,name:c.patientName || "Paciente",requestDate:c.requestDate || null}))}}});
             } else {
@@ -94,9 +95,9 @@ export default function RegulationCockpit({ input, period, professionals, queueA
               navigate("/painel/agenda",{state:{manualAvailability}});
             }
           }}>
-            Localizar vagas e agendar</Button>
+            Localizar vagas e agendar</Button>{horizon>30&&<p className="text-xs text-muted-foreground">Mapa: {horizon} dias. Busca operacional na Agenda: primeiros 30 dias, conforme limite atual.</p>}
         </div>}
-      </article>;
+      </details>;
     })}
   </section>;
 }

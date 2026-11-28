@@ -105,13 +105,13 @@ export function renderWeeklyOfferMap(rows: WeeklySafeOfferRow[], startDate: stri
   const dailyRows = summary.daily.map(({date, counts, total}) => `<tr style="${rowStyle}"><td style="padding:3px 6px;hyphens:none">${escapeHtml(weekdayDate(date))}</td>${shifts.map(shift => cell(counts[shift])).join("")}<td style="text-align:right;font-weight:bold;padding:3px 6px">${formatCount(total)}</td></tr>`).join("");
   return `<p style="font-size:10pt;margin-bottom:6px">Período: ${escapeHtml(shortDate(startDate))} a ${escapeHtml(shortDate(endDate))}${periodDays === 7 ? " (semana)" : ` (${periodDays} dias)`}</p>
     <div style="border:1px solid #91b7ae;border-left:4px solid #087f5b;padding:9px;text-align:center;background:#f1f8f6;break-inside:avoid-page;page-break-inside:avoid">
-      <div style="font-size:11pt;font-weight:bold;color:#17465d">Vagas seguras para novos pacientes</div>
+      <div style="font-size:11pt;font-weight:bold;color:#17465d">Vagas pontuais disponíveis</div>
       <div style="font-size:29pt;line-height:1.15;font-weight:bold;color:#087f5b" data-offer-total="${summary.total}">${formatCount(summary.total)}</div>
-      <div style="font-size:9pt">Próximos ${periodDays} dias, após proteger os ciclos.</div>
+      <div style="font-size:9pt">Próximos ${periodDays} dias, após proteger sessões datadas. Não equivale à capacidade de novos ciclos.</div>
       <div style="font-size:9pt;margin-top:4px">${formatCount(summary.professionals)} profissionais com vagas · ${formatCount(summary.specialties.size)} áreas profissionais · ${formatCount(summary.daysWithOffers)} dias com ofertas</div>
       <div style="font-size:10pt;margin-top:5px;font-weight:bold">${shifts.map(shift => escapeHtml(shift) + ": " + formatCount(summary.shiftTotals[shift])).join(" &nbsp; | &nbsp; ")}</div>
     </div>
-    ${periodDays > 30 ? '<p style="font-size:9pt;margin:5px 0">Este total abrange todo o período selecionado. O indicador de vagas seguras do painel usa uma janela de até 30 dias.</p>' : ''}
+    ${periodDays > 30 ? '<p style="font-size:9pt;margin:5px 0">O mapa abrange todo o período selecionado. A busca operacional da Agenda continua limitada aos primeiros 30 dias.</p>' : ''}
     ${rows.length ? renderCounts("Resumo por unidade", unitEntries, summary.total) + renderCounts("Resumo por especialidade", specialtyEntries, summary.total) : ''}
     ${sectionTitle("Distribuição por dia e turno")}
     <table style="${tableStyle}"><colgroup><col style="width:36%"><col style="width:16%"><col style="width:16%"><col style="width:16%"><col style="width:16%"></colgroup>

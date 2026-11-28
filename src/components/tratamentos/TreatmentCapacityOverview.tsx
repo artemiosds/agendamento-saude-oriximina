@@ -4,8 +4,8 @@ import type { AdmissionFrequencyHistory } from "@/lib/treatmentAdmissionPlanning
 import MapaVagasSemanalPrint from "./MapaVagasSemanalPrint";
 import { resolveProfessionalCbo } from "@/lib/sigtapClinicalValidation";
 import { statusOcupaVaga } from "@/lib/appointmentCapacity";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, RefreshCw, Users } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, RefreshCw, Users, CalendarDays, LayoutDashboard, BrainCircuit, ClipboardList } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useUnidadeFilter } from "@/hooks/useUnidadeFilter";
@@ -104,7 +104,8 @@ export default function TreatmentCapacityOverview({ onCreateFromSimulation }: Pr
   const { unidadesVisiveis, userUnidadeId } = useUnidadeFilter();
   const { can: hasPermission, loading: permissionsLoading } = usePermissions();
   const [isOpen, setIsOpen] = useState(false);
-  const [periodDays, setPeriodDays] = useState("7");
+  const [planningOpenRequest,setPlanningOpenRequest]=useState(0);
+  const [periodDays, setPeriodDays] = useState("30");
   const [unitFilter, setUnitFilter] = useState(isGlobalAdmin ? "all" : userUnidadeId);
   const [specialtyFilter, setSpecialtyFilter] = useState("all");
   const [professionalFilter, setProfessionalFilter] = useState("all");
@@ -126,7 +127,8 @@ export default function TreatmentCapacityOverview({ onCreateFromSimulation }: Pr
   const [loading, setLoading] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [loadedAt, setLoadedAt] = useState(0);
-  const [loadedPeriodDays, setLoadedPeriodDays] = useState("7");
+  const [loadedPeriodDays, setLoadedPeriodDays] = useState("30");
+  const extendForecast = useCallback((days:number)=>setRequestedForecastDays(value=>Math.max(value,days)),[]);
   const [requestedForecastDays, setRequestedForecastDays] = useState(90);
   const [error, setError] = useState("");
   const [queueReadStatus, setQueueReadStatus] = useState<"loading" | "available" | "unavailable">("loading");
@@ -798,6 +800,8 @@ export default function TreatmentCapacityOverview({ onCreateFromSimulation }: Pr
       <>
       {isRefreshing && <p role="status" className="text-xs text-muted-foreground">Atualizando os dados em segundo plano; a análise anterior permanece disponível.</p>}
       {snapshot && loadedPeriodDays !== periodDays && <p role="status" className="text-xs text-muted-foreground">Exibindo o período anterior ({loadedPeriodDays} dias) até a atualização de {periodDays} dias terminar.</p>}
+      <div className="rounded-xl border bg-card p-3 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2"><div className="flex items-center gap-2"><CalendarDays className="h-4 w-4 text-teal-600"/><div><h3 className="font-semibold text-sm">Filtros do planejamento</h3><p className="text-xs text-muted-foreground">Aplicados à visão geral, mapa, admissões e impressão.</p></div></div>{snapshot&&<p className="text-xs text-muted-foreground">Base: {loadedPeriodDays} dias · {loadedAt?new Date(loadedAt).toLocaleString("pt-BR"):"—"}</p>}</div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <div>
           <p className="mb-1 text-xs text-muted-foreground">Período da capacidade</p>
@@ -811,7 +815,7 @@ export default function TreatmentCapacityOverview({ onCreateFromSimulation }: Pr
               <SelectItem value="90">Próximos 90 dias</SelectItem>
             </SelectContent>
           </Select>
-          <p className="mt-1 text-xs text-muted-foreground">7–15 dias: avaliação inicial. 30–90 dias: continuidade dos ciclos.</p>
+          <p className="mt-1 text-xs text-muted-foreground">Janela de ofertas e inícios. A continuidade pode exigir projeção além deste período.</p>
         </div>
         <div>
           <p className="mb-1 text-xs text-muted-foreground">Unidade</p>
@@ -859,6 +863,8 @@ export default function TreatmentCapacityOverview({ onCreateFromSimulation }: Pr
         </div>
       </div>
 
+      </div>
+
       {queueWarning && (
         <div className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-amber-700 dark:text-amber-300">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -879,14 +885,16 @@ export default function TreatmentCapacityOverview({ onCreateFromSimulation }: Pr
         </div>
       ) : snapshot ? (
         <>
-          {cycleCapacityInput && hasPermission("tratamento","can_view") && <TreatmentAdmissionPanel input={cycleCapacityInput} professionals={operationalProfessionals}
+          <nav aria-label="Navegação da capacidade e demanda" className="flex flex-wrap gap-2 rounded-lg border bg-muted/30 p-2 text-xs">{[{id:"capacidade-visao-geral",label:"Visão geral e mapa",Icon:LayoutDashboard},{id:"capacidade-planejamento",label:"Admissões e linha do tempo",Icon:BrainCircuit},{id:"capacidade-auditoria",label:"Simulação individual e auditoria",Icon:ClipboardList}].filter(x=>x.id!=="capacidade-planejamento"||hasPermission("tratamento","can_view")).map(({id,label,Icon})=><button key={id} type="button" className="inline-flex items-center gap-1.5 rounded-md border bg-card px-3 py-2 font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={()=>{if(id==="capacidade-planejamento")setPlanningOpenRequest(v=>v+1);const target=document.getElementById(id);if(target instanceof HTMLDetailsElement)target.open=true;target?.scrollIntoView?.({block:"start",behavior:"smooth"});}}><Icon className="h-4 w-4"/>{label}</button>)}</nav>
+          <div id="capacidade-visao-geral" className="scroll-mt-20">{cycleCapacityInput && <RegulationCockpit input={cycleCapacityInput} period={Number(loadedPeriodDays)} professionals={operationalProfessionals}
+            queueAvailable={mayReadQueue && !permissionsLoading && queueReadStatus === "available"} canSchedule={!isRefreshing && !error && !permissionsLoading && loadedPeriodDays===periodDays && !!user && ["recepcao","master","gestao","coordenador"].includes(user.role) && hasPermission("agenda","can_view") && hasPermission("agenda","can_create")} />}</div>
+          <div id="capacidade-planejamento" className="scroll-mt-20">{cycleCapacityInput && hasPermission("tratamento","can_view") && <TreatmentAdmissionPanel input={cycleCapacityInput} professionals={operationalProfessionals}
             frequencyHistory={admissionFrequencyHistory} queueAvailable={mayReadQueue && !permissionsLoading && queueReadStatus === "available" && (isGlobalAdmin || user?.role === "master" || (hasPermission("agenda","can_view") && hasPermission("fila","can_view")))} periodDays={Number(loadedPeriodDays)} loadedAt={loadedAt} disabled={isRefreshing || !!error || permissionsLoading || loadedPeriodDays !== periodDays}
             maySeeNames={!!user && ["master","profissional","gestao","coordenador"].includes(user.role) && !permissionsLoading && hasPermission("tratamento","can_view") && hasPermission("pacientes","can_view")}
             scopeKey={JSON.stringify([user?.id,user?.role,isGlobalAdmin,unitFilter,userUnidadeId,mayReadQueue])}
-            onExtendForecast={(days)=>setRequestedForecastDays(value=>Math.max(value,days))} />}
-          {cycleCapacityInput && <RegulationCockpit input={cycleCapacityInput} period={Number(loadedPeriodDays)} professionals={operationalProfessionals}
-            queueAvailable={queueReadStatus === "available"} canSchedule={!!user && ["recepcao","master","gestao","coordenador"].includes(user.role) && hasPermission("agenda","can_view") && hasPermission("agenda","can_create")} />}
-          <details className="space-y-4"><summary className="cursor-pointer font-semibold">Ver Detalhamento Técnico e Auditoria de Capacidade</summary>
+            openRequest={planningOpenRequest} preferredProfessionalKey={professionalFilter==="all"?"":professionalFilter}
+            onExtendForecast={extendForecast} />}</div>
+          <details id="capacidade-auditoria" className="space-y-4 scroll-mt-20 rounded-xl border bg-card p-3"><summary className="cursor-pointer font-semibold">Simulação individual, detalhamento técnico e auditoria de capacidade</summary>
           <div className="space-y-4 rounded-lg border border-border p-4" aria-label="Simulação de tratamento completo">
             <div><h3 className="font-semibold text-foreground">Verificar capacidade para tratamento completo</h3><p className="text-sm text-muted-foreground">Simula todas as sessões conforme frequência, dias escolhidos, turno, horários livres, bloqueios, agendamentos e sessões pendentes com data. A janela é calculada conforme o ciclo, com limite de 10 anos. Não reserva vagas nem cria agendamentos.</p></div>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-3">

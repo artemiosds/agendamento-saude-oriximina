@@ -80,3 +80,13 @@ describe("cockpit de regulação e navegação oficial", () => {
     expect(screen.getByTestId("mode").textContent).toBe("regulation");
   });
 });
+
+it("exibe todo o período de 60 dias e mantém busca operacional de 30 dias",()=>{
+ const extended={...input,endDate:"2027-01-08",availabilities:input.availabilities.map(a=>({...a,endDate:"2027-01-08"})),queueDemand:[]};
+ render(<MemoryRouter initialEntries={["/painel/tratamentos"]}><Routes><Route path="/painel/tratamentos" element={<RegulationCockpit input={extended} period={60} professionals={[professional]} queueAvailable canSchedule/>}/><Route path="/painel/agenda" element={<AgendaDestination/>}/></Routes></MemoryRouter>);
+ const calendar=within(screen.getByLabelText("Datas com vagas nos próximos 60 dias"));
+ expect(calendar.getByText(/06\/01/)).toBeTruthy();
+ expect(screen.getByText(/Busca operacional na Agenda: primeiros 30 dias/)).toBeTruthy();
+ fireEvent.click(screen.getByRole("button",{name:"Localizar vagas e agendar"}));
+ expect(JSON.parse(screen.getByTestId("scope").textContent||"{}")).toMatchObject({days:30});
+});

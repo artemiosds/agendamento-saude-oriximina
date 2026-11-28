@@ -47,7 +47,9 @@ describe("capacidade e demanda: carregamento estável", () => {
   it("mantém a análise e evita novas consultas ao mudar o simulador ou recriar dependências do contexto", async () => {
     const view = render(<MemoryRouter><TreatmentCapacityOverview /></MemoryRouter>);
     fireEvent.click(screen.getByRole("button", { name: "Abrir análise" }));
-    await screen.findByText("Vagas seguras para novos pacientes");
+    await screen.findByText("Vagas pontuais disponíveis");
+    expect(screen.getByText("Próximos 30 dias",{exact:true})).toBeTruthy();
+    expect(screen.getByRole("navigation",{name:"Navegação da capacidade e demanda"})).toBeTruthy();
     const initialQueries = queryState.tables.length;
 
     fireEvent.change(screen.getByLabelText("Quantidade de sessões"), { target: { value: "18" } });
@@ -57,7 +59,7 @@ describe("capacidade e demanda: carregamento estável", () => {
     queryState.delayNextAvailability = true;
     fireEvent.click(screen.getByRole("button", { name: "Atualizar" }));
     await screen.findByText(/Atualizando os dados em segundo plano/);
-    expect(screen.getByText("Vagas seguras para novos pacientes")).toBeTruthy();
+    expect(screen.getByText("Vagas pontuais disponíveis")).toBeTruthy();
     expect(screen.queryByText(/Carregando capacidade/)).toBeNull();
 
     queryState.releaseAvailability?.();
