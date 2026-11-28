@@ -23,5 +23,5 @@ export function renderAdmissionTimeline(result:AdmissionResult,names?:ReadonlyMa
   for(const r of rows)html+='<tr style="break-inside:avoid-page;page-break-inside:avoid"><td style="overflow-wrap:anywhere">'+esc(r.label)+'</td>'+cols.map(c=>{const cell=timelineCell(r,c);return '<td style="text-align:center;'+(cell.interval?'background:'+(r.group==="current"?"#eff6ff":"#f0fdfa")+';':'')+'">'+(cell.starts?"I ":"")+cell.counts.map(({kind,count})=>'<span style="display:inline-block;background:'+TIMELINE_KINDS[kind].color+';color:'+TIMELINE_KINDS[kind].ink+';padding:1px 2px;margin:1px;font-weight:bold">'+TIMELINE_KINDS[kind].short+(count>1?count:"")+'</span>').join("")+(cell.ends?" T":"")+(!cell.counts.length&&!cell.starts&&!cell.ends?"·":"")+'</td>';}).join("")+'</tr>';
   html+='</tbody></table>';
  }
- return html+'<p style="font-size:8pt">O calendário semanal mostra apenas intervalos e eventos dentro da grade analisada. As datas individuais constam nas seções de ciclos atuais e novos ciclos, quando selecionadas. Não se presume liberação de vagas pela previsão de término.</p>';
+ return html+'<p style="font-size:8pt">O calendário semanal mostra apenas intervalos e eventos dentro da grade analisada. As datas individuais constam no detalhamento de sessões, quando incluído na impressão. Não se presume liberação de vagas pela previsão de término.</p>';
 }

@@ -4,6 +4,7 @@ import { buildAdmissionPlan,defaultAdmissionOptions,type ExistingAdmissionCycle,
 import { buildAdmissionConsolidated,renderConsolidatedAdmissionReport } from "./treatmentAdmissionConsolidated";
 import type { CapacityPlanningInput } from "./treatmentCapacityPlanning";
 import { addDaysToDateStr } from "./utils";
+import {buildAdmissionOccupancy} from "./treatmentAdmissionOccupancy";
 import { summarizeAdmissionDemand,consolidateAdmissionDemand } from "./treatmentAdmissionDemand";
 const p={id:"p",unitId:"u",name:"Profissional <script>",unitName:"CER II",profession:"Fisioterapeuta",appointmentDurationMinutes:30};
 const input:CapacityPlanningInput={today:"2026-11-30",endDate:"2027-04-01",periodDates:Array.from({length:123},(_,i)=>addDaysToDateStr("2026-11-30",i)),professionals:[p],availabilities:[{professionalId:"p",unitId:"u",startDate:"2026-11-30",endDate:"2027-04-01",weekdays:[1,3],vacanciesPerDay:2,vacanciesPerHour:0,startTime:"08:00",endTime:"11:00"}],appointments:[],blocks:[],externalQuotas:[],pendingSessions:[],queueDemand:[]};
@@ -58,4 +59,24 @@ it("respeita a escolha de linha do tempo e não imprime pacientes no modelo oper
  const op=renderAdmissionReport(r,"operacional",DEFAULT_ADMISSION_REPORT_SECTIONS,names);
  expect(op).toContain("Linha do tempo assistencial integrada");expect(op).not.toContain("Nome sigiloso");
  expect(renderAdmissionReport(r,"gerencial",DEFAULT_ADMISSION_REPORT_SECTIONS,names)).not.toContain("Linha do tempo assistencial integrada");
+});
+
+it("imprime todas as semanas com os mesmos números do gráfico da tela e respeita as seções",()=>{
+ const result=buildAdmissionPlan(input,p,[cycle],[session],defaultAdmissionOptions(p.profession,30,[1,3]),0);
+ const graph=buildAdmissionOccupancy(result);
+ const html=renderAdmissionReport(result,"completo");
+ expect(html).toContain("Ocupação atual e futura — gráfico semanal");
+ expect(html).toContain("Plano de admissões por semana");
+ expect((html.match(/data-occupancy-week=/g)||[]).length).toBe(graph.weeks.length);
+ for(const w of graph.weeks){
+   expect(html).toContain('data-occupancy-week="'+w.start+'"');
+   expect(html).toContain("Carga registrada: "+w.current.toLocaleString("pt-BR")+" atendimentos");
+   expect(html).toContain("Cenário projetado: "+w.scenario.toLocaleString("pt-BR")+" atendimentos");
+ }
+ expect(renderAdmissionReport(result,"completo",{...DEFAULT_ADMISSION_REPORT_SECTIONS,projection:false})).not.toContain("data-occupancy-week");
+ const compact=renderAdmissionReport(result,"completo",{...DEFAULT_ADMISSION_REPORT_SECTIONS,sessionDetails:false});
+ expect(compact).toContain("Detalhamento de cada sessão omitido");
+ expect(compact).toContain("Linha do tempo assistencial integrada");
+ expect(compact).not.toContain("Data sugerida</th>");
+ expect(compact).not.toContain("Horário verificado</th>");
 });
