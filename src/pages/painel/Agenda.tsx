@@ -11,6 +11,9 @@ import { isValidSearchHorizon, strictSpecialtyOf, type ManualAvailabilityScope }
 import PatientRegistrationBoundary from '@/components/agenda/PatientRegistrationBoundary';
 import TriageReconciliationPanel from "@/components/TriageReconciliationPanel";
 import { confirmCareArrival } from "@/services/careFlowService";
+import FilaPrioridadeToggle from "@/components/FilaPrioridadeToggle";
+import {buildQueueView,type QueueViewMode,WAITING_AGENDA_STATUSES} from "@/lib/queueViewFilter";
+import {useQueueViewMetadata} from "@/hooks/useQueueViewMetadata";
 import React, { useState, useMemo, useCallback, useEffect } from "react";
 const CadastroPacienteNaAgenda = React.lazy(() => import("@/components/agenda/CadastroPacienteNaAgenda"));
 import { formatCNS, maskCNS } from '@/lib/cnsUtils';
@@ -1095,6 +1098,20 @@ const Agenda: React.FC = () => {
 
 
   }, [agendamentosDoDia, selectedDate, filterUnit, filterProf, isProfissional, user, deferredSearchTerm, statusFilter, tipoFilter, turnoFilter, pacienteById, triageMap, arrivalMap, nowMinutes, resolvePaciente, quickPatientId]);
+
+  const [queueMode,setQueueMode]=useState<QueueViewMode>("all");
+  const queueToday=selectedDate===todayLocalStr();
+  const queueScope=JSON.stringify([user?.id,user?.role,user?.unidadeId,isGlobalAdmin,selectedDate,filterUnit,filterProf]);
+  useEffect(()=>setQueueMode("all"),[queueScope]);
+  const queueWaiting=useMemo(()=>queueToday&&user?agendamentosDoDia.filter(ag=>WAITING_AGENDA_STATUSES.has(String(ag.status||"").toLowerCase())&&(filterUnit==="all"||ag.unidadeId===filterUnit)&&(filterProf==="all"||ag.profissionalId===filterProf)&&(!isProfissional||ag.profissionalId===user.id)&&(user.usuario==="admin.sms"||!!user.unidadeId&&ag.unidadeId===user.unidadeId)):[],[agendamentosDoDia,queueToday,user,filterUnit,filterProf,isProfissional]);
+  const queueMetadata=useQueueViewMetadata(queueWaiting.map(ag=>({id:ag.id,patientId:ag.pacienteId,unitId:ag.unidadeId})),queueScope,queueToday&&!!user&&can("agenda","can_view"),triageMap);
+  const queueWaitingIds=new Set(queueWaiting.map(a=>a.id));
+  const liveArrival=useMemo(()=>new Map(fila.map(f=>[f.id,f.horaChegada])),[fila]);
+  const queueInfo=(ag:(typeof filtered)[number])=>{const m=queueMetadata.map.get(ag.id);const pac=pacienteById.get(ag.pacienteId);return {waiting:queueWaitingIds.has(ag.id),patient:pac||m?.patient,patientKnown:!!pac||!!m?.patientKnown,risk:m?.risk,tea:m?.tea,arrival:liveArrival.get(ag.id)||arrivalMap[ag.id],known:queueMetadata.complete&&!!m?.known};};
+  const activeQueueMode=queueToday&&(queueMetadata.complete||queueMode!=="arrival")?queueMode:"all";
+  const queueView=buildQueueView(filtered,queueInfo,activeQueueMode);
+  const queueUrgency=buildQueueView(queueWaiting,queueInfo,"all").counts;
+  const visibleAgenda=activeQueueMode==="all"?filtered:queueView.items;
 
   const filteredPacienteKey = React.useMemo(
     () => [...new Set(filtered.map((f) => f.pacienteId))].sort().join(","),
@@ -3712,7 +3729,9 @@ const Agenda: React.FC = () => {
             </Card>
           )}
 
-          <div className={`space-y-2 ${filtered.length > 50 ? 'perf-dense' : ''}`}>
+          {queueToday&&(dayListState==="results"||dayListState==="empty")&&<FilaPrioridadeToggle agenda mode={activeQueueMode} onChange={setQueueMode} counts={queueView.counts} ready={queueMetadata.complete} urgent={queueUrgency.urgent} emergency={queueUrgency.emergency}/>}
+          {queueToday&&activeQueueMode!=="all"&&<p className="text-xs text-muted-foreground">Exibindo somente a fila selecionada. A impressão, o radar e a grade completa mantêm os filtros originais da Agenda.</p>}
+          <div className={`space-y-2 ${visibleAgenda.length > 50 ? 'perf-dense' : ''}`}>
 
             {dayListState === 'loading' || dayListState === 'error' ? (
               <Card className="shadow-card border-0">
@@ -3739,8 +3758,10 @@ const Agenda: React.FC = () => {
                   )}
                 </CardContent>
               </Card>
+            ) : visibleAgenda.length===0 ? (
+              <Card className="shadow-card border-0"><CardContent className="p-5 text-center text-sm text-muted-foreground">Nenhum paciente nesta visualização. Selecione Todos para ver a Agenda completa.</CardContent></Card>
             ) : (
-              <OperationalVirtualList items={filtered} threshold={12} estimateSize={140} label="Agendamentos do dia"
+              <OperationalVirtualList items={visibleAgenda} threshold={12} estimateSize={140} label="Agendamentos do dia"
                 renderItem={(ag, idx, onOverlayChange) => {
                 const tipoInfo = tipoBadge[ag.tipo];
                 const displayStatus = getDisplayStatus(ag, todayLocalStr());
@@ -3748,7 +3769,7 @@ const Agenda: React.FC = () => {
                   <AgendaItemCard
                     onOverlayChange={onOverlayChange}
                     ag={ag}
-                    showMorningDivider={idx === idxPendentesManha}
+                    showMorningDivider={activeQueueMode==="all"&&idx === idxPendentesManha}
                     paciente={pacienteById.get(ag.pacienteId)}
                     unidade={unidadeById.get(ag.unidadeId)}
                     pacienteNomeResolved={resolvePaciente(ag.pacienteId, ag.pacienteNome)}

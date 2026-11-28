@@ -2,6 +2,9 @@ import { normalizeProfissaoForSoap } from "@/data/soapOptionsByProfession";
 import type { User } from "@/types";
 import TriageReconciliationPanel from "@/components/TriageReconciliationPanel";
 import { startCareTriage, saveCareTriageDraft, completeCareTriage } from "@/services/careFlowService";
+import FilaPrioridadeToggle from "@/components/FilaPrioridadeToggle";
+import {buildQueueView,type QueueViewMode} from "@/lib/queueViewFilter";
+import {useQueueViewMetadata} from "@/hooks/useQueueViewMetadata";
 import React, { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import { getTriagePendingFields } from "@/lib/triagePending";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
@@ -685,11 +688,19 @@ const Triagem: React.FC = () => {
   useEffect(() => {
     if (especialidadeSelecionada !== 'todos' && !especialidadesFila.contagens.has(especialidadeSelecionada)) setEspecialidadeSelecionada('todos');
   }, [especialidadeSelecionada, especialidadesFila]);
-  const filaFiltrada = useMemo(() => {
+  const [queueMode,setQueueMode]=useState<QueueViewMode>("all");
+  const queueScope=JSON.stringify([user?.id,user?.unidadeId,isGlobalAdmin]);
+  useEffect(()=>setQueueMode("all"),[queueScope]);
+  const queueMetadata=useQueueViewMetadata(filaOrdenada.map(item=>({id:item.id,patientId:item.pacienteId,unitId:item.unidadeId})),queueScope,!!user&&(isGlobalAdmin||!!user.unidadeId));
+  const filaBaseFiltrada = useMemo(() => {
     const termo = busca.trim().toLowerCase();
     return filaOrdenada.filter(item => (!termo || item.pacienteNome.toLowerCase().includes(termo)) &&
       (filtroEspecialidade === 'todos' || especialidadesFila.posicoes.get(item.filaId)?.categoria === filtroEspecialidade));
   }, [filaOrdenada, busca, filtroEspecialidade, especialidadesFila]);
+  const queueInfo=(item:Agendamento)=>{const m=queueMetadata.map.get(item.id);const pac=pacientePorId.get(item.pacienteId);return {waiting:true,patient:pac||m?.patient,patientKnown:!!pac||!!m?.patientKnown,risk:m?.risk,tea:m?.tea,arrival:item.filaHoraChegada,known:queueMetadata.complete&&!!m?.known};};
+  const queueView=buildQueueView(filaBaseFiltrada,queueInfo,queueMetadata.complete?queueMode:queueMode==="arrival"?"all":queueMode);
+  const queueUrgency=buildQueueView(filaOrdenada,queueInfo,"all").counts;
+  const filaFiltrada=queueView.items;
 
   const imc = useMemo(() => {
     const value = calcularImcTriagem(form.peso, form.altura);
@@ -999,6 +1010,7 @@ const Triagem: React.FC = () => {
         </Button>
       </div>
       </div>
+      <FilaPrioridadeToggle mode={queueMode==="arrival"&&!queueMetadata.complete?"all":queueMode} onChange={setQueueMode} counts={queueView.counts} ready={queueMetadata.complete} urgent={queueUrgency.urgent} emergency={queueUrgency.emergency}/>
       <div className="clinical-date-divider flex items-center gap-2 text-xs font-semibold text-muted-foreground">Fila de acolhimento · {filaFiltrada.length} visível(is)</div>
       {filaFiltrada.length === 0 ? (
         <Card className="clinical-premium"><CardContent className="p-6 flex flex-col items-center text-center gap-2"><span className="clinical-dock-icon clinical-tone-teal !w-12 !h-12"><ClipboardCheck className="w-6 h-6"/></span><h2 className="font-semibold">{busca.trim()||filaOrdenada.length>0?"Nenhum resultado":"Fila vazia"}</h2><p className="text-sm text-muted-foreground">{busca.trim()||filaOrdenada.length>0?"Nenhum paciente encontrado no filtro selecionado.":"Nenhum paciente aguardando triagem no momento."}</p></CardContent></Card>

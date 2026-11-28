@@ -1,3 +1,6 @@
+import FilaPrioridadeToggle from "@/components/FilaPrioridadeToggle";
+import {buildQueueView,type QueueViewMode} from "@/lib/queueViewFilter";
+import {useQueueViewMetadata} from "@/hooks/useQueueViewMetadata";
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { formatCNS, maskCNS } from '@/lib/cnsUtils';
 import { useAuth } from '@/contexts/AuthContext';
@@ -90,7 +93,7 @@ const AvaliacaoEnfermagem: React.FC = () => {
       .filter(
         (f) =>
           f.status === 'aguardando_enfermagem' &&
-          (isAdmin || !user?.unidadeId || f.unidadeId === user?.unidadeId),
+          (isAdmin || (!!user?.unidadeId && f.unidadeId === user.unidadeId)),
       )
       .sort((a, b) => (a.criadoEm || '').localeCompare(b.criadoEm || ''))
       .map((f) => ({
@@ -103,6 +106,12 @@ const AvaliacaoEnfermagem: React.FC = () => {
         horaChegada: f.horaChegada || '',
       }));
   }, [filaGlobal, user?.unidadeId, user?.usuario]);
+  const [queueMode,setQueueMode]=useState<QueueViewMode>("all");
+  const queueScope=JSON.stringify([user?.id,user?.unidadeId,user?.role,user?.usuario]);
+  const mayView=!!user&&can("avaliacao_enfermagem","can_view");
+  useEffect(()=>setQueueMode("all"),[queueScope,mayView]);
+  const queueMetadata=useQueueViewMetadata(fila.map(item=>({id:item.id,patientId:item.pacienteId,unitId:item.unidadeId})),queueScope,mayView);
+  const queueView=buildQueueView(fila,item=>{const m=queueMetadata.map.get(item.id);return {waiting:true,patient:m?.patient,patientKnown:!!m?.patientKnown,risk:m?.risk,tea:m?.tea,arrival:item.horaChegada,known:queueMetadata.complete&&!!m?.known};},queueMode==="arrival"&&!queueMetadata.complete?"all":queueMode);
   const loading = false;
   const [dialogOpen, setDialogOpen] = useState(false);
   const [selected, setSelected] = useState<FilaItem | null>(null);
@@ -280,17 +289,18 @@ const AvaliacaoEnfermagem: React.FC = () => {
         <p className="text-muted-foreground text-sm">{fila.length} paciente(s) aguardando avaliação</p>
       </div>
 
+      <FilaPrioridadeToggle mode={queueMode==="arrival"&&!queueMetadata.complete?"all":queueMode} onChange={setQueueMode} counts={queueView.counts} ready={queueMetadata.complete}/>
       {loading ? (
         <div className="flex justify-center py-12"><Loader2 className="w-8 h-8 animate-spin text-primary" /></div>
-      ) : fila.length === 0 ? (
+      ) : queueView.items.length === 0 ? (
         <Card className="shadow-card border-0">
           <CardContent className="p-8 text-center text-muted-foreground">
-            Nenhum paciente aguardando avaliação de enfermagem no momento.
+            {fila.length?"Nenhum paciente nesta visualização. Selecione Todos para retornar à fila.":"Nenhum paciente aguardando avaliação de enfermagem no momento."}
           </CardContent>
         </Card>
       ) : (
         <div className="space-y-2">
-          {fila.map(item => {
+          {queueView.items.map(item => {
             const waitMinutes = item.criadoEm ? differenceInMinutes(now, new Date(item.criadoEm)) : 0;
             const waitLabel = waitMinutes >= 60 ? `${Math.floor(waitMinutes / 60)}h${waitMinutes % 60}min` : `${waitMinutes}min`;
             const espBadge = item.especialidadeDestino ? ESPECIALIDADE_LABELS[item.especialidadeDestino] || item.especialidadeDestino.toUpperCase() : null;
