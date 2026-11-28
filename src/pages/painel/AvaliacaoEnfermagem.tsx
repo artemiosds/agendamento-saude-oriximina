@@ -1,6 +1,6 @@
 import FilaPriorityMarkers from "@/components/FilaPriorityMarkers";
 import FilaPrioridadeToggle from "@/components/FilaPrioridadeToggle";
-import {buildQueueView,type QueueViewMode} from "@/lib/queueViewFilter";
+import {buildQueueView,type QueueViewInfo,type QueueViewMode} from "@/lib/queueViewFilter";
 import {useQueueViewMetadata} from "@/hooks/useQueueViewMetadata";
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { formatCNS, maskCNS } from '@/lib/cnsUtils';
@@ -112,9 +112,9 @@ const AvaliacaoEnfermagem: React.FC = () => {
   const mayView=!!user&&can("avaliacao_enfermagem","can_view");
   useEffect(()=>setQueueMode("all"),[queueScope,mayView]);
   const queueMetadata=useQueueViewMetadata(fila.map(item=>({id:item.id,patientId:item.pacienteId,unitId:item.unidadeId})),queueScope,mayView);
-  const queueInfo=(item:FilaItem)=>{const m=queueMetadata.map.get(item.id);return {waiting:true,patient:m?.patient,patientKnown:!!m?.patientKnown,risk:m?.risk,tea:m?.tea,arrival:item.horaChegada,known:queueMetadata.complete&&!!m?.known};};
+  const queueInfo=useCallback((item:FilaItem):QueueViewInfo=>{const m=queueMetadata.map.get(item.id);return {waiting:true,patient:m?.patient,patientKnown:!!m?.patientKnown,risk:m?.risk,tea:m?.tea,arrival:item.horaChegada,known:queueMetadata.complete&&!!m?.known};},[queueMetadata]);
   const activeQueueMode=queueMetadata.complete?queueMode:"all";
-  const queueView=buildQueueView(fila,queueInfo,activeQueueMode);
+  const queueView=useMemo(()=>buildQueueView(fila,queueInfo,activeQueueMode),[fila,queueInfo,activeQueueMode]);
   const loading = false;
   const [dialogOpen, setDialogOpen] = useState(false);
   const [selected, setSelected] = useState<FilaItem | null>(null);

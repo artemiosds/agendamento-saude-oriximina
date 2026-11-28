@@ -34,12 +34,13 @@ export function queueViewEntry(info:QueueViewInfo,today=new Date()){
 }
 export function buildQueueView<T>(items:readonly T[],info:(row:T)=>QueueViewInfo,mode:QueueViewMode,today=new Date()){
  const rows=items.map((row,index)=>({row,index,...queueViewEntry(info(row),today)}));
- const counts={all:rows.length,priority:0,arrival:0,unknown:0,other:0,unclassified:0,missingArrival:0,urgent:0,emergency:0};
+ const counts={all:rows.length,priority:0,arrival:0,unknown:0,other:0,unclassified:0,missingArrival:0,urgent:0,emergency:0,yellow:0};
  for(const r of rows){
   counts[r.category]++;
   if(r.waiting&&r.unclassified)counts.unclassified++;
   if(r.waiting&&r.arrival===null)counts.missingArrival++;
   if(r.waiting&&r.risk<=2){counts.urgent++;if(r.risk===1)counts.emergency++;}
+  if(r.waiting&&r.risk===3)counts.yellow++;
  }
  const compareArrival=(a:typeof rows[number],b:typeof rows[number])=>(a.arrival??Infinity)-(b.arrival??Infinity)||a.index-b.index;
  const visible=mode==="all"?rows:rows.filter(r=>r.category===mode).sort((a,b)=>mode==="priority"?compareClinicalAndLegalPriority(a.risk,a.legal,b.risk,b.legal)||compareArrival(a,b):compareArrival(a,b));

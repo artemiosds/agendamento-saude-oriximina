@@ -3738,7 +3738,7 @@ const Agenda: React.FC = () => {
             </Card>
           )}
 
-          {queueToday&&(dayListState==="results"||dayListState==="empty")&&<FilaPrioridadeToggle agenda mode={activeQueueMode} onChange={setQueueMode} counts={queueView.counts} ready={queueMetadata.complete} urgent={queueUrgency.urgent} emergency={queueUrgency.emergency}/>}
+          {queueToday&&(dayListState==="results"||dayListState==="empty")&&<FilaPrioridadeToggle agenda mode={activeQueueMode} onChange={setQueueMode} counts={queueView.counts} ready={queueMetadata.complete} urgent={queueUrgency.urgent} emergency={queueUrgency.emergency} yellow={queueUrgency.yellow}/>}
           {queueToday&&activeQueueMode!=="all"&&<p className="text-xs text-muted-foreground">Exibindo somente a fila selecionada. A impressão, o radar e a grade completa mantêm os filtros originais da Agenda.</p>}
           <div className={`space-y-2 ${visibleAgenda.length > 50 ? 'perf-dense' : ''}`}>
 

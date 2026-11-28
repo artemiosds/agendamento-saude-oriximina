@@ -320,7 +320,7 @@ const TriagemItem = React.memo(({
           {!filtroAtivo && <p className="mb-1 text-xs text-muted-foreground">{posicaoEspecialidade}º em {especialidade}</p>}
           <p className="font-semibold text-sm sm:text-base break-words [overflow-wrap:anywhere]">{resolvePaciente(item.pacienteId, item.pacienteNome)}</p>
           <p className="clinical-record-type text-xs font-semibold">{especialidade}</p>
-          {queueInfo&&<FilaPriorityMarkers info={queueInfo} position={viewPosition} showLegal={false}/> }
+          {queueInfo&&<FilaPriorityMarkers info={queueInfo} position={viewPosition} showLegal={viewPosition!==undefined||!item.prioridadeLegal||item.prioridadeLegal.tier===3}/> }
           <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">
             {item.pacienteDataNascimento && item.pacienteIdade != null ? (
               <span className={`font-medium ${item.pacienteIdade >= 60 ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground"}`}>
@@ -694,7 +694,7 @@ const Triagem: React.FC = () => {
     if (especialidadeSelecionada !== 'todos' && !especialidadesFila.contagens.has(especialidadeSelecionada)) setEspecialidadeSelecionada('todos');
   }, [especialidadeSelecionada, especialidadesFila]);
   const [queueMode,setQueueMode]=useState<QueueViewMode>("all");
-  const queueScope=JSON.stringify([user?.id,user?.unidadeId,isGlobalAdmin]);
+  const queueScope=JSON.stringify([user?.id,user?.role,user?.unidadeId,isGlobalAdmin]);
   useEffect(()=>setQueueMode("all"),[queueScope]);
   const queueMetadata=useQueueViewMetadata(filaOrdenada.map(item=>({id:item.filaId,patientId:item.pacienteId,unitId:item.unidadeId})),queueScope,!!user&&(isGlobalAdmin||!!user.unidadeId));
   const filaBaseFiltrada = useMemo(() => {
@@ -1022,7 +1022,7 @@ const Triagem: React.FC = () => {
         </Button>
       </div>
       </div>
-      <FilaPrioridadeToggle mode={activeQueueMode} onChange={setQueueMode} counts={queueView.counts} ready={queueMetadata.complete} urgent={queueUrgency.urgent} emergency={queueUrgency.emergency}/>
+      <FilaPrioridadeToggle mode={activeQueueMode} onChange={setQueueMode} counts={queueView.counts} ready={queueMetadata.complete} urgent={queueUrgency.urgent} emergency={queueUrgency.emergency} yellow={queueUrgency.yellow}/>
       <div className="clinical-date-divider flex items-center gap-2 text-xs font-semibold text-muted-foreground">Fila de acolhimento · {filaFiltrada.length} visível(is)</div>
       {filaFiltrada.length === 0 ? (
         <Card className="clinical-premium"><CardContent className="p-6 flex flex-col items-center text-center gap-2"><span className="clinical-dock-icon clinical-tone-teal !w-12 !h-12"><ClipboardCheck className="w-6 h-6"/></span><h2 className="font-semibold">{busca.trim()||filaOrdenada.length>0?"Nenhum resultado":"Fila vazia"}</h2><p className="text-sm text-muted-foreground">{busca.trim()||filaOrdenada.length>0?"Nenhum paciente encontrado no filtro selecionado.":"Nenhum paciente aguardando triagem no momento."}</p></CardContent></Card>

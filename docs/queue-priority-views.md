@@ -5,3 +5,4 @@
 - Homologar no navegador com recepção, médico e enfermagem. A regra legal atual não foi ampliada a outros grupos sem análise institucional.
 
 - Classificação utiliza apenas campos necessários e projeção das chaves JSON relacionadas a prioridade/TEA. Dados já disponíveis em memória são conciliados conservadoramente; não se inferem prioridades por nome. Índices memorizados para evitar recriação de propriedades dos cartões a cada interação. Testes de integração exercitam as telas Triagem e Agenda com registros fictícios e comprovam preservação da impressão e ausência de escritas ao filtrar.
+- Alertas de emergência/muito urgente e urgente (amarelo) independem da visão escolhida. A Avaliação de Enfermagem tem teste de integração de escopo, alternância e ausência de escrita. Não modifica a classificação original nem a decisão clínica.
