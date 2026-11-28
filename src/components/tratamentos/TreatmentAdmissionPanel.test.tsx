@@ -36,6 +36,7 @@ describe("planejamento de admissões integrado",()=>{
   fireEvent.click(screen.getByRole("button",{name:"Imprimir planejamento assistencial"}));
   await waitFor(()=>expect(mock.print).toHaveBeenCalledOnce());
   expect(mock.print.mock.calls[0][1]).toContain("Paciente 01");
+  expect(mock.print.mock.calls[0][1]).toContain("Linha do tempo assistencial integrada");
   expect(mock.print.mock.calls[0][1]).toContain("Comparação de cenários de admissão");
   expect(mock.print.mock.calls[0][1]).toContain("Demanda da fila e capacidade de absorção");
   expect(mock.print.mock.calls[0][1]).toContain("Fila não consultada ou sem permissão de leitura");

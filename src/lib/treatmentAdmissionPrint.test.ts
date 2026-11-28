@@ -47,3 +47,15 @@ it("imprime demanda somente agregada, inclusive nos relatórios sem nomes",()=>{
  expect(html).toContain("Demanda compatível consolidada");
  expect(html).not.toContain("queue-private");expect(html).not.toContain("Nome fila sigiloso");
 });
+
+it("respeita a escolha de linha do tempo e não imprime pacientes no modelo operacional",()=>{
+ const r=buildAdmissionPlan(input,p,[cycle],[session],defaultAdmissionOptions(p.profession,30,[1,3]),0);
+ const names=new Map([[cycle.patient_id,"Nome sigiloso"]]);
+ const full=renderAdmissionReport(r,"completo",DEFAULT_ADMISSION_REPORT_SECTIONS,names);
+ expect(full).toContain("Linha do tempo assistencial integrada");
+ expect(full).toContain("Calendário semanal");
+ expect(renderAdmissionReport(r,"completo",{...DEFAULT_ADMISSION_REPORT_SECTIONS,timeline:false},names)).not.toContain("Linha do tempo assistencial integrada");
+ const op=renderAdmissionReport(r,"operacional",DEFAULT_ADMISSION_REPORT_SECTIONS,names);
+ expect(op).toContain("Linha do tempo assistencial integrada");expect(op).not.toContain("Nome sigiloso");
+ expect(renderAdmissionReport(r,"gerencial",DEFAULT_ADMISSION_REPORT_SECTIONS,names)).not.toContain("Linha do tempo assistencial integrada");
+});
