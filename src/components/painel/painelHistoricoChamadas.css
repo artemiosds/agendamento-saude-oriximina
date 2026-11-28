@@ -1,0 +1,97 @@
+/* Scoped, opaque high-contrast palette. No animation, filter, overlay or new media.
+   Fixed font-size fallbacks keep older TV browsers readable without clamp(). */
+.painel-historico {
+  min-width: 0;
+  box-sizing: border-box;
+  background: #0B2239;
+  color: #FFFFFF;
+  border-left: 2px solid #365A75;
+  padding: 1.25rem;
+  padding: clamp(1rem, 1.65vw, 2rem);
+}
+.painel-historico__titulo {
+  color: #FFFFFF;
+  font-size: 1.5rem;
+  font-size: clamp(1.25rem, 1.45vw, 2rem);
+  font-weight: 800;
+  line-height: 1.2;
+  text-transform: uppercase;
+  letter-spacing: .025em;
+  margin: 0 0 1rem;
+  padding-bottom: .75rem;
+  border-bottom: 1px solid #56758D;
+}
+.painel-historico__lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.painel-historico__card {
+  box-sizing: border-box;
+  min-width: 0;
+  background: #163A56;
+  border: 1px solid #56758D;
+  border-left: 5px solid #7394AC;
+  border-radius: .65rem;
+  padding: .85rem 1rem;
+  margin-bottom: .75rem;
+}
+.painel-historico__card:last-child { margin-bottom: 0; }
+.painel-historico__card--recente {
+  background: #071D30;
+  border-color: #FFD166;
+  border-left-width: 6px;
+}
+.painel-historico__destaque {
+  font-size: .95rem;
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: .045em;
+  text-transform: uppercase;
+  color: #FFD166;
+  margin: 0 0 .35rem;
+}
+.painel-historico__nome {
+  color: #FFFFFF;
+  font-size: 1.45rem;
+  font-size: clamp(1.125rem, 1.45vw, 2rem);
+  font-weight: 750;
+  line-height: 1.22;
+  margin: 0;
+  white-space: normal;
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+.painel-historico__destino {
+  color: #D7EEFF;
+  font-size: 1.2rem;
+  font-size: clamp(1rem, 1.2vw, 1.65rem);
+  font-weight: 650;
+  line-height: 1.25;
+  margin: .3rem 0 0;
+  white-space: normal;
+  word-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+.painel-historico__card--recente .painel-historico__destino {
+  color: #FFD166;
+  font-weight: 800;
+}
+.painel-historico__vazio {
+  color: #D7EEFF;
+  font-size: 1.125rem;
+  line-height: 1.5;
+  margin: 0;
+}
+@media (min-width: 1024px) and (max-height: 800px) {
+  .painel-historico { padding: .85rem; }
+  .painel-historico__titulo { margin-bottom: .65rem; padding-bottom: .5rem; }
+  .painel-historico__card { padding: .6rem .75rem; margin-bottom: .5rem; }
+  .painel-historico__nome { font-size: 1.2rem; }
+  .painel-historico__destino { font-size: 1.05rem; }
+  .painel-historico__destaque { font-size: .8rem; margin-bottom: .2rem; }
+}
+@media (max-width: 1023px) {
+  .painel-historico { border-left: 0; border-top: 2px solid #365A75; }
+}

@@ -11,6 +11,7 @@ import { carregarVozPainel, escolherVozPainel, textoChamadaPainel, instrucaoDest
 import { PainelAudioModeSelect } from '@/components/painel/PainelAudioModeSelect';
 import { PAINEL_VOICE_TEST, preferenciaAudioPainel, salvarModoAudioPainel, type PainelAudioMode } from '@/lib/painelAudioMode';
 import { PainelMp3Player } from '@/lib/painelMp3';
+import { PainelHistoricoChamadas } from '@/components/painel/PainelHistoricoChamadas';
 
 const HIST_KEY = (u: string) => `painel_tv_hist_${u}`;
 
@@ -434,7 +435,7 @@ export default function PainelTV() {
       {videoError && <p className="px-10 py-1 text-sm">{videoError}</p>}
 
       <main className="flex-1 grid grid-cols-1 lg:grid-cols-[7fr_3fr]">
-        <section className={`relative flex flex-col items-center justify-center p-10 text-center transition-colors duration-500 ${destaque ? "bg-primary-foreground/15" : ""}`}>
+        <section className={`relative min-w-0 flex flex-col items-center justify-center p-10 text-center transition-colors duration-500 ${destaque ? "bg-primary-foreground/15" : ""}`}>
           {mostrarVideo ? (
             <video
               key={video + videoIdx}
@@ -463,17 +464,7 @@ export default function PainelTV() {
             <p className="text-4xl opacity-70">Aguardando chamadas...</p>
           )}
         </section>
-        <aside className="bg-primary-foreground/10 p-8 border-l border-primary-foreground/20">
-          <h2 className="text-2xl font-semibold uppercase mb-6 opacity-90">Últimas chamadas</h2>
-          <ul className="space-y-4">
-            {(mostrarVideo && atual ? [atual, ...hist] : hist).slice(0, 4).map((c) => (
-              <li key={c.id} className="rounded-xl bg-primary-foreground/10 p-4">
-                <p className="text-2xl font-bold truncate">{c.pacienteNome}</p>
-                <p className="text-xl opacity-80">{c.local}</p>
-              </li>
-            ))}
-          </ul>
-        </aside>
+        <PainelHistoricoChamadas atual={atual} historico={hist} mostrarVideo={mostrarVideo} />
       </main>
 
       {debug && (

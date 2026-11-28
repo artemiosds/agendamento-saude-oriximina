@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-const fixture = vi.hoisted(() => ({ unit: 'A', mode: '', channels: [] as any[], removed: [] as any[] }));
-vi.mock('react-router-dom', () => ({ useSearchParams: () => [new URLSearchParams({ unidade: fixture.unit, ...(fixture.mode ? { audio: fixture.mode } : {}) }), vi.fn()] }));
+const fixture = vi.hoisted(() => ({ unit: 'A', mode: '', video: '', channels: [] as any[], removed: [] as any[] }));
+vi.mock('react-router-dom', () => ({ useSearchParams: () => [new URLSearchParams({ unidade: fixture.unit, ...(fixture.mode ? { audio: fixture.mode } : {}), ...(fixture.video ? { video: fixture.video } : {}) }), vi.fn()] }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: null }) }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {
   from: () => {
@@ -17,7 +17,7 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: {
 } }));
 import PainelTV from './PainelTV';
 const call = (id: string, unit = 'A') => ({ id, pacienteNome: `PACIENTE ${id}`, local: 'SALA', criadoEm: new Date().toISOString(), unidadeId: unit });
-beforeEach(() => { vi.useFakeTimers(); fixture.unit = 'A'; fixture.mode = ''; fixture.channels = []; fixture.removed = []; localStorage.clear(); });
+beforeEach(() => { vi.useFakeTimers(); fixture.unit = 'A'; fixture.mode = ''; fixture.video = ''; fixture.channels = []; fixture.removed = []; localStorage.clear(); });
 afterEach(async () => { cleanup(); await act(async () => { await vi.advanceTimersByTimeAsync(0); }); vi.useRealTimers(); vi.unstubAllGlobals(); });
 async function show() { const r = render(<PainelTV />); await act(async () => { await vi.advanceTimersByTimeAsync(0); }); return r; }
 describe('TV: isolamento, recepção e áudio', () => {
@@ -54,6 +54,27 @@ describe('TV: isolamento, recepção e áudio', () => {
     expect(screen.getByText('Dirija-se à')).toBeInTheDocument();
     expect(screen.getAllByText('TRIAGEM').length).toBeGreaterThan(0);
     expect(screen.getByText('PACIENTE 1')).toBeInTheDocument();
+  });
+  it('preserva a chamada principal e a ordem do histórico quando o vídeo retorna', async () => {
+    fixture.video='https://example.com/espera.mp4';
+    localStorage.setItem('painel_tv_hist_A', JSON.stringify([call('ANTERIOR')]));
+    const {container}=await show();
+    fireEvent.click(screen.getByRole('button', {name:'Continuar sem áudio (somente exibição)'}));
+    expect(container.querySelector('video')).not.toBeNull();
+    expect(screen.getByText('Mais recente')).toBeInTheDocument();
+    act(()=>fixture.channels[0].event({payload:{...call('NOVA'),local:'TRIAGEM'}}));
+    expect(container.querySelector('video')).toBeNull();
+    expect(screen.getByText('Dirija-se à')).toBeInTheDocument();
+    expect(screen.getByText('Anterior mais recente')).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    await act(async()=>{await vi.advanceTimersByTimeAsync(18000);});
+    expect(container.querySelector('video')).not.toBeNull();
+    const rows=screen.getAllByRole('listitem');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent('PACIENTE NOVA');
+    expect(rows[1]).toHaveTextContent('PACIENTE ANTERIOR');
+    expect(rows[0]).toHaveClass('painel-historico__card--recente');
+    expect(JSON.parse(localStorage.getItem('painel_tv_hist_A')||'[]').map((c:any)=>c.id)).toEqual(['NOVA','ANTERIOR']);
   });
   it('rejeita mensagens incompletas e de outra unidade', async () => {
     await show(); const ch = fixture.channels[0];
