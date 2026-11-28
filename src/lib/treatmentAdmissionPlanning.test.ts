@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildAdmissionPlan, defaultAdmissionOptions, reviewAdmissionCycles, summarizeAdmissionWeeks, type ExistingAdmissionCycle, type ExistingAdmissionSession } from "./treatmentAdmissionPlanning";
+import { buildAdmissionPlan, defaultAdmissionOptions, reviewAdmissionCycles, summarizeAdmissionWeeks, summarizeAdmissionDays, type ExistingAdmissionCycle, type ExistingAdmissionSession } from "./treatmentAdmissionPlanning";
 import type { CapacityPlanningInput } from "./treatmentCapacityPlanning";
 import { addDaysToDateStr } from "./utils";
 const p={id:"p",unitId:"u",name:"Profissional",profession:"Fisioterapeuta",appointmentDurationMinutes:30};
@@ -27,6 +27,10 @@ describe("projeção de admissões sem gravar ou duplicar vagas",()=>{
     expect(weeks.reduce((n,w)=>n+w.starts,0)).toBe(result.plans.length);
     expect(weeks.reduce((n,w)=>n+w.projected,0)).toBe(result.plans.length*13);
     expect(weeks.every(w=>w.free===w.projected+w.reserved+w.remaining)).toBe(true);
+    const daily=summarizeAdmissionDays(result);
+    expect(daily.rows).toHaveLength(30);expect(daily.totals.total).toBe(result.pointSlots);
+    expect(daily.totals.total).toBe(daily.totals.morning+daily.totals.afternoon+daily.totals.night);
+    expect(daily.totals.total).toBe(daily.totals.projected+daily.totals.protection+daily.totals.remaining);
   });
   it("preserva sessões datadas e não anuncia recomendação se houver pendências sem cobertura",()=>{
     const input=base();const result=buildAdmissionPlan(input,p,[cycle],[session(1,"2026-11-30"),session(2,null)],opts,0);

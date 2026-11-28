@@ -1,4 +1,4 @@
-import { admissionCycleLabels, admissionFrequencyLabel, summarizeAdmissionWeeks, type AdmissionResult } from "./treatmentAdmissionPlanning";
+import { admissionCycleLabels, admissionFrequencyLabel, summarizeAdmissionDays, summarizeAdmissionWeeks, type AdmissionResult } from "./treatmentAdmissionPlanning";
 import { shortDate } from "./weeklyOfferPrint";
 export type AdmissionReportMode="gerencial"|"operacional"|"completo";
 export type AdmissionReportSections={availability:boolean;cycles:boolean;plans:boolean;projection:boolean;guidance:boolean};
@@ -32,9 +32,16 @@ export function renderAdmissionReport(result:AdmissionResult,mode:AdmissionRepor
   <p><strong>Parâmetros:</strong> ${o.sessions} sessões por ciclo · ${esc(admissionFrequencyLabel(o))}${(!o.frequency||o.frequency==="weekly")?" ("+o.weekdays.map(d=>weekdayLabels[d]).join(", ")+")":""} · turno ${esc(o.shift)} · margem ${o.marginPercent}% · avaliação inicial ${o.includeEvaluation?"separada":"não incluída"}.</p>
   ${r.recommended===null?`<p style="border:1px solid #c99339;padding:7px"><strong>Revisão necessária — cenário condicional, não liberar como teto de admissão.</strong><br>${r.reasons.map(esc).join("<br>")}</p>`:r.recommended===0?"<p><strong>Nenhum ciclo completo encontrado nos parâmetros escolhidos.</strong> Isso não elimina a oferta de atendimentos pontuais.</p>":"<p><strong>Capacidade projetada encontrada.</strong> As sugestões são um cenário viável na grade consultada, não uma reserva nem o máximo matemático.</p>"}
   <p>${nominal?"Uso assistencial restrito. Contém nomes de pacientes; não divulgar fora dos perfis autorizados.":"Relatório sem identificação nominal dos pacientes."}</p></div>`;
-  if(sections.availability)html+=h("1. Mapa de vagas por dia, turno e horário")+table(["Dia","Turno / horário","Vagas antes","Proteção virtual¹","Novas²","Saldo³"],
+  if(sections.availability){
+    const daily=summarizeAdmissionDays(r);
+    html+=h("1. Distribuição de vagas por dia e turno")+table(["Dia","Manhã","Tarde","Noite","Total","Novos atend.²","Saldo³"],[
+      ...daily.rows.map(d=>[date(d.date),n(d.morning),n(d.afternoon),n(d.night),n(d.total),n(d.projected),n(d.remaining)]),
+      ["<strong>Total</strong>",n(daily.totals.morning),n(daily.totals.afternoon),n(daily.totals.night),n(daily.totals.total),n(daily.totals.projected),n(daily.totals.remaining)]
+    ])+'<p style="font-size:9pt">Proteção virtual no período: '+n(daily.totals.protection)+' vaga(s). Dias fora do horizonte consultado não são apresentados como zero.</p>';
+    html+=h("Mapa de vagas por dia, turno e horário")+table(["Dia","Turno / horário","Vagas antes","Proteção virtual¹","Novas²","Saldo³"],
     r.days.filter(d=>d.date<=r.admissionEnd).map(d=>[date(d.date),esc(d.shift+" · "+d.time),n(d.available),n(d.backlogBuffer+d.margin),n(d.projected),n(d.remaining)]))+
     '<p style="font-size:9pt">¹ Estoque sem data e margem do cenário. ² Avaliações e sessões propostas, não agendadas. ³ Saldo exclusivamente virtual; não representa reserva na Agenda.</p>';
+  }
   if(sections.cycles) {
     html+=h("2. Pacientes em tratamento e ciclos atuais")+(labels.length?table(["Paciente / ciclo","Início","Frequência","Realizadas / total","Restantes","Agendadas verificadas / pendentes datadas","Término cadastrado / última data registrada"],
       labels.map(({cycle:c,label})=>[esc(label)+"<br>"+status(c.status)+(c.review?"<br><strong>Revisar</strong>":""),date(c.start),frequency(c.frequency),n(c.done)+"/"+n(c.total),n(c.remaining),n(c.booked)+" / "+n(c.datedPending)+"<br>Sem cobertura: "+n(c.unresolved),date(c.predictedEnd)+"<br>"+date(c.lastKnownDate)])):"<p>Nenhum ciclo ativo encontrado no escopo consultado.</p>");

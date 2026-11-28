@@ -16,3 +16,4 @@
 - O consolidado em lote usa até 40 vínculos de profissionais no filtro, frequência predominante dos ciclos ativos ou cenário inicial explicitado, sem identificação de pacientes. Não soma resultados condicionais nem grades compartilhadas do mesmo profissional. A verificação de conflitos fora do escopo consultado e a homologação em todos os perfis continuam pendentes.
 
 - Auditoria somente leitura das políticas reais: RLS está habilitado nas quatro tabelas consultadas; as políticas de leitura de staff existentes são amplas (is_staff_member). Os filtros por unidade/profissional e a autorização de interface são preservados, não equivalem a isolamento no servidor. Não alterar RLS sem aprovação específica. Homologar acesso nominal por perfil antes de uso institucional.
+- O relatório operacional e completo incluem consolidação diária por turno, total e saldo virtual, além de todos os horários. Datas fora da grade carregada não são interpretadas como zero.

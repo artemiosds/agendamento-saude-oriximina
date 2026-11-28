@@ -61,7 +61,7 @@ export function reviewAdmissionCycles(input: CapacityPlanningInput, p: CapacityP
       const date=validDate(s.scheduled_date)?s.scheduled_date:null;
       const appointment=s.appointment_id?bookedById.get(s.appointment_id):undefined;
       const isLinked=!!appointment && appointment.date===date && appointment.patientId===c.patient_id && !!appointment.time && !claimed.has(s.appointment_id!);
-      detail.push({number:s.session_number,date,time:isLinked?String(appointment!.time).slice(0,5):null,status:s.status});
+      detail.push({number:s.session_number,date,time:same&&unique&&isLinked?String(appointment!.time).slice(0,5):null,status:s.status});
       if(s.status==="realizada") continue;
       if(!same||!unique) continue;
       if(s.status!=="agendada" && s.status!=="pendente_agendamento") continue;
@@ -247,4 +247,20 @@ export function admissionCycleLabels(cycles:ActiveCycleReview[],names?:ReadonlyM
     if(!patientNumbers.has(key))patientNumbers.set(key,patientNumbers.size+1);
     return {cycle:c,label:(names?.get(c.patientId)||"Paciente "+String(patientNumbers.get(key)).padStart(2,"0"))+" · ciclo "+String(i+1).padStart(2,"0")};
   });
+}
+
+export type AdmissionDaySummary={date:string; morning:number; afternoon:number; night:number; total:number; projected:number; protection:number; remaining:number};
+/** Include days with zero slots, but never report zero for a date not covered by the snapshot. */
+export function summarizeAdmissionDays(result:AdmissionResult) {
+  const rows:AdmissionDaySummary[]=[];
+  const dates=new Map<string,AdmissionDaySummary>();
+  for(let date=result.start;date<=result.admissionEnd&&date<=result.forecastEnd;date=addDaysToDateStr(date,1)){
+    const row={date,morning:0,afternoon:0,night:0,total:0,projected:0,protection:0,remaining:0};rows.push(row);dates.set(date,row);
+  }
+  for(const slot of result.days){const row=dates.get(slot.date);if(!row)continue;
+    if(slot.shift==="Manhã")row.morning+=slot.available;else if(slot.shift==="Tarde")row.afternoon+=slot.available;else row.night+=slot.available;
+    row.total+=slot.available;row.projected+=slot.projected;row.protection+=slot.backlogBuffer+slot.margin;row.remaining+=slot.remaining;
+  }
+  const totals=rows.reduce((a,r)=>({morning:a.morning+r.morning,afternoon:a.afternoon+r.afternoon,night:a.night+r.night,total:a.total+r.total,projected:a.projected+r.projected,protection:a.protection+r.protection,remaining:a.remaining+r.remaining}),{morning:0,afternoon:0,night:0,total:0,projected:0,protection:0,remaining:0});
+  return {rows,totals};
 }

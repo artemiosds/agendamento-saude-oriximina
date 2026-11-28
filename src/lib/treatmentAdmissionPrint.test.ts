@@ -14,7 +14,7 @@ describe("relatórios de planejamento",()=>{
  it("imprime o mesmo cenário, datas, sessões e escape HTML sem expor IDs",()=>{
   const html=renderAdmissionReport(result,"completo",DEFAULT_ADMISSION_REPORT_SECTIONS,names);
   expect(html).toContain("Nome Teste &lt;img&gt;");expect(html).not.toContain("<script>");expect(html).not.toContain("private-patient-id");expect(html).not.toContain("private-cycle-id");
-  expect(html).toContain("Mapa de vagas por dia, turno e horário");expect(html).toContain("Término previsto");expect(html).toContain("Projeção semanal");expect(html).toContain("não uma reserva");
+  expect(html).toContain("Distribuição de vagas por dia e turno");expect(html).toContain("Mapa de vagas por dia, turno e horário");expect(html).toContain("Término previsto");expect(html).toContain("Projeção semanal");expect(html).toContain("não uma reserva");
  });
  it("não inclui nomes em modelos gerencial e operacional, mesmo se recebê-los",()=>{
   for(const mode of ["gerencial","operacional"] as const){const html=renderAdmissionReport(result,mode,DEFAULT_ADMISSION_REPORT_SECTIONS,names);expect(html).not.toContain("Nome Teste");expect(html).not.toContain("private-patient-id");}
