@@ -7,15 +7,18 @@ export type ConsolidatedAdmissionRow={professional:CapacityPlanningProfessionalI
 export function buildAdmissionConsolidated(input:CapacityPlanningInput,professionals:CapacityPlanningProfessionalInput[],cycles:ExistingAdmissionCycle[],sessions:ExistingAdmissionSession[],periodDays:number,nowMinute:number) {
   const pairs=new Set(professionals.map(p=>p.id+"|"+p.unitId));
   const scopedCycles=cycles.filter(c=>pairs.has(c.professional_id+"|"+c.unit_id)&&isActiveTreatmentCycleStatus(c.status));
+  const byPair=new Map<string,ExistingAdmissionCycle[]>(),byCycle=new Map<string,ExistingAdmissionSession[]>();
+  for(const c of scopedCycles){const k=c.professional_id+"|"+c.unit_id;const group=byPair.get(k)||[];group.push(c);byPair.set(k,group);}
+  for(const s of sessions){const group=byCycle.get(s.cycle_id)||[];group.push(s);byCycle.set(s.cycle_id,group);}
   const rows:ConsolidatedAdmissionRow[]=professionals.map(p=>{
     const specialty=classifyTreatmentCapacitySpecialty(p.profession)||p.profession;
-    const cs=scopedCycles.filter(c=>c.professional_id===p.id&&c.unit_id===p.unitId);
+    const cs=byPair.get(p.id+"|"+p.unitId)||[];
     const isContinuous=/fisio|fono|psico|nutri|terapia ocupacional|terapeuta ocupacional/.test(normalizeCapacityText(p.profession));
     if(!cs.length&&!isContinuous)return {professional:p,specialty,options:null,source:"Não aplicado",result:null,note:"Sem ciclo ativo e sem perfil contínuo identificado. Consulte o mapa de vagas pontuais ou simule individualmente."};
     const suggestion=suggestAdmissionFrequency(p,input,cs,periodDays);
     const {options,source}=suggestion;
     if(suggestion.insufficient||suggestion.tied)return {professional:p,specialty,options,source,result:null,note:"Confirme a frequência e os dias na análise individual."};
-    const result=buildAdmissionPlan(input,p,cs,sessions,options,nowMinute);
+    const result=buildAdmissionPlan(input,p,cs,cs.flatMap(c=>byCycle.get(c.id)||[]),options,nowMinute);
     return {professional:p,specialty,options,source,result,note:result.reasons.join(" ")};
   });
   // Pairs sharing a clinician have independent scenarios, so they cannot be summed.

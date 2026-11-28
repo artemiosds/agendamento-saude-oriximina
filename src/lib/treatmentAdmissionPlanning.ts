@@ -1,3 +1,4 @@
+import {assertAdmissionLedger} from "./treatmentAdmissionIntegrity";
 import { statusOcupaVaga } from "./appointmentCapacity";
 import { isActiveTreatmentCycleStatus } from "./treatmentCycleStatus";
 import { planInitialEvaluations, type CapacityPlanningInput, type CapacityPlanningProfessionalInput } from "./treatmentCapacityPlanning";
@@ -41,6 +42,7 @@ export const defaultAdmissionOptions = (profession:string, days:number, weekdays
 /** A linked session is protected by the live appointment only if its exact identity and date match. */
 export function reviewAdmissionCycles(input: CapacityPlanningInput, p: CapacityPlanningProfessionalInput, cycles: ExistingAdmissionCycle[], sessions: ExistingAdmissionSession[]) {
   const scoped = cycles.filter(c=>c.professional_id===p.id && c.unit_id===p.unitId && isActiveTreatmentCycleStatus(c.status));
+  if(new Set(scoped.map(c=>c.id)).size!==scoped.length)throw Error("Ciclos duplicados na consulta; atualize a grade.");
   const byCycle = new Map<string,ExistingAdmissionSession[]>();
   for (const s of sessions) { const rows=byCycle.get(s.cycle_id)||[]; rows.push(s); byCycle.set(s.cycle_id,rows); }
   const bookedById = new Map(input.appointments.filter(a=>a.id && a.professionalId===p.id && a.unitId===p.unitId && statusOcupaVaga(a.status)).map(a=>[a.id!,a]));
@@ -65,7 +67,7 @@ export function reviewAdmissionCycles(input: CapacityPlanningInput, p: CapacityP
       const appointment=s.appointment_id?bookedById.get(s.appointment_id):undefined;
       const isLinked=!!appointment && appointment.date===date && appointment.patientId===c.patient_id && !!appointment.time && !claimed.has(s.appointment_id!);
       const verified=!!(same&&unique&&isLinked&&date&&date>=input.today&&date<=input.endDate&&s.status==="agendada");
-      detail.push({number:s.session_number,date:same&&unique?date:null,time:same&&unique&&isLinked?String(appointment!.time).slice(0,5):null,status:same&&unique?s.status:"vinculo_inconsistente",verified});
+      detail.push({number:s.session_number,date:same&&unique?date:null,time:verified?String(appointment!.time).slice(0,5):null,status:same&&unique?s.status:"vinculo_inconsistente",verified});
       if(s.status==="realizada") continue;
       if(!same||!unique) continue;
       if(s.status!=="agendada" && s.status!=="pendente_agendamento") continue;
@@ -219,6 +221,7 @@ function allocateAdmissionPlans(entries:AdmissionDay[],o:AdmissionOptions,admiss
 /** Deterministic feasible scenario, not a mathematical maximum or a reservation. */
 export function buildAdmissionPlan(input: CapacityPlanningInput,p:CapacityPlanningProfessionalInput,cycles:ExistingAdmissionCycle[],sessions:ExistingAdmissionSession[],options:AdmissionOptions,nowMinute:number):AdmissionResult {
   const o={...options,frequency:options.frequency||"weekly",weekdays:[...new Set(options.weekdays)].sort((a,b)=>a-b)};
+  if(!validDate(input.today)||!validDate(input.endDate)||input.endDate<input.today||!["qualquer","Manhã","Tarde","Noite"].includes(o.shift)||typeof o.includeEvaluation!=="boolean")throw Error("Grade ou parâmetros de admissão inválidos.");
   if(![7,15,30,60,90].includes(o.admissionDays)||!Number.isInteger(o.sessions)||o.sessions<1||o.sessions>200||!["weekly","mensal","manual"].includes(o.frequency)||(o.frequency==="weekly"&&!o.weekdays.length)||o.weekdays.some(d=>!Number.isInteger(d)||d<1||d>6)||!Number.isInteger(o.marginPercent)||o.marginPercent<0||o.marginPercent>50) throw Error("Parâmetros de admissão inválidos.");
   if(!input.professionals.some(x=>x.id===p.id&&x.unitId===p.unitId)) throw Error("Profissional fora do escopo.");
   const admissionEnd=addDaysToDateStr(input.today,o.admissionDays-1);
@@ -304,10 +307,12 @@ export function buildAdmissionPlan(input: CapacityPlanningInput,p:CapacityPlanni
   }else plans=allocateAdmissionPlans(entries,o,admissionEnd,forecastEnd,[o.weekdays]);
   const nominalEnd=addDaysToDateStr(admissionEnd,admissionNominalDays(o));
   if(forecastEnd<nominalEnd) reasons.push("A projeção termina antes da janela conservadora necessária para testar todos os inícios. Amplie a análise para avaliar mais oportunidades.");
+  assertAdmissionLedger(finalEntries,plans,o,input.today,admissionEnd,forecastEnd,pointSlots);
   const capped=plans.length===MAX_PLANS;
   if(capped) reasons.push("Limite técnico de 200 planos simulados nesta análise; o resultado não é o teto máximo.");
   const currentBookings:Record<string,number>={}, currentDatedPending:Record<string,number>={};
-  for(const a of input.appointments) if(a.professionalId===p.id&&a.unitId===p.unitId&&a.origin!=="externo"&&statusOcupaVaga(a.status)&&a.date>=input.today&&a.date<=forecastEnd) currentBookings[a.date]=(currentBookings[a.date]||0)+1;
+  const seenBookings=new Set<string>();
+  for(const a of input.appointments) if(a.professionalId===p.id&&a.unitId===p.unitId&&a.origin!=="externo"&&statusOcupaVaga(a.status)&&a.date>=input.today&&a.date<=forecastEnd) {if(a.id&&seenBookings.has(a.id)){if(!reasons.includes("Agendamentos duplicados na leitura; confira a grade."))reasons.push("Agendamentos duplicados na leitura; confira a grade.");continue;}if(a.id)seenBookings.add(a.id);currentBookings[a.date]=(currentBookings[a.date]||0)+1;}
   for(const s of protectedPending) if(s.scheduledDate&&s.scheduledDate>=input.today&&s.scheduledDate<=forecastEnd) currentDatedPending[s.scheduledDate]=(currentDatedPending[s.scheduledDate]||0)+1;
   return {professional:p,options:o,start:input.today,admissionEnd,forecastEnd,cycles:reviewed.reviews,patients:new Set(reviewed.reviews.map(c=>c.patientId).filter(Boolean)).size,unresolved,pointSlots,potential:plans.length,recommended:reasons.length?null:plans.length,plans,days:finalEntries,search,currentBookings,currentDatedPending,state:reasons.length?"revisão":plans.length?"projetado":"insuficiente",reasons,capped};
 }

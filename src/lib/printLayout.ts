@@ -777,6 +777,7 @@ export async function openPrintDocument(
   body: string,
   meta?: Record<string, string>,
   configOverride?: Partial<DocumentConfig>,
+  canPrint?:()=>boolean,
 ): Promise<void> {
   let config: DocumentConfig;
   try {
@@ -786,10 +787,14 @@ export async function openPrintDocument(
     config = { ...DEFAULT_CONFIG };
   }
   const merged = configOverride ? { ...config, ...configOverride } as DocumentConfig : config;
-  printViaIframe(buildDocumentShell(title, body, merged, meta));
+  if(canPrint&&!canPrint())return;
+  const html=buildDocumentShell(title, body, merged, meta);
+  if(canPrint&&html.length>8*1024*1024)throw Error("Relatório muito extenso; selecione menos seções.");
+  printViaIframe(html,canPrint);
 }
 
-export function printViaIframe(html: string): void {
+export function printViaIframe(html: string,canPrint?:()=>boolean): void {
+  if(canPrint&&!canPrint())return;
   try {
     document.querySelectorAll('iframe[data-print-iframe="1"]').forEach(el => {
       try { el.parentNode?.removeChild(el); } catch {}
@@ -828,12 +833,14 @@ export function printViaIframe(html: string): void {
     const triggerPrint = async () => {
       if (printed) return;
       printed = true;
+      if(canPrint&&(!canPrint()||!iframe.isConnected)){cleanup();return;}
       try {
         const win = iframe.contentWindow;
-        if (!win) { cleanup(); printViaWindowFallback(html); return; }
+        if (!win) { cleanup(); if(!canPrint)printViaWindowFallback(html); return; }
         const doc = iframe.contentDocument as any;
         try { if (doc?.fonts?.ready) await doc.fonts.ready; } catch {}
         await new Promise<void>(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(() => resolve())));
+        if(canPrint&&(!canPrint()||!iframe.isConnected)){cleanup();return;}
         win.focus();
         win.print();
         const afterprint = () => { cleanup(); try { win.removeEventListener('afterprint', afterprint); } catch {} };
@@ -842,7 +849,7 @@ export function printViaIframe(html: string): void {
       } catch (err) {
         console.error('[printViaIframe] falha no iframe, usando janela:', err);
         cleanup();
-        printViaWindowFallback(html);
+        if(!canPrint)printViaWindowFallback(html);
       }
     };
 
@@ -868,7 +875,7 @@ export function printViaIframe(html: string): void {
     setTimeout(triggerPrint, 6000);
   } catch (err) {
     console.error('[printViaIframe] erro:', err);
-    printViaWindowFallback(html);
+    if(!canPrint)printViaWindowFallback(html);
   }
 }
 

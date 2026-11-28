@@ -893,7 +893,7 @@ export default function TreatmentCapacityOverview({ onCreateFromSimulation }: Pr
             maySeeNames={!!user && ["master","profissional","gestao","coordenador"].includes(user.role) && !permissionsLoading && hasPermission("tratamento","can_view") && hasPermission("pacientes","can_view")}
             scopeKey={JSON.stringify([user?.id,user?.role,isGlobalAdmin,unitFilter,userUnidadeId,mayReadQueue])}
             openRequest={planningOpenRequest} preferredProfessionalKey={professionalFilter==="all"?"":professionalFilter}
-            onExtendForecast={extendForecast} />}</div>
+            onRefreshCapacity={()=>setRefreshKey(v=>v+1)} onExtendForecast={extendForecast} />}</div>
           <details id="capacidade-auditoria" className="space-y-4 scroll-mt-20 rounded-xl border bg-card p-3"><summary className="cursor-pointer font-semibold">Simulação individual, detalhamento técnico e auditoria de capacidade</summary>
           <div className="space-y-4 rounded-lg border border-border p-4" aria-label="Simulação de tratamento completo">
             <div><h3 className="font-semibold text-foreground">Verificar capacidade para tratamento completo</h3><p className="text-sm text-muted-foreground">Simula todas as sessões conforme frequência, dias escolhidos, turno, horários livres, bloqueios, agendamentos e sessões pendentes com data. A janela é calculada conforme o ciclo, com limite de 10 anos. Não reserva vagas nem cria agendamentos.</p></div>
