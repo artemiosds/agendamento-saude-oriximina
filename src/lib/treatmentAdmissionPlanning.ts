@@ -184,9 +184,9 @@ export function buildAdmissionPlan(input: CapacityPlanningInput,p:CapacityPlanni
       } else {
         // Manual and monthly follow the existing generator's weekday rules:
         // original calendar target, then next matching weekday, never weekend.
-        if(!o.includeEvaluation&&isoDayOfWeek(candidate.date)>5)break;
+        if(!o.includeEvaluation&&[0,6].includes(isoDayOfWeek(candidate.date)))break;
         for(let start=firstPossible;start<=lastStart&&start<=forecastEnd;start=addDaysToDateStr(start,1)) {
-          if(isoDayOfWeek(start)>5||(!o.includeEvaluation&&start!==candidate.date))continue;
+          if([0,6].includes(isoDayOfWeek(start))||(!o.includeEvaluation&&start!==candidate.date))continue;
           const first=onDate(start);if(!first)continue;
           const trial=[first];let adjusted=0;
           for(let i=1;i<o.sessions;i++){
@@ -197,7 +197,7 @@ export function buildAdmissionPlan(input: CapacityPlanningInput,p:CapacityPlanni
             let found:AdmissionDay|undefined;
             for(;next<=deadline&&next<=forecastEnd;next=addDaysToDateStr(next,1)) {
               const weekday=isoDayOfWeek(next);
-              if(weekday>5||(targetWeekday<=5&&weekday!==targetWeekday))continue;
+              if(weekday===0||weekday===6||(targetWeekday>=1&&targetWeekday<=5&&weekday!==targetWeekday))continue;
               found=onDate(next);if(found)break;
             }
             if(!found)break;

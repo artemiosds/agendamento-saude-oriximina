@@ -70,3 +70,11 @@ describe("frequências mensal e manual",()=>{
     expect(result.plans[0].end>=addDaysToDateStr(result.plans[0].start,35)).toBe(true);
   });
 });
+
+it("não usa domingo ou sábado para ciclo mensal/manual, mesmo com oferta pontual",()=>{
+  const input=base();input.availabilities[0]={...input.availabilities[0],weekdays:[0,6],endDate:input.endDate};
+  for(const frequency of ["mensal","manual"] as const){
+    const r=buildAdmissionPlan(input,p,[],[],{...opts,frequency,sessions:2,weekdays:[],includeEvaluation:false},0);
+    expect(r.plans).toHaveLength(0);
+  }
+});
