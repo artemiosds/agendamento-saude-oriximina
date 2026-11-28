@@ -8,3 +8,8 @@ verify_jwt = false
 
 [functions.autentique-webhook]
 verify_jwt = false
+
+# Public invitation request; validates identity, sends only to the stored mailbox,
+# never accepts passwords or a caller-controlled destination.
+[functions.patient-first-access]
+verify_jwt = false

@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { portalEmail, portalCanInvite, PORTAL_INVITE_RESPONSE, portalAccountExclusive } from "../_shared/portal-credentials.ts";
+import { portalEmail, portalCanInvite, PORTAL_INVITE_RESPONSE, portalAccountExclusive, portalFirstAccessIdentity, portalCredentialRedirect } from "../_shared/portal-credentials.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -22,13 +22,12 @@ Deno.serve(async (req) => {
     const { action, cpf, dataNascimento } = body || {};
     // Old clients cannot set a password using demographic information alone.
     if (action !== "request_invite") return json({ error: "Atualize o portal para solicitar um link seguro de primeiro acesso." });
-    const cpfD = String(cpf || "").replace(/\D/g, "");
-    const nasc = String(dataNascimento || "").trim();
-    if (cpfD.length !== 11 || !/^\d{4}-\d{2}-\d{2}$/.test(nasc)) return json({ error: "Confira o CPF e a data de nascimento." }, 400);
+    const identity = portalFirstAccessIdentity(cpf, dataNascimento);
+    if (!identity) return json({ error: "Confira o CPF e a data de nascimento." }, 400);
+    const { cpf: cpfD, birth: nasc } = identity;
 
-    const redirectTo = Deno.env.get("PORTAL_AUTH_REDIRECT_URL") || "https://agendamento-saude-oriximina.lovable.app/portal?credencial=1";
-    const redirect = new URL(redirectTo);
-    if (!anonKey || redirect.protocol !== "https:" || redirect.pathname !== "/portal" || redirect.searchParams.get("credencial") !== "1") {
+    const redirectTo = portalCredentialRedirect(Deno.env.get("PORTAL_AUTH_REDIRECT_URL"));
+    if (!anonKey || !redirectTo) {
       console.error("Portal auth configuration unavailable");
       return json({ error: "Serviço temporariamente indisponível. Procure a unidade." }, 503);
     }
@@ -38,13 +37,13 @@ Deno.serve(async (req) => {
       .select("id,email,auth_user_id,data_nascimento").in("cpf", [cpfD, fmtCpf(cpfD)]);
     if (lookupError) return json({ error: "Serviço temporariamente indisponível. Procure a unidade." }, 503);
     const matches = (lista || []).filter(p => String(p.data_nascimento || "").slice(0, 10) === nasc);
-    if (matches.length !== 1) return json(PORTAL_INVITE_RESPONSE);
+    if (matches.length !== 1) { console.info("portal invite not eligible: identity mismatch or ambiguity"); return json(PORTAL_INVITE_RESPONSE); }
     const pac = matches[0];
     const email = portalEmail(pac.email);
-    if (!email || !portalCanInvite((cfg as any)?.configuracoes?.portalPaciente, pac.id)) return json(PORTAL_INVITE_RESPONSE);
+    if (!email || !portalCanInvite((cfg as any)?.configuracoes?.portalPaciente, pac.id)) { console.info("portal invite not eligible: contact or access rules"); return json(PORTAL_INVITE_RESPONSE); }
     const escapedEmail = email.replace(/[\\%_]/g, value => "\\" + value);
     const { data: duplicates, error: duplicateError } = await admin.from("pacientes").select("id").ilike("email", escapedEmail).neq("id", pac.id).limit(1);
-    if (duplicateError || duplicates?.length) return json(PORTAL_INVITE_RESPONSE);
+    if (duplicateError || duplicates?.length) { console.info("portal invite not eligible: contact conflict"); return json(PORTAL_INVITE_RESPONSE); }
 
     let authUserId = pac.auth_user_id as string | null;
     if (!authUserId) {
@@ -64,7 +63,8 @@ Deno.serve(async (req) => {
         return json(PORTAL_INVITE_RESPONSE);
       }
     } else {
-      // Retry only a pending account already exclusively linked to this patient.
+      // Resume an interrupted activation or recover an existing account only via its own mailbox.
+      // Never reset a password here and never adopt an unrelated authentication account.
       const [patients, staff, external, account] = await Promise.all([
         admin.from("pacientes").select("id").eq("auth_user_id", authUserId).limit(2),
         admin.from("funcionarios").select("id", { count: "exact", head: true }).eq("auth_user_id", authUserId),
@@ -72,14 +72,14 @@ Deno.serve(async (req) => {
         admin.auth.admin.getUserById(authUserId),
       ]);
       if (patients.error || staff.error || external.error || account.error || !patients.data || staff.count === null || external.count === null ||
-          !account.data?.user || account.data.user.email_confirmed_at || portalEmail(account.data.user.email) !== email ||
+          !account.data?.user || portalEmail(account.data.user.email) !== email ||
           !portalAccountExclusive(patients.data.map(p => p.id), pac.id, staff.count, external.count)) return json(PORTAL_INVITE_RESPONSE);
     }
     // Use the public Auth client so the normal provider email/rate limits apply.
     const publicAuth = createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
     const { error: sendError } = await publicAuth.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: redirectTo } });
     if (sendError) {
-      console.error("portal first access email unconfirmed", { patientId: pac.id });
+      console.error("portal first access email unconfirmed", { code: sendError.code || "provider_error" });
       return json(PORTAL_INVITE_RESPONSE);
     }
     const { error: auditError } = await admin.from("action_logs").insert({

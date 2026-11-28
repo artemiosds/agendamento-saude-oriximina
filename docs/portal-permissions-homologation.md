@@ -25,3 +25,11 @@ Ações futuras de banco exigem autorização específica. Não há migration au
 - Confirmar configuração e publicação das funções, Vitest, compilação, impressão e revalidação de permissões em navegador autenticado.
 
 A conferência de permissão antes de uma gravação não equivale a transação atômica com a configuração. Não há garantia de isolamento transacional nesta fase.
+
+## Primeiro acesso — opções de inclusão e implantação
+- A escolha de ativação por e-mail é pública; a função aceita somente solicitação de link ao e-mail existente, com resposta genérica para cadastros inelegíveis.
+- A retomada de conta já vinculada exige vínculo exclusivo, correspondência de e-mail e confirmação do link no Supabase Auth; nunca redefine senha pelo endpoint público.
+- O endereço padrão de redirecionamento é `https://agendamento-saude-sms-oriximina.site/portal?credencial=1`. Conferir o allowlist do Auth, o template do link de e-mail, o SMTP, os limites e a publicação da Edge Function. O segredo de configuração `PORTAL_AUTH_REDIRECT_URL` pode definir o endereço institucional da implantação.
+- A alternativa assistida orienta a atualização da ficha existente; não cria contas fictícias, não elimina o requisito de prova de identidade e não altera permissões.
+- Ativação por celular não está habilitada: exige canal de OTP efetivamente configurado, política de verificação de titularidade, tratamento de contatos compartilhados/reciclados, recuperação e testes completos do ciclo de conta. Consentimento de WhatsApp para comunicações não equivale a verificação de identidade.
+- A homologação deve usar contas fictícias autorizadas em ambiente controlado; não disparar e-mails a pacientes reais apenas para testar. Não há migration de banco nesta etapa.

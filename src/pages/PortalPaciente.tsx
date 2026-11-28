@@ -1,5 +1,6 @@
 import { patientCpfError } from '@/lib/patientCpf';
-import { PORTAL_GUIDE_SECURITY } from '@/lib/portalAssistance';
+import { PORTAL_GUIDE_SECURITY, PORTAL_FIRST_ACCESS_HELP } from '@/lib/portalAssistance';
+import { portalFirstAccessIdentity } from '../../supabase/functions/_shared/portal-credentials';
 import { portalSafeTab, portalAllowedTabs, portalAppointmentSections, canPrintPortalReceipt, type PortalTab } from '@/lib/portalPermissionView';
 import { isDiagnosticAppointment, getEffectiveDiagnosticStatus, getDiagnosticStatusLabel } from '@/lib/diagnosticExams';
 import React, { useState, useEffect, useRef } from 'react';
@@ -11,7 +12,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
-import { Calendar, Clock, User, FileText, LogOut, ArrowLeft, Loader2, MapPin, AlertCircle, List, Eye, EyeOff, KeyRound, UserCog } from 'lucide-react';
+import { Calendar, Clock, User, FileText, LogOut, ArrowLeft, Loader2, MapPin, AlertCircle, List, Eye, EyeOff, KeyRound, UserCog, Mail, LifeBuoy, ShieldCheck, Smartphone } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -55,7 +56,7 @@ const statusLabels: Record<string, { label: string; class: string }> = {
 };
 
 type RecoveryStep = 'none' | 'verify' | 'sent' | 'newpass' | 'done';
-type FirstStep = 'none' | 'id' | 'sent';
+type FirstStep = 'none' | 'choose' | 'id' | 'assisted' | 'sent';
 
 const PortalPaciente: React.FC = () => {
   const navigate = useNavigate();
@@ -93,6 +94,7 @@ const PortalPaciente: React.FC = () => {
   const [faNasc, setFaNasc] = useState('');
   const [faErro, setFaErro] = useState('');
   const [faLoading, setFaLoading] = useState(false);
+  const firstRequest = useRef(false);
 
   useEffect(() => {
     // Supabase processes the signed recovery/confirmation link; never use the URL as authorization.
@@ -412,17 +414,19 @@ const PortalPaciente: React.FC = () => {
   const resetFirst = () => { setFaStep('none'); setFaCpf(''); setFaNasc(''); setFaErro(''); };
   const handleFirstVerify = async () => {
     setFaErro('');
-    if (faCpf.replace(/\D/g, '').length !== 11) { setFaErro('Informe um CPF válido.'); return; }
-    if (!faNasc) { setFaErro('Informe sua data de nascimento.'); return; }
+    if (firstRequest.current) return;
+    const identity = portalFirstAccessIdentity(faCpf, faNasc);
+    if (!identity) { setFaErro('Confira o CPF (11 números) e a data de nascimento.'); return; }
+    firstRequest.current = true;
     setFaLoading(true);
     try {
       const { data, error } = await supabase.functions.invoke('patient-first-access', {
-        body: { action: 'request_invite', cpf: faCpf, dataNascimento: faNasc },
+        body: { action: 'request_invite', cpf: identity.cpf, dataNascimento: identity.birth },
       });
       if (error || !data?.success) { setFaErro('Não foi possível solicitar o primeiro acesso. Tente novamente ou procure a unidade.'); return; }
       setFaCpf(''); setFaNasc(''); setFaStep('sent');
     } catch { setFaErro('Erro ao conectar ao servidor.'); }
-    finally { setFaLoading(false); }
+    finally { firstRequest.current = false; setFaLoading(false); }
   };
 
   if (isLoading) {
@@ -436,30 +440,61 @@ const PortalPaciente: React.FC = () => {
         <div className="min-h-screen bg-background">
           <div className="gradient-hero text-primary-foreground py-8">
             <div className="container mx-auto px-4">
-              <button onClick={resetFirst} className="inline-flex items-center text-sm opacity-70 hover:opacity-100 mb-4">
+              <button onClick={resetFirst} disabled={faLoading} className="inline-flex items-center text-sm opacity-70 hover:opacity-100 mb-4">
                 <ArrowLeft className="w-4 h-4 mr-1" />Voltar ao login
               </button>
               <h1 className="text-2xl md:text-3xl font-bold font-display">Primeiro Acesso</h1>
               <p className="opacity-80 mt-1">Ative seu acesso ao Portal do Paciente</p>
             </div>
           </div>
-          <div className="container mx-auto px-4 py-8 max-w-md">
+          <div className="container mx-auto px-4 py-6 sm:py-8 max-w-lg">
             <Card className="shadow-elevated border-0">
-              <CardContent className="p-6 space-y-4">
-                {faStep === 'id' ? (
+              <CardContent className="p-4 sm:p-6 space-y-4">
+                {faStep === 'choose' ? (
                   <>
-                    <p className="text-sm text-muted-foreground">Informe CPF e data de nascimento para solicitar um link ao e-mail já cadastrado na unidade. Sem e-mail ou sem CPF? Procure a unidade para atendimento assistido.</p>
-                    <div><Label>CPF</Label><Input value={faCpf} onChange={e => setFaCpf(e.target.value)} placeholder="000.000.000-00" inputMode="numeric" /></div>
-                    <div><Label>Data de nascimento</Label><Input type="date" value={faNasc} onChange={e => setFaNasc(e.target.value)} /></div>
-                    {faErro && <p className="text-sm text-destructive text-center">{faErro}</p>}
+                    <div className="flex items-start gap-3 rounded-xl bg-primary/5 p-4">
+                      <ShieldCheck className="w-6 h-6 text-primary shrink-0" />
+                      <div><h2 className="font-semibold">Escolha como começar</h2><p className="text-sm text-muted-foreground">Seu cadastro de saúde já existente será utilizado. Não é necessário criar outra ficha.</p></div>
+                    </div>
+                    <button type="button" onClick={() => { setFaErro(''); setFaStep('id'); }} className="w-full flex items-start gap-3 rounded-xl border p-4 text-left hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+                      <Mail className="w-6 h-6 text-primary shrink-0" />
+                      <span><strong>Tenho e-mail cadastrado</strong><span className="block mt-1 text-sm text-muted-foreground">Solicite um link seguro usando CPF e data de nascimento, sem aprovação manual.</span></span>
+                    </button>
+                    <button type="button" onClick={() => setFaStep('assisted')} className="w-full flex items-start gap-3 rounded-xl border p-4 text-left hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+                      <LifeBuoy className="w-6 h-6 text-primary shrink-0" />
+                      <span><strong>Não tenho e-mail cadastrado ou preciso de ajuda</strong><span className="block mt-1 text-sm text-muted-foreground">Veja como atualizar sua ficha na unidade e ativar sua conta.</span></span>
+                    </button>
+                    <div className="flex items-start gap-3 rounded-xl border border-dashed p-4 text-muted-foreground">
+                      <Smartphone className="w-6 h-6 shrink-0" />
+                      <div><p className="font-medium text-foreground">Celular por código de confirmação</p><p className="text-sm">Ainda não disponível. A ativação por telefone depende de um canal de verificação seguro.</p></div>
+                    </div>
+                    <Button type="button" variant="ghost" className="w-full" onClick={() => { resetFirst(); setRecoveryStep('verify'); setRecErro(''); }}>Já tenho conta ou esqueci a senha</Button>
+                  </>
+                ) : faStep === 'assisted' ? (
+                  <>
+                    <div className="flex items-start gap-3"><LifeBuoy className="w-7 h-7 text-primary shrink-0" /><div><h2 className="font-semibold">Atendimento assistido</h2><p className="text-sm text-muted-foreground">Sem e-mail, sem CPF ou sem acesso ao contato cadastrado?</p></div></div>
+                    <ol className="space-y-3 text-sm">{PORTAL_FIRST_ACCESS_HELP.map((step, index) => <li key={step} className="flex gap-3"><span className="shrink-0 rounded-full w-6 h-6 flex items-center justify-center bg-primary/10 text-primary font-semibold">{index + 1}</span><span>{step}</span></li>)}</ol>
+                    <p className="rounded-lg bg-muted p-3 text-sm">{PORTAL_GUIDE_SECURITY}</p>
+                    <Button type="button" className="w-full" onClick={() => setFaStep('id')}>Já atualizei meu e-mail — solicitar link</Button>
+                    <Button type="button" variant="outline" className="w-full" onClick={() => setFaStep('choose')}>Voltar às opções</Button>
+                  </>
+                ) : faStep === 'id' ? (
+                  <>
+                    <div className="flex gap-3 items-start"><Mail className="w-6 h-6 text-primary shrink-0" /><div><h2 className="font-semibold">Ativação por e-mail</h2><p className="text-sm text-muted-foreground">Informe os dados da sua ficha para solicitar um link ao e-mail já cadastrado na unidade.</p></div></div>
+                    <div><Label htmlFor="portal-fa-cpf">CPF</Label><Input id="portal-fa-cpf" value={faCpf} onChange={e => setFaCpf(e.target.value.replace(/\D/g, "").slice(0, 11))} placeholder="000.000.000-00" inputMode="numeric" maxLength={14} disabled={faLoading} autoComplete="off" /></div>
+                    <div><Label htmlFor="portal-fa-birth">Data de nascimento</Label><Input id="portal-fa-birth" type="date" value={faNasc} onChange={e => setFaNasc(e.target.value)} disabled={faLoading} autoComplete="bday" /></div>
+                    {faErro && <p role="alert" className="text-sm text-destructive text-center">{faErro}</p>}
                     <Button onClick={handleFirstVerify} className="w-full gradient-primary text-primary-foreground" disabled={faLoading}>
                       {faLoading && <Loader2 className="w-4 h-4 animate-spin mr-2" />} Solicitar link seguro
                     </Button>
+                    <Button type="button" variant="ghost" className="w-full" disabled={faLoading} onClick={() => { setFaCpf(""); setFaNasc(""); setFaErro(""); setFaStep("choose"); }}>Voltar às opções</Button>
                   </>
                 ) : (
                   <>
-                    <p className="text-sm font-medium">Solicitação recebida</p>
+                    <p role="status" className="text-sm font-medium">Solicitação recebida</p>
                     <p className="text-sm text-muted-foreground">Se o cadastro estiver apto, um link será enviado ao e-mail registrado. Confira também a caixa de spam. Se já possui acesso, use a recuperação de senha. Se não recebeu o link, procure a unidade.</p>
+                    <Button type="button" variant="outline" className="w-full" onClick={() => setFaStep("assisted")}>Não recebi o link — preciso de ajuda</Button>
+                    <Button type="button" variant="ghost" className="w-full" onClick={() => { resetFirst(); setRecoveryStep("verify"); setRecErro(""); }}>Recuperar senha de conta existente</Button>
                     <Button onClick={resetFirst} variant="outline" className="w-full">Voltar ao login</Button>
                   </>
                 )}
@@ -587,7 +622,7 @@ const PortalPaciente: React.FC = () => {
                 <button type="button" onClick={() => { setRecoveryStep('verify'); setRecErro(''); }} className="w-full text-sm text-primary hover:underline">
                   Esqueci minha senha
                 </button>
-                <Button type="button" variant="outline" className="w-full" onClick={() => { setFaStep('id'); setFaErro(''); }}>
+                <Button type="button" variant="outline" className="w-full" onClick={() => { setFaStep('choose'); setFaErro(''); }}>
                   Primeiro acesso? Ative sua conta
                 </Button>
                 <details className="rounded-lg border border-border p-3 text-sm">
@@ -599,9 +634,7 @@ const PortalPaciente: React.FC = () => {
                     <p className="text-muted-foreground">{PORTAL_GUIDE_SECURITY}</p>
                   </div>
                 </details>
-                <p className="text-xs text-center text-muted-foreground">
-                  Ainda não tem cadastro? <Link to="/agendar" className="text-primary underline">Agende uma consulta</Link> para criar seu acesso.
-                </p>
+                <p className="text-xs text-center text-muted-foreground">Ainda não tem ficha? Procure sua unidade de saúde. Você também pode consultar o <Link to="/agendar" className="text-primary underline">agendamento público</Link>. Agendar uma consulta não comprova ativação do portal.</p>
               </CardContent>
             </Card>
           </motion.div>

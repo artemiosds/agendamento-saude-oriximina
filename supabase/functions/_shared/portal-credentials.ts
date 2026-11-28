@@ -20,3 +20,23 @@ export function portalCanInvite(config: unknown, patientId: string): boolean {
   return true;
 }
 export const PORTAL_INVITE_RESPONSE = { success: true, message: 'Se o cadastro estiver apto, enviaremos um link ao e-mail registrado. Se já possui acesso, recupere a senha. Se não possui e-mail ou não recebeu o link, procure a unidade.' };
+
+/** Public invitation lookup: accepts legacy CPF formatting without changing stored identity. */
+export function portalFirstAccessIdentity(cpf: unknown, birth: unknown): { cpf: string; birth: string } | null {
+  if (typeof cpf !== 'string' || typeof birth !== 'string') return null;
+  const raw = cpf.trim();
+  const date = birth.trim();
+  if (!/^(?:\d{11}|\d{3}\.\d{3}\.\d{3}-\d{2})$/.test(raw) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const parsed = new Date(date + 'T00:00:00Z');
+  if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date || parsed > new Date()) return null;
+  return { cpf: raw.replace(/\D/g, ''), birth: date };
+}
+export const PORTAL_DEFAULT_CREDENTIAL_REDIRECT = 'https://agendamento-saude-sms-oriximina.site/portal?credencial=1';
+/** Deployment-owned URL only; never accept a caller-supplied redirect. */
+export function portalCredentialRedirect(configured?: string | null): string | null {
+  try {
+    const url = new URL(configured || PORTAL_DEFAULT_CREDENTIAL_REDIRECT);
+    if (url.protocol !== 'https:' || url.pathname !== '/portal' || url.search !== '?credencial=1' || url.hash || url.username || url.password) return null;
+    return url.href;
+  } catch { return null; }
+}

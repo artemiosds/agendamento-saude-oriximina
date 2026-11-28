@@ -3,7 +3,7 @@
 export const PORTAL_PUBLIC_URL = 'https://agendamento-saude-sms-oriximina.site/portal';
 export const PORTAL_GUIDE_STEPS = [
   { title: 'Abra o portal', text: 'Use a câmera do celular para ler o QR Code ou digite o endereço indicado.' },
-  { title: 'Se for seu primeiro acesso', text: 'Selecione Primeiro acesso, informe seu CPF e data de nascimento e confira o e-mail cadastrado, inclusive a caixa de spam.' },
+  { title: 'Se for seu primeiro acesso', text: 'Selecione Primeiro acesso e escolha ativação por e-mail ou orientação assistida. Para ativação por e-mail, informe CPF e data de nascimento e confira o link, inclusive no spam.' },
   { title: 'Se já possui uma conta', text: 'Entre com seu e-mail e senha. Se esqueceu a senha, selecione Esqueci minha senha e siga o link recebido.' },
   { title: 'Se precisar de ajuda', text: 'Sem CPF, sem e-mail próprio acessível ou sem internet? Procure sua unidade de saúde com um documento de identificação. O atendimento presencial continua disponível.' },
 ] as const;
@@ -38,3 +38,11 @@ export const ASSISTANCE_GUIDANCE: Record<AssistanceRoute, { title: string; descr
 export function canContinueAssistedCreate(route: AssistanceRoute, checks: { identified: boolean; ownEmail: boolean; agreed: boolean }): boolean {
   return (route === 'first' || route === 'legacy') && checks.identified && checks.ownEmail && checks.agreed;
 }
+
+/** Instructions for a public screen; do not collect or disclose contact data. */
+export const PORTAL_FIRST_ACCESS_HELP = [
+  'Procure sua unidade de saúde com um documento de identificação. Peça à equipe para localizar sua ficha existente.',
+  'Confirme seu contato pessoal e acessível. Se você possui e-mail, solicite a atualização na mesma ficha, sem criar outro cadastro.',
+  'Com o e-mail atualizado e CPF completo, volte ao portal e solicite o link. Cadastros antigos sem CPF podem receber orientação de criação assistida pelo responsável autorizado.',
+  'Se não dispõe de e-mail ou internet, a unidade deve orientar o atendimento presencial. O atendimento de saúde não depende da ativação do portal.',
+] as const;

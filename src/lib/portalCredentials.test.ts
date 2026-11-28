@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canManagePortalPatient, portalEmail, portalAccountExclusive, portalCanInvite } from '../../supabase/functions/_shared/portal-credentials';
+import { canManagePortalPatient, portalEmail, portalAccountExclusive, portalCanInvite, portalFirstAccessIdentity, portalCredentialRedirect, PORTAL_DEFAULT_CREDENTIAL_REDIRECT } from '../../supabase/functions/_shared/portal-credentials';
 describe('credenciais do portal', () => {
   const master = { role: 'master', usuario: 'master.local', unidade_id: 'u1', ativo: true };
   it('restringe Master local à unidade e nega vínculos ausentes', () => {
@@ -34,5 +34,21 @@ describe('credenciais do portal', () => {
     expect(portalCanInvite({ pacientesBloqueados: ['p2'] }, 'p1')).toBe(true);
     expect(portalCanInvite({ pacientesBloqueados: 'p1' }, 'p1')).toBe(false);
     expect(portalCanInvite([], 'p1')).toBe(false);
+  });
+});
+
+describe('primeiro acesso público', () => {
+  it('normaliza CPF formatado e preserva a compatibilidade com fichas legadas', () => {
+    expect(portalFirstAccessIdentity('123.456.789-01','2000-02-29')).toEqual({cpf:'12345678901',birth:'2000-02-29'});
+    expect(portalFirstAccessIdentity('12345678901','1990-01-01')).not.toBeNull();
+  });
+  it('rejeita CPF malformado e datas inválidas ou futuras', () => {
+    for (const cpf of ['123','abc12345678901',null,12345678901]) expect(portalFirstAccessIdentity(cpf,'1990-01-01')).toBeNull();
+    for (const birth of ['2001-02-29','2020-13-01','9999-01-01','01/01/1990',null]) expect(portalFirstAccessIdentity('12345678901',birth)).toBeNull();
+  });
+  it('usa domínio público oficial e aceita somente redirect HTTPS de credencial configurado', () => {
+    expect(portalCredentialRedirect()).toBe(PORTAL_DEFAULT_CREDENTIAL_REDIRECT);
+    expect(portalCredentialRedirect('https://example.com/portal?credencial=1')).toBe('https://example.com/portal?credencial=1');
+    for (const url of ['http://example.com/portal?credencial=1','https://example.com/other?credencial=1','https://example.com/portal','https://example.com/portal?credencial=1&next=x','https://example.com/portal?credencial=1#x','https://user@example.com/portal?credencial=1','invalid']) expect(portalCredentialRedirect(url)).toBeNull();
   });
 });
