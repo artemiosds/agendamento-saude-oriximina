@@ -9,18 +9,20 @@ import { buildAdmissionConsolidated,renderConsolidatedAdmissionReport,type Conso
 import type { CapacityPlanningInput,CapacityPlanningProfessionalInput } from "@/lib/treatmentCapacityPlanning";
 import { shortDate } from "@/lib/weeklyOfferPrint";
 import { toast } from "sonner";
+import { readAdmissionQueue } from "@/services/treatmentAdmissionQueue";
+import { consolidateAdmissionDemand,NO_ADMISSION_QUEUE,admissionDemandNote,type AdmissionDemandConsolidated } from "@/lib/treatmentAdmissionDemand";
 const EMPTY_HISTORY:AdmissionFrequencyHistory[]=[];
-type Props={frequencyHistory?:AdmissionFrequencyHistory[];input:CapacityPlanningInput;professionals:CapacityPlanningProfessionalInput[];periodDays:number;loadedAt:number;disabled?:boolean;scopeKey:string;onExtendForecast:(days:number)=>void};
+type Props={queueAvailable?:boolean;frequencyHistory?:AdmissionFrequencyHistory[];input:CapacityPlanningInput;professionals:CapacityPlanningProfessionalInput[];periodDays:number;loadedAt:number;disabled?:boolean;scopeKey:string;onExtendForecast:(days:number)=>void};
 const pair=(p:CapacityPlanningProfessionalInput)=>p.id+"|"+p.unitId;
 const groups=<T,>(a:T[],n=100)=>Array.from({length:Math.ceil(a.length/n)},(_,i)=>a.slice(i*n,(i+1)*n));
 async function pages<T>(q:(f:number,t:number)=>PromiseLike<{data:any;error:any}>) {
  const all:T[]=[];for(let f=0;;f+=1000){const {data,error}=await q(f,f+999);if(error)throw error;const rows=(data||[]) as T[];all.push(...rows);if(rows.length<1000)return all;}
 }
-type Snapshot={input:CapacityPlanningInput;key:string;result:ConsolidatedAdmissionResult;when:number};
-export default function TreatmentAdmissionConsolidated({input,professionals,periodDays,loadedAt,disabled,scopeKey,onExtendForecast,frequencyHistory=EMPTY_HISTORY}:Props){
+type Snapshot={input:CapacityPlanningInput;key:string;result:ConsolidatedAdmissionResult;when:number;demand:AdmissionDemandConsolidated};
+export default function TreatmentAdmissionConsolidated({input,professionals,periodDays,loadedAt,disabled,scopeKey,onExtendForecast,frequencyHistory=EMPTY_HISTORY,queueAvailable=false}:Props){
  const [snapshot,setSnapshot]=useState<Snapshot|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState("");
  const [printing,setPrinting]=useState(false);
- const request=useRef(0),scope=JSON.stringify([scopeKey,loadedAt,periodDays,professionals.map(pair).sort()]);
+ const request=useRef(0),scope=JSON.stringify([scopeKey,loadedAt,periodDays,queueAvailable,professionals.map(pair).sort()]);
  const result=snapshot?.key===scope&&snapshot.input===input?snapshot.result:null;
  const fresh=()=>input.today===todayLocalStr()&&Date.now()-loadedAt<=120_000;
  useEffect(()=>{request.current++;setSnapshot(null);setBusy(false);setError("");},[input,scope]);
@@ -55,7 +57,11 @@ export default function TreatmentAdmissionConsolidated({input,professionals,peri
    }
    if(!fresh())throw Error("A grade expirou durante a consulta. Atualize antes de simular novamente.");
    const result=buildAdmissionConsolidated(input,professionals,cycles,sessions,periodDays,nowMinutesInBrazil());
-   if(id===request.current)setSnapshot({input,key:scope,result,when:Date.now()});
+   const queue=queueAvailable?await readAdmissionQueue(input.queueDemand,professionals,input.today,true):NO_ADMISSION_QUEUE;
+   if(id!==request.current)return;
+   if(!fresh())throw Error("A grade expirou durante a consulta da demanda. Atualize antes de simular novamente.");
+   const demand=consolidateAdmissionDemand(queue,result.rows,input.today,input.professionals);
+   if(id===request.current)setSnapshot({input,key:scope,result,when:Date.now(),demand});
   }catch(e){if(id===request.current)setError(e instanceof Error?e.message:"Não foi possível gerar o consolidado.");}
   finally{if(id===request.current)setBusy(false);}
  };
@@ -63,7 +69,7 @@ export default function TreatmentAdmissionConsolidated({input,professionals,peri
   if(!result||!snapshot||disabled||printing)return;
   if(!fresh()||Date.now()-snapshot.when>120_000){toast.error("Atualize e refaça a análise antes de imprimir.");return;}
   setPrinting(true);
-  try{await openPrintDocument("Planejamento gerencial consolidado",renderConsolidatedAdmissionReport(result,periodDays),{"Período":periodDays+" dias a partir de "+shortDate(input.today),"Grade até":shortDate(input.endDate)});}
+  try{await openPrintDocument("Planejamento gerencial consolidado",renderConsolidatedAdmissionReport(result,periodDays,snapshot.demand),{"Período":periodDays+" dias a partir de "+shortDate(input.today),"Grade até":shortDate(input.endDate)});}
   catch{toast.error("Não foi possível imprimir o consolidado.");}
   finally{setPrinting(false);}
  };
@@ -74,9 +80,10 @@ export default function TreatmentAdmissionConsolidated({input,professionals,peri
  {error&&<p role="alert" className="mt-2 text-sm text-destructive">{error}</p>}
  {result&&<div className="mt-3 space-y-3">
  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">{[["Subtotal recomendado",result.recommendedSubtotal],["Cenários recomendáveis",result.confirmedRows],["Necessitam revisão",result.conditionalRows],["Não aplicados",result.notApplied]].map(([label,n])=><div key={label} className="rounded border p-2"><p className="text-xs text-muted-foreground">{label}</p><strong className="text-xl">{n}</strong></div>)}</div>
+ {snapshot?.demand&&<div className="rounded border p-2 space-y-2"><h4 className="font-semibold text-sm">Demanda compatível consolidada</h4><p className="text-xs">{snapshot.demand.note}</p><p className="text-sm">Pessoas distintas: <strong>{snapshot.demand.distinctPeople??"Não apurado"}</strong> · Demandas por unidade/especialidade: <strong>{snapshot.demand.eligibleCases??"Não apurado"}</strong> · Cobertura possível: <strong>{snapshot.demand.coveredCases??"Não apurado"}</strong> · Saldo não coberto: <strong>{snapshot.demand.remainingCases??"Não apurado"}</strong></p>{snapshot.demand.groups.length>0&&<div className="overflow-auto"><table className="w-full text-xs text-left"><thead><tr>{["Unidade","Especialidade","Demandas","Cobertura","Saldo"].map(h=><th key={h} className="p-1">{h}</th>)}</tr></thead><tbody>{snapshot.demand.groups.map(g=><tr key={g.unitId+g.specialty} className="border-t"><td className="p-1">{g.unitName}</td><td>{g.specialty}</td><td>{g.eligible??"Não apurado"}</td><td>{g.absorbable??"Não apurado"}</td><td>{g.remaining??"Não apurado"}{g.conditional?" · Revisão":""}</td></tr>)}</tbody></table></div>}<p className="text-xs text-muted-foreground">Uma demanda por paciente, unidade e especialidade; uma pessoa pode ter demandas em áreas diferentes. O consolidado não soma a mesma demanda entre profissionais. {admissionDemandNote}</p></div>}
  <p className="text-xs text-muted-foreground">O subtotal não é o teto máximo da rede; as projeções condicionais não são contabilizadas como recomendação.</p>
  <div className="overflow-auto max-h-80"><table className="w-full text-xs text-left"><thead><tr>{["Unidade","Especialidade","Admissões","Revisão"].map(h=><th key={h} className="p-2">{h}</th>)}</tr></thead><tbody>{result.groups.map(g=><tr key={g.unitId+g.specialty} className="border-t"><td className="p-2">{g.unitName}</td><td>{g.specialty}</td><td>{g.recommended}</td><td>{g.conditionalRows}</td></tr>)}</tbody></table></div>
- <div className="space-y-2 max-h-80 overflow-y-auto">{result.rows.map(r=><div key={pair(r.professional)} className="rounded border p-2 text-xs"><strong>{r.professional.name} · {r.specialty}</strong><p className="text-muted-foreground">{r.professional.unitName||r.professional.unitId} · {r.options?r.options.sessions+" sessões · "+admissionFrequencyLabel(r.options):"Não aplicado"}</p><p>{r.result?r.result.recommended===null?"Revisão · "+r.result.potential+" proposta(s) condicionais":r.result.recommended+" admissões recomendadas":"Não apurado"}</p><p>{r.source} {r.result?.search?"Melhor cenário: "+r.result.search.selected.label+".":""} {r.note}</p></div>)}</div>
+ <div className="space-y-2 max-h-80 overflow-y-auto">{result.rows.map(r=><div key={pair(r.professional)} className="rounded border p-2 text-xs"><strong>{r.professional.name} · {r.specialty}</strong><p className="text-muted-foreground">{r.professional.unitName||r.professional.unitId} · {r.options?r.options.sessions+" sessões · "+admissionFrequencyLabel(r.options):"Não aplicado"}</p><p>{r.result?r.result.recommended===null?"Revisão · "+r.result.potential+" proposta(s) condicionais":r.result.recommended+" admissões recomendadas":"Não apurado"}</p>{snapshot?.demand&&<p>Cobertura no cenário consolidado: {snapshot.demand.rows.find(s=>s.key===JSON.stringify([r.professional.id,r.professional.unitId]))?.coverage??"Não apurada"}</p>}<p>{r.source} {r.result?.search?"Melhor cenário: "+r.result.search.selected.label+".":""} {r.note}</p></div>)}</div>
  </div>}
  </details>;
 }

@@ -880,9 +880,9 @@ export default function TreatmentCapacityOverview({ onCreateFromSimulation }: Pr
       ) : snapshot ? (
         <>
           {cycleCapacityInput && hasPermission("tratamento","can_view") && <TreatmentAdmissionPanel input={cycleCapacityInput} professionals={operationalProfessionals}
-            frequencyHistory={admissionFrequencyHistory} periodDays={Number(loadedPeriodDays)} loadedAt={loadedAt} disabled={isRefreshing || !!error || permissionsLoading || loadedPeriodDays !== periodDays}
+            frequencyHistory={admissionFrequencyHistory} queueAvailable={mayReadQueue && !permissionsLoading && queueReadStatus === "available" && (isGlobalAdmin || user?.role === "master" || (hasPermission("agenda","can_view") && hasPermission("fila","can_view")))} periodDays={Number(loadedPeriodDays)} loadedAt={loadedAt} disabled={isRefreshing || !!error || permissionsLoading || loadedPeriodDays !== periodDays}
             maySeeNames={!!user && ["master","profissional","gestao","coordenador"].includes(user.role) && !permissionsLoading && hasPermission("tratamento","can_view") && hasPermission("pacientes","can_view")}
-            scopeKey={JSON.stringify([user?.id,user?.role,isGlobalAdmin,unitFilter,userUnidadeId])}
+            scopeKey={JSON.stringify([user?.id,user?.role,isGlobalAdmin,unitFilter,userUnidadeId,mayReadQueue])}
             onExtendForecast={(days)=>setRequestedForecastDays(value=>Math.max(value,days))} />}
           {cycleCapacityInput && <RegulationCockpit input={cycleCapacityInput} period={Number(loadedPeriodDays)} professionals={operationalProfessionals}
             queueAvailable={queueReadStatus === "available"} canSchedule={!!user && ["recepcao","master","gestao","coordenador"].includes(user.role) && hasPermission("agenda","can_view") && hasPermission("agenda","can_create")} />}

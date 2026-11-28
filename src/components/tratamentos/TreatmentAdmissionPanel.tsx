@@ -13,9 +13,12 @@ import { shortDate } from "@/lib/weeklyOfferPrint";
 import type { CapacityPlanningInput,CapacityPlanningProfessionalInput } from "@/lib/treatmentCapacityPlanning";
 import { toast } from "sonner";
 import TreatmentAdmissionConsolidated from "./TreatmentAdmissionConsolidated";
+import { readAdmissionQueue } from "@/services/treatmentAdmissionQueue";
+import { NO_ADMISSION_QUEUE,summarizeAdmissionDemand,type AdmissionDemandSummary } from "@/lib/treatmentAdmissionDemand";
+import AdmissionDemandSection from "./AdmissionDemandSection";
 
 const EMPTY_HISTORY:AdmissionFrequencyHistory[]=[];
-type Props={frequencyHistory?:AdmissionFrequencyHistory[];input:CapacityPlanningInput;professionals:CapacityPlanningProfessionalInput[];periodDays:number;loadedAt:number;disabled?:boolean;maySeeNames:boolean;scopeKey:string;onExtendForecast:(days:number)=>void};
+type Props={queueAvailable?:boolean;frequencyHistory?:AdmissionFrequencyHistory[];input:CapacityPlanningInput;professionals:CapacityPlanningProfessionalInput[];periodDays:number;loadedAt:number;disabled?:boolean;maySeeNames:boolean;scopeKey:string;onExtendForecast:(days:number)=>void};
 const key=(p:CapacityPlanningProfessionalInput)=>p.id+"|"+p.unitId;
 const weekdayLabels=["","Seg","Ter","Qua","Qui","Sex","Sáb"];
 const date=(v:string|null|undefined)=>v?shortDate(v):"Não informada";
@@ -29,9 +32,9 @@ async function pages<T>(query:(from:number,to:number)=>PromiseLike<{data:any;err
   for(let start=0;;start+=1000){const {data,error}=await query(start,start+999);if(error)throw error;const rows=(data||[]) as T[];all.push(...rows);if(rows.length<1000)return all;}
 }
 function chunks<T>(rows:T[],size=100){const groups:T[][]=[];for(let i=0;i<rows.length;i+=size)groups.push(rows.slice(i,i+size));return groups;}
-type Loaded={input:CapacityPlanningInput;scopeKey:string;key:string;params:string;loadedAt:number;result:AdmissionResult;names:Map<string,string>;namesRequested:boolean;completedAt:number};
+type Loaded={input:CapacityPlanningInput;scopeKey:string;key:string;params:string;loadedAt:number;result:AdmissionResult;names:Map<string,string>;namesRequested:boolean;completedAt:number;demand:AdmissionDemandSummary;queueAvailable:boolean};
 const selectClass="w-full h-9 rounded-md border border-input bg-background px-2 text-sm";
-export default function TreatmentAdmissionPanel({input,professionals,periodDays,loadedAt,disabled=false,maySeeNames,scopeKey,onExtendForecast,frequencyHistory=EMPTY_HISTORY}:Props) {
+export default function TreatmentAdmissionPanel({input,professionals,periodDays,loadedAt,disabled=false,maySeeNames,scopeKey,onExtendForecast,frequencyHistory=EMPTY_HISTORY,queueAvailable=false}:Props) {
   const [open,setOpen]=useState(false);
   const [professionalKey,setProfessionalKey]=useState("");
   const [options,setOptions]=useState<AdmissionOptions>(defaultAdmissionOptions("",periodDays,[1]));
@@ -46,13 +49,13 @@ export default function TreatmentAdmissionPanel({input,professionals,periodDays,
   const selected=professionals.find(p=>key(p)===professionalKey);
   const availableWeekdays=useMemo(()=>[...new Set(input.availabilities.filter(a=>a.professionalId===selected?.id&&a.unitId===selected?.unitId).flatMap(a=>a.weekdays))].filter(d=>d>=1&&d<=6).sort((a,b)=>a-b),[input,selected?.id,selected?.unitId]);
   const params=JSON.stringify({...options,admissionDays:periodDays});
-  const current=loaded&&loaded.input===input&&loaded.scopeKey===scopeKey&&loaded.key===professionalKey&&loaded.params===params&&loaded.loadedAt===loadedAt&&!!selected?loaded:null;
+  const current=loaded&&loaded.input===input&&loaded.scopeKey===scopeKey&&loaded.key===professionalKey&&loaded.params===params&&loaded.loadedAt===loadedAt&&loaded.queueAvailable===queueAvailable&&!!selected?loaded:null;
   const result=current?.result;
   const names=maySeeNames&&nominal&&current?.namesRequested?current.names:undefined;
   const weeks=useMemo(()=>result?summarizeAdmissionWeeks(result):[],[result]);
   const daily=useMemo(()=>result?summarizeAdmissionDays(result):null,[result]);
   const fresh=()=>input.today===todayLocalStr()&&Date.now()-loadedAt<=120_000;
-  useEffect(()=>{request.current++;setLoaded(null);setBusy(false);setError("");setNominal(false);},[input,scopeKey,loadedAt]);
+  useEffect(()=>{request.current++;setLoaded(null);setBusy(false);setError("");setNominal(false);},[input,scopeKey,loadedAt,queueAvailable]);
   useEffect(()=>{if(!maySeeNames){setNominal(false);request.current++;setLoaded(null);setBusy(false);}},[maySeeNames]);
   useEffect(()=>{if(professionalKey&&!professionals.some(p=>key(p)===professionalKey)){setProfessionalKey("");setLoaded(null);request.current++;setBusy(false);}},[professionals,professionalKey]);
   useEffect(()=>()=>{request.current++;},[]);
@@ -90,7 +93,11 @@ export default function TreatmentAdmissionPanel({input,professionals,periodDays,
       if(id!==request.current)return;
       if(!fresh())throw Error("A grade expirou durante a consulta. Atualize antes de simular novamente.");
       const result=buildAdmissionPlan(input,p,cycles,sessions,o,nowMinutesInBrazil());
-      setLoaded({input,scopeKey,key:key(p),params,loadedAt,result,names:patientNames,namesRequested:useNames,completedAt:Date.now()});
+      const queue=queueAvailable?await readAdmissionQueue(input.queueDemand,[p],input.today,true):NO_ADMISSION_QUEUE;
+      if(id!==request.current)return;
+      if(!fresh())throw Error("A grade expirou durante a consulta da demanda. Atualize e simule novamente.");
+      const demand=summarizeAdmissionDemand(queue,p,input.today,result);
+      setLoaded({input,scopeKey,key:key(p),params,loadedAt,result,names:patientNames,namesRequested:useNames,completedAt:Date.now(),demand,queueAvailable});
     }catch(e){if(id===request.current)setError(e instanceof Error?e.message:"Não foi possível consultar os ciclos ou calcular a projeção. Nenhum dado foi alterado.");}
     finally{if(id===request.current)setBusy(false);}
   };
@@ -98,7 +105,7 @@ export default function TreatmentAdmissionPanel({input,professionals,periodDays,
     if(!current||disabled||printing)return;
     if(!fresh()||Date.now()-current.completedAt>120_000){toast.error("Atualize a grade e refaça a simulação antes de imprimir.");return;}
     setPrinting(true);
-    try{await openPrintDocument(admissionReportTitle(mode),renderAdmissionReport(current.result,mode,sections,mode==="completo"&&maySeeNames&&nominal?names:undefined),{"Período":date(current.result.start)+" a "+date(current.result.admissionEnd),"Projeção até":date(current.result.forecastEnd)});}
+    try{await openPrintDocument(admissionReportTitle(mode),renderAdmissionReport(current.result,mode,sections,mode==="completo"&&maySeeNames&&nominal?names:undefined,current.demand),{"Período":date(current.result.start)+" a "+date(current.result.admissionEnd),"Projeção até":date(current.result.forecastEnd)});}
     catch{toast.error("Não foi possível gerar o planejamento assistencial.");}
     finally{setPrinting(false);}
   };
@@ -130,9 +137,10 @@ export default function TreatmentAdmissionPanel({input,professionals,periodDays,
         {maySeeNames&&<label className="flex items-center gap-2 text-sm"><Checkbox checked={nominal} onCheckedChange={v=>{invalidate();setNominal(v===true);}}/>Consultar nomes dos pacientes desta unidade (uso assistencial restrito)</label>}
         <div className="flex flex-wrap items-center gap-2"><Button disabled={disabled||busy||needsFrequencyConfirmation||loadedDays<needed||((!options.frequency||options.frequency==="weekly")&&!options.weekdays.length)} onClick={()=>void run()}>{busy?"Consultando e simulando…":"Simular novas admissões"}</Button>{loadedDays<needed&&<Button variant="outline" disabled={disabled||busy} onClick={()=>onExtendForecast(needed)}>Carregar horizonte de {needed} dias</Button>}<span className="text-xs text-muted-foreground">Grade carregada até {date(input.endDate)}.</span></div>
       </div>}
-      <TreatmentAdmissionConsolidated input={input} professionals={professionals} frequencyHistory={frequencyHistory} periodDays={periodDays} loadedAt={loadedAt} disabled={disabled} scopeKey={scopeKey} onExtendForecast={onExtendForecast}/>
+      <TreatmentAdmissionConsolidated input={input} professionals={professionals} frequencyHistory={frequencyHistory} queueAvailable={queueAvailable} periodDays={periodDays} loadedAt={loadedAt} disabled={disabled} scopeKey={scopeKey} onExtendForecast={onExtendForecast}/>
       {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
       {result&&<div className="space-y-4">
+        {current&&<AdmissionDemandSection demand={current.demand}/> }
         {result.search&&<details open className="rounded-lg border p-3"><summary className="cursor-pointer font-semibold">Comparação inteligente · {result.search.scenarios.length} cenários</summary><p className="mt-2 text-sm"><strong>Melhor cenário encontrado:</strong> {result.search.selected.label} · {result.search.selected.count} proposta(s) {result.recommended===null?"condicionais":"simuladas"}. Seleção original: {result.search.baselineCount}.</p><div className="mt-2 max-h-56 overflow-auto"><table className="w-full text-xs text-left"><thead><tr><th>Cenário</th><th>Turno</th><th>Ciclos</th></tr></thead><tbody>{result.search.scenarios.map((s,i)=><tr key={i} className={s===result.search?.selected?"bg-muted font-semibold":"border-t"}><td className="p-1">{s.label}</td><td>{s.shift}</td><td>{s.count}</td></tr>)}</tbody></table></div><p className="text-xs text-muted-foreground">Alternativas independentes, não somáveis. Não representa o máximo matemático; confira os dias de cada proposta.</p></details>}
         <div className="grid gap-2 grid-cols-2 xl:grid-cols-4">{[["Vagas pontuais protegidas",count(result.pointSlots)],["Pacientes em ciclos ativos",count(result.patients)],["Admissões recomendadas",result.recommended===null?"Não confirmadas":count(result.recommended)],["Sessões dos novos ciclos",count(result.plans.reduce((n,p)=>n+p.sessions.length,0))]].map(([label,value])=><div key={label} className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="text-xl font-semibold tabular-nums">{value}</p></div>)}</div>
         <div className="rounded-lg border p-3 text-sm"><p><strong>{result.recommended===null?"Cenário condicional — revisão necessária":result.recommended?"Capacidade projetada encontrada":"Nenhum ciclo completo encontrado"}</strong> · {result.potential} proposta(s) simulada(s).</p><p>Inícios: {date(result.start)} a {date(result.admissionEnd)}. Projeção até {date(result.forecastEnd)}. Sessões sem cobertura futura verificável: {result.unresolved}.</p>{result.reasons.length>0&&<ul className="mt-2 space-y-1 text-amber-700 dark:text-amber-300">{result.reasons.map(s=><li key={s} className="flex gap-2"><AlertTriangle className="w-4 h-4 shrink-0"/>{s}</li>)}</ul>}</div>
