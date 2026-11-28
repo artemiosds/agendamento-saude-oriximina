@@ -5,3 +5,4 @@
 - Clinical close fallback uses tab-scoped sessionStorage keyed by user and unit, expires after eight hours, and requires verified storage before closing an unsaved editor; it must never be presented as a database save.
 - Reduced dialog effects are opt-in for the clinical editor so other dialogs retain their existing presentation.
 - Clinical configuration loading keeps fields mounted but hidden until the current type/professional scope resolves; background agenda refresh must not reopen an explicitly closed editor.
+- Portal account creation classifies failures by stable Auth codes and never adopts an existing account on collision; this preserves ownership and avoids reporting service failures as duplicate emails.

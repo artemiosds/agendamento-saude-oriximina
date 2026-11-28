@@ -1,6 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { canManagePortalPatient, portalEmail, portalAccountExclusive } from "../_shared/portal-credentials.ts";
+import { canManagePortalPatient, portalEmail, portalAccountExclusive, portalCreationFailure } from "../_shared/portal-credentials.ts";
 import { parsePortalChange, readPortalConfig, applyPortalChange, persistPortalChange } from "../_shared/portal-admin-config.ts";
 import { portalAccountDiagnosis, projectPortalHistory, PORTAL_HISTORY_ACTIONS } from "../_shared/portal-patient-detail.ts";
 
@@ -198,7 +198,10 @@ serve(async (req) => {
       });
       if (error || !created?.user?.id) {
         // Never adopt an existing authentication account or reset its password on an email collision.
-        return json({ error: "Não foi possível criar acesso. Confira se o e-mail já pertence a outra conta." }, 409);
+        const failure = portalCreationFailure(error);
+        // No email, password, token, account or patient identifiers in diagnostics.
+        console.warn("portal create access rejected", { code: failure.code, authCode: error?.code, authStatus: error?.status });
+        return json({ error: failure.error, code: failure.code }, failure.status);
       }
       authUserId = created.user.id;
       let update = admin.from("pacientes").update({ auth_user_id: authUserId })

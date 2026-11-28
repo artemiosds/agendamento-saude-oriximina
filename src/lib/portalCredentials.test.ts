@@ -1,5 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { canManagePortalPatient, portalEmail, portalAccountExclusive, portalCanInvite, portalFirstAccessIdentity, portalCredentialRedirect, PORTAL_DEFAULT_CREDENTIAL_REDIRECT } from '../../supabase/functions/_shared/portal-credentials';
+import { canManagePortalPatient, portalEmail, portalAccountExclusive, portalCanInvite, portalFirstAccessIdentity, portalCredentialRedirect, PORTAL_DEFAULT_CREDENTIAL_REDIRECT, portalCreationFailure } from '../../supabase/functions/_shared/portal-credentials';
+describe('falhas na criação de acesso', () => {
+  it('reserva conflito 409 para códigos de conta existente', () => {
+    for (const code of ['email_exists', 'user_already_exists']) {
+      expect(portalCreationFailure({ code, status: 422 })).toMatchObject({ status: 409, code: 'portal_email_conflict' });
+    }
+  });
+  it('não confunde falha de serviço ou resposta ausente com conta duplicada', () => {
+    for (const error of [null, { code: 'unexpected_failure', status: 500 }, { status: 422 }]) {
+      expect(portalCreationFailure(error)).toMatchObject({ status: 503, code: 'portal_creation_unavailable' });
+    }
+  });
+  it('distingue senha fraca de conflito de titularidade', () => {
+    expect(portalCreationFailure({ code: 'weak_password' })).toMatchObject({ status: 400, code: 'portal_weak_password' });
+  });
+  it('distingue e-mail inválido de conta existente', () => {
+    expect(portalCreationFailure({ code: 'email_address_invalid' })).toMatchObject({ status: 400, code: 'portal_invalid_email' });
+  });
+});
 describe('credenciais do portal', () => {
   const master = { role: 'master', usuario: 'master.local', unidade_id: 'u1', ativo: true };
   it('restringe Master local à unidade e nega vínculos ausentes', () => {

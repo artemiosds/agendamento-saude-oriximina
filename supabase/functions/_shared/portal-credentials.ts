@@ -1,4 +1,17 @@
 /** Pure authorization and validation helpers for portal account operations. */
+/** Classify Auth failures by stable codes, never by messages containing account details. */
+export function portalCreationFailure(error: { code?: string; status?: number } | null | undefined) {
+  if (error?.code === 'email_exists' || error?.code === 'user_already_exists') {
+    return { status: 409, code: 'portal_email_conflict', error: 'Este e-mail já pertence a uma conta existente. Nenhuma senha foi alterada. Confira a titularidade do e-mail antes de criar o acesso.' };
+  }
+  if (error?.code === 'weak_password') {
+    return { status: 400, code: 'portal_weak_password', error: 'A senha não atende aos requisitos de segurança. Gere outra senha e tente novamente.' };
+  }
+  if (error?.code === 'email_address_invalid') {
+    return { status: 400, code: 'portal_invalid_email', error: 'O e-mail foi recusado pelo serviço de acesso. Confira o cadastro antes de tentar novamente.' };
+  }
+  return { status: 503, code: 'portal_creation_unavailable', error: 'Não foi possível confirmar a criação do acesso. Atualize e confira o cadastro antes de tentar novamente.' };
+}
 export function canManagePortalPatient(actor: { role?: string | null; usuario?: string | null; unidade_id?: string | null; ativo?: boolean | null }, patient: { unidade_id?: string | null }): boolean {
   return actor.ativo === true && String(actor.role || '').trim().toLowerCase() === 'master' &&
     (actor.usuario === 'admin.sms' || (!!actor.unidade_id && actor.unidade_id === patient.unidade_id));

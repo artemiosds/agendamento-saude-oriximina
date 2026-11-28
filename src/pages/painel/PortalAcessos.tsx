@@ -76,6 +76,7 @@ const PortalAcessos: React.FC = () => {
   const [verSenha, setVerSenha] = useState(false);
   const [motivo, setMotivo] = useState('');
   const [salvando, setSalvando] = useState(false);
+  const [credentialError, setCredentialError] = useState<string | null>(null);
 
   const restrito = user?.usuario !== 'admin.sms';
   const scope = JSON.stringify([user?.id, user?.role, user?.unidadeId, restrito, user?.ativo]);
@@ -229,16 +230,17 @@ const PortalAcessos: React.FC = () => {
     }
   };
 
-  const fechar = () => { setDlg(null); setSenha(''); setMotivo(''); setVerSenha(false); };
+  const fechar = () => { setDlg(null); setSenha(''); setMotivo(''); setVerSenha(false); setCredentialError(null); };
   const abrir = (pac: Pac, tipo: 'reset_password' | 'create_access') => {
     if (!authorized || !user || operation.current || (restrito && (!user.unidadeId || pac.unidade_id !== user.unidadeId))) return;
-    setDlg({ pac, tipo }); setSenha(gerarSenha()); setMotivo(''); setVerSenha(false);
+    setDlg({ pac, tipo }); setSenha(gerarSenha()); setMotivo(''); setVerSenha(false); setCredentialError(null);
   };
 
   const confirmar = async () => {
     if (!dlg || operation.current || !authorized || !user || (restrito && (!user.unidadeId || dlg.pac.unidade_id !== user.unidadeId))) return;
     if (senha.length < 8 || senha.length > 100) return toast.error('A senha deve ter entre 8 e 100 caracteres.');
     if (motivo.trim().length < 3 || motivo.trim().length > 500) return toast.error('Informe um motivo entre 3 e 500 caracteres.');
+    setCredentialError(null);
     operation.current = true; setSalvando(true);
     const requestedScope = scope;
     try {
@@ -247,14 +249,14 @@ const PortalAcessos: React.FC = () => {
       });
       if (scopeRef.current !== requestedScope) return;
       if (error || data?.error || data?.success !== true || typeof data?.authUserId !== 'string') {
-        toast.error(await operationError(error, data, 'Não foi possível confirmar a alteração.'));
+        setCredentialError(await operationError(error, data, 'Não foi possível confirmar a alteração.'));
         return;
       }
       toast.success(dlg.tipo === 'reset_password' ? 'Senha alterada. Entregue a senha ao paciente identificado.' : 'Acesso criado. Entregue as credenciais ao paciente identificado.');
       if (data.auditConfirmed !== true) toast.warning('Alteração realizada, mas o registro de auditoria não foi confirmado.');
       fechar();
     } catch {
-      if (scopeRef.current === requestedScope) toast.error('Não foi possível confirmar a alteração. Confira o cadastro antes de repetir.');
+      if (scopeRef.current === requestedScope) setCredentialError('Não foi possível confirmar a alteração. Confira o cadastro antes de repetir.');
     } finally { if (scopeRef.current === requestedScope) setRevision(n => n + 1); operation.current = false; setSalvando(false); }
   };
 
@@ -445,6 +447,7 @@ const PortalAcessos: React.FC = () => {
             <DialogTitle>{dlg?.tipo === 'reset_password' ? 'Redefinir senha' : 'Criar acesso ao portal'}</DialogTitle>
             <DialogDescription>{dlg?.pac.nome} — login: {dlg?.pac.email}</DialogDescription>
           </DialogHeader>
+          {credentialError && <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{credentialError}</div>}
           <div className="space-y-3">
             <div>
               <Label>Nova senha</Label>
