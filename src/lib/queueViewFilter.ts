@@ -2,6 +2,10 @@ import {legalPriorityKey,compareClinicalAndLegalPriority,type QueuePriorityPatie
 
 export type QueueViewMode="all"|"priority"|"arrival";
 export type QueueViewInfo={waiting:boolean;patient?:QueuePriorityPatient|null;patientKnown:boolean;risk?:string|null;tea?:boolean;arrival?:string|null;known:boolean};
+export function mergeQueuePatient(fresh?:QueuePriorityPatient|null,cached?:QueuePriorityPatient|null):QueuePriorityPatient|undefined{
+ if(!fresh&&!cached)return undefined;
+ return {dataNascimento:fresh?.dataNascimento||cached?.dataNascimento,isGestante:!!(fresh?.isGestante||cached?.isGestante),isPne:!!(fresh?.isPne||cached?.isPne),isAutista:!!(fresh?.isAutista||cached?.isAutista)};
+}
 export const WAITING_AGENDA_STATUSES=new Set(["confirmado_chegada","chegada_confirmada","aguardando_triagem","triagem_concluida","aguardando_enfermagem","aguardando_atendimento","apto_atendimento","chamado"]);
 export function clinicalRiskWeight(raw?:string|null){
  const r=String(raw||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");

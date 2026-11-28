@@ -4,7 +4,7 @@ import TriageReconciliationPanel from "@/components/TriageReconciliationPanel";
 import { startCareTriage, saveCareTriageDraft, completeCareTriage } from "@/services/careFlowService";
 import FilaPriorityMarkers from "@/components/FilaPriorityMarkers";
 import FilaPrioridadeToggle from "@/components/FilaPrioridadeToggle";
-import {buildQueueView,type QueueViewMode,type QueueViewInfo} from "@/lib/queueViewFilter";
+import {buildQueueView,mergeQueuePatient,type QueueViewMode,type QueueViewInfo} from "@/lib/queueViewFilter";
 import {useQueueViewMetadata} from "@/hooks/useQueueViewMetadata";
 import React, { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import { getTriagePendingFields } from "@/lib/triagePending";
@@ -702,10 +702,16 @@ const Triagem: React.FC = () => {
     return filaOrdenada.filter(item => (!termo || item.pacienteNome.toLowerCase().includes(termo)) &&
       (filtroEspecialidade === 'todos' || especialidadesFila.posicoes.get(item.filaId)?.categoria === filtroEspecialidade));
   }, [filaOrdenada, busca, filtroEspecialidade, especialidadesFila]);
-  const queueInfo=(item:Agendamento)=>{const m=queueMetadata.map.get(item.filaId);const pac=pacientePorId.get(item.pacienteId);return {waiting:true,patient:pac||m?.patient,patientKnown:!!pac||!!m?.patientKnown,risk:m?.risk,tea:m?.tea,arrival:item.filaHoraChegada,known:queueMetadata.complete&&!!m?.known};};
+  const queueInfoById=useMemo(()=>{
+    const map=new Map<string,QueueViewInfo>();
+    for(const item of filaOrdenada){const m=queueMetadata.map.get(item.filaId),pac=pacientePorId.get(item.pacienteId);
+      map.set(item.filaId,{waiting:true,patient:mergeQueuePatient(m?.patient,pac),patientKnown:!!pac||!!m?.patientKnown,risk:m?.risk,tea:m?.tea,arrival:item.filaHoraChegada,known:queueMetadata.complete&&!!m?.known});}
+    return map;
+  },[filaOrdenada,queueMetadata,pacientePorId]);
+  const queueInfo=useCallback((item:Agendamento)=>queueInfoById.get(item.filaId)||{waiting:true,patientKnown:false,known:false},[queueInfoById]);
   const activeQueueMode=queueMetadata.complete?queueMode:"all";
-  const queueView=buildQueueView(filaBaseFiltrada,queueInfo,activeQueueMode);
-  const queueUrgency=buildQueueView(filaOrdenada,queueInfo,"all").counts;
+  const queueView=useMemo(()=>buildQueueView(filaBaseFiltrada,queueInfo,activeQueueMode),[filaBaseFiltrada,queueInfo,activeQueueMode]);
+  const queueUrgency=useMemo(()=>buildQueueView(filaOrdenada,queueInfo,"all").counts,[filaOrdenada,queueInfo]);
   const filaFiltrada=queueView.items;
 
   const imc = useMemo(() => {

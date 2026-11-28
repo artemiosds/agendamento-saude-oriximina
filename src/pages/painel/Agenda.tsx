@@ -12,7 +12,7 @@ import PatientRegistrationBoundary from '@/components/agenda/PatientRegistration
 import TriageReconciliationPanel from "@/components/TriageReconciliationPanel";
 import { confirmCareArrival } from "@/services/careFlowService";
 import FilaPrioridadeToggle from "@/components/FilaPrioridadeToggle";
-import {buildQueueView,clinicalRiskWeight,type QueueViewMode,WAITING_AGENDA_STATUSES} from "@/lib/queueViewFilter";
+import {buildQueueView,clinicalRiskWeight,mergeQueuePatient,type QueueViewInfo,type QueueViewMode,WAITING_AGENDA_STATUSES} from "@/lib/queueViewFilter";
 import {useQueueViewMetadata} from "@/hooks/useQueueViewMetadata";
 import React, { useState, useMemo, useCallback, useEffect } from "react";
 const CadastroPacienteNaAgenda = React.lazy(() => import("@/components/agenda/CadastroPacienteNaAgenda"));
@@ -1105,12 +1105,21 @@ const Agenda: React.FC = () => {
   useEffect(()=>setQueueMode("all"),[queueScope]);
   const queueWaiting=useMemo(()=>queueToday&&user?agendamentosDoDia.filter(ag=>WAITING_AGENDA_STATUSES.has(String(ag.status||"").toLowerCase())&&(filterUnit==="all"||ag.unidadeId===filterUnit)&&(filterProf==="all"||ag.profissionalId===filterProf)&&(!isProfissional||ag.profissionalId===user.id)&&(user.usuario==="admin.sms"||!!user.unidadeId&&ag.unidadeId===user.unidadeId)):[],[agendamentosDoDia,queueToday,user,filterUnit,filterProf,isProfissional]);
   const queueMetadata=useQueueViewMetadata(queueWaiting.map(ag=>({id:ag.id,patientId:ag.pacienteId,unitId:ag.unidadeId})),queueScope,queueToday&&!!user&&can("agenda","can_view"),triageMap);
-  const queueWaitingIds=new Set(queueWaiting.map(a=>a.id));
-  const liveArrival=useMemo(()=>new Map(fila.map(f=>[f.id,f.horaChegada])),[fila]);
-  const queueInfo=(ag:(typeof filtered)[number])=>{const m=queueMetadata.map.get(ag.id);const pac=pacienteById.get(ag.pacienteId);return {waiting:queueWaitingIds.has(ag.id),patient:pac||m?.patient,patientKnown:!!pac||!!m?.patientKnown,risk:clinicalRiskWeight(triageMap[ag.id]?.risco)<clinicalRiskWeight(m?.risk)?triageMap[ag.id]?.risco:m?.risk,tea:!!m?.tea||!!triageMap[ag.id]?.tea,arrival:liveArrival.get(ag.id)||arrivalMap[ag.id],known:queueMetadata.complete&&!!m?.known};};
+  const queueWaitingIds=useMemo(()=>new Set(queueWaiting.map(a=>a.id)),[queueWaiting]);
+  const liveArrival=useMemo(()=>new Map(fila.map(f=>[f.id,f])),[fila]);
+  const queueInfoById=useMemo(()=>{
+    const map=new Map<string,QueueViewInfo>();
+    for(const ag of queueWaiting){const m=queueMetadata.map.get(ag.id),pac=pacienteById.get(ag.pacienteId),f=liveArrival.get(ag.id);
+      const chegada=f?.pacienteId===ag.pacienteId&&f.unidadeId===ag.unidadeId?f.horaChegada:undefined;
+      map.set(ag.id,{waiting:true,patient:mergeQueuePatient(m?.patient,pac),patientKnown:!!pac||!!m?.patientKnown,
+        risk:clinicalRiskWeight(triageMap[ag.id]?.risco)<clinicalRiskWeight(m?.risk)?triageMap[ag.id]?.risco:m?.risk,
+        tea:!!m?.tea||!!triageMap[ag.id]?.tea,arrival:chegada||arrivalMap[ag.id],known:queueMetadata.complete&&!!m?.known});}
+    return map;
+  },[queueWaiting,queueMetadata,pacienteById,triageMap,liveArrival,arrivalMap]);
+  const queueInfo=useCallback((ag:(typeof filtered)[number]):QueueViewInfo=>queueInfoById.get(ag.id)||{waiting:false,patientKnown:false,known:false},[queueInfoById]);
   const activeQueueMode=queueToday&&queueMetadata.complete?queueMode:"all";
-  const queueView=buildQueueView(filtered,queueInfo,activeQueueMode);
-  const queueUrgency=buildQueueView(queueWaiting,queueInfo,"all").counts;
+  const queueView=useMemo(()=>buildQueueView(filtered,queueInfo,activeQueueMode),[filtered,queueInfo,activeQueueMode]);
+  const queueUrgency=useMemo(()=>buildQueueView(queueWaiting,queueInfo,"all").counts,[queueWaiting,queueInfo]);
   const visibleAgenda=activeQueueMode==="all"?filtered:queueView.items;
 
   const filteredPacienteKey = React.useMemo(

@@ -22,6 +22,7 @@ vi.mock('@/components/triagem/MedicamentoBusca', () => ({ default: () => null })
 vi.mock('@/components/triagem/AlergiaBusca', () => ({ default: () => null }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { from: (...args: any[]) => f.from(...args), rpc: (...args: any[]) => f.rpc(...args) } }));
 vi.mock('sonner', () => ({ toast: f.toast }));
+vi.mock("@/hooks/useQueueViewMetadata",()=>({useQueueViewMetadata:(targets:any[])=>({complete:true,map:new Map(targets.map(t=>[t.id,{patient:{dataNascimento:t.patientId==="p2"?"1930-01-01":"1990-01-01"},patientKnown:true,risk:t.patientId==="p3"?"vermelho":"",tea:false,known:true}]))})}));
 import Triagem from './Triagem';
 beforeEach(() => {
   vi.clearAllMocks(); f.callProps.length = 0;
@@ -142,4 +143,26 @@ describe('Triagem: finalização normal e preparação opcional do próximo', ()
     expect(screen.getByRole('button', { name: 'Finalizar Triagem' })).toBeEnabled();
     expect(f.update).not.toHaveBeenCalled();
   });
+});
+
+it("filtra a fila da Triagem sem renumerar sua posição oficial nem executar ações de atendimento",()=>{
+ const original={ag:f.ag,queue:f.queue,patients:f.patients};
+ try{
+  f.ag=[...original.ag,{...original.ag[0],id:"ag2",pacienteId:"p2",pacienteNome:"IDOSO TESTE"},{...original.ag[0],id:"ag3",pacienteId:"p3",pacienteNome:"RISCO TESTE"}];
+  f.queue=[...original.queue,{...original.queue[0],id:"ag2",pacienteId:"p2",pacienteNome:"IDOSO TESTE",horaChegada:"08:20"},{...original.queue[0],id:"ag3",pacienteId:"p3",pacienteNome:"RISCO TESTE",horaChegada:"08:30"}];
+  f.patients=[...original.patients,{id:"p2",nome:"IDOSO TESTE"},{id:"p3",nome:"RISCO TESTE"}];
+  render(<Triagem/>);
+  expect(screen.getAllByRole("button",{name:"Iniciar triagem"})).toHaveLength(3);
+  fireEvent.click(screen.getByRole("button",{name:/Normal \/ Chegada/}));
+  expect(screen.getAllByRole("button",{name:"Iniciar triagem"})).toHaveLength(1);
+  expect(screen.queryByText("RISCO TESTE")).toBeNull();
+  expect(screen.getByText(/risco vermelho\/laranja/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{name:/Prioridade/}));
+  expect(screen.getAllByRole("button",{name:"Iniciar triagem"})).toHaveLength(2);
+  expect(screen.getByText("1º nesta visão")).toBeTruthy();
+  expect(screen.getByText("2º nesta visão")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{name:/Prioridade/}));
+  expect(screen.getAllByRole("button",{name:"Iniciar triagem"})).toHaveLength(3);
+  expect(f.rpc).not.toHaveBeenCalled();expect(f.update).not.toHaveBeenCalled();
+ }finally{f.ag=original.ag;f.queue=original.queue;f.patients=original.patients;}
 });

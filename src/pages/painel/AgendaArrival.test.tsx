@@ -89,6 +89,7 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: {
   channel: () => { const channel: any = { on: () => channel, subscribe: () => channel }; return channel; },
   removeChannel: vi.fn(),
 } }));
+vi.mock("@/hooks/useQueueViewMetadata",()=>({useQueueViewMetadata:(targets:any[])=>({complete:true,map:new Map(targets.map(t=>[t.id,{patient:{dataNascimento:t.patientId==="p2"?"1930-01-01":"1990-01-01"},patientKnown:true,risk:t.patientId==="p3"?"laranja":"",tea:false,known:true}]))})}));
 import Agenda from './Agenda';
 
 beforeEach(() => {
@@ -407,4 +408,21 @@ describe('encaixe Master na edição da Agenda', () => {
     expect(prompt).not.toHaveBeenCalled();
     expect(f.update).not.toHaveBeenCalled();
   });
+});
+
+it("Agenda mantém todos os agendamentos no padrão, filtra apenas espera e preserva impressão original",async()=>{
+ const base=f.rows[0];
+ f.rows=[{...base,status:"apto_atendimento"},{...base,id:"ag2",pacienteId:"p2",pacienteNome:"IDOSO TESTE",status:"apto_atendimento"},{...base,id:"ag3",pacienteId:"p3",pacienteNome:"RISCO TESTE",status:"aguardando_triagem"},{...base,id:"ag4",pacienteId:"p4",pacienteNome:"AGENDADO TESTE",status:"confirmado"}];
+ f.patients=[...f.patients,...["p2","p3","p4"].map((id,i)=>({id,nome:["IDOSO TESTE","RISCO TESTE","AGENDADO TESTE"][i],criadoEm:"",cpf:"",cns:""}))];f.hydrate.mockResolvedValue(f.patients);
+ renderAgenda();await waitFor(()=>expect(screen.getAllByTestId("status")).toHaveLength(4));
+ fireEvent.click(screen.getByRole("button",{name:/Normal \/ Chegada/}));
+ expect(screen.getAllByTestId("status")).toHaveLength(1);
+ expect(screen.getByText(/risco vermelho\/laranja/)).toBeTruthy();
+ const print=screen.getByRole("button",{name:/Imprimir Lista/i});await waitFor(()=>expect(print).toBeEnabled());fireEvent.click(print);
+ expect(f.print.mock.calls[0][1]).toContain("AGENDADO TESTE");
+ fireEvent.click(screen.getByRole("button",{name:/Prioridade/}));
+ expect(screen.getAllByTestId("status")).toHaveLength(2);
+ fireEvent.click(screen.getByRole("button",{name:/Prioridade/}));
+ expect(screen.getAllByTestId("status")).toHaveLength(4);
+ expect(f.rpc).not.toHaveBeenCalled();expect(f.update).not.toHaveBeenCalled();expect(f.updateQueue).not.toHaveBeenCalled();
 });
