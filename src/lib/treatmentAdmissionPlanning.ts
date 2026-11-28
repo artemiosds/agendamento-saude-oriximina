@@ -20,10 +20,13 @@ export type ActiveCycleReview = {
   unresolved: number; review: boolean; sessions: Array<{number:number; date:string|null; time:string|null; status:string}>;
 };
 export type AdmissionFrequency = "weekly" | "mensal" | "manual";
-export type AdmissionOptions = { frequency?: AdmissionFrequency; admissionDays: number; sessions: number; weekdays: number[]; marginPercent: number; shift: AdmissionShift | "qualquer"; includeEvaluation: boolean };
-export type NewAdmission = { number: number; evaluation: AdmissionSlot | null; start: string; end: string; sessions: AdmissionSlot[]; skippedDates: number };
+export type AdmissionOptions = { searchMode?: "fixed" | "optimized"; frequency?: AdmissionFrequency; admissionDays: number; sessions: number; weekdays: number[]; marginPercent: number; shift: AdmissionShift | "qualquer"; includeEvaluation: boolean };
+export type NewAdmission = { number: number; evaluation: AdmissionSlot | null; start: string; end: string; sessions: AdmissionSlot[]; skippedDates: number; weekdays?: number[] };
 export type AdmissionDay = { date: string; shift: AdmissionShift; time: string; available: number; backlogBuffer: number; margin: number; projected: number; remaining: number };
+export type AdmissionSearchScenario = { label:string; weekdays:number[]; shift:AdmissionOptions["shift"]; mixed:boolean; count:number; skipped:number; lastEnd:string|null };
+export type AdmissionSearchSummary = { selected:AdmissionSearchScenario; baselineCount:number; scenarios:AdmissionSearchScenario[] };
 export type AdmissionResult = {
+  search?: AdmissionSearchSummary;
   professional: CapacityPlanningProfessionalInput; options: AdmissionOptions; start: string; admissionEnd: string; forecastEnd: string;
   cycles: ActiveCycleReview[]; patients: number; unresolved: number; pointSlots: number; potential: number; recommended: number | null;
   plans: NewAdmission[]; days: AdmissionDay[]; currentBookings: Record<string,number>; currentDatedPending: Record<string,number>; state: "projetado" | "revisão" | "insuficiente"; reasons: string[]; capped: boolean;
@@ -95,7 +98,121 @@ function addMonthsClamped(start:string,months:number) {
   const end=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();
   d.setUTCDate(Math.min(day,end));return d.toISOString().slice(0,10);
 }
+export type AdmissionFrequencyHistory = Pick<ExistingAdmissionCycle,"professional_id"|"unit_id"|"status"|"frequency">;
+export function suggestAdmissionFrequency(p:CapacityPlanningProfessionalInput,input:CapacityPlanningInput,history:readonly AdmissionFrequencyHistory[],periodDays:number) {
+  const counts=new Map<string,number>();
+  for(const c of history) {
+    if(c.professional_id!==p.id||c.unit_id!==p.unitId||!isActiveTreatmentCycleStatus(c.status))continue;
+    const f=c.frequency==="semanal"?"1x_semana":c.frequency;
+    if(/^[1-6]x_semana$/.test(f)||f==="mensal"||f==="manual")counts.set(f,(counts.get(f)||0)+1);
+  }
+  const ranked=[...counts].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));
+  const tied=ranked.length>1&&ranked[0][1]===ranked[1][1];
+  const historical=ranked[0]?.[0];
+  const f=historical||(p.profession.toLowerCase().includes("fisio")?"2x_semana":"1x_semana");
+  const weekdays=[...new Set(input.availabilities.filter(a=>a.professionalId===p.id&&a.unitId===p.unitId&&a.endDate>=input.today).flatMap(a=>a.weekdays))].filter(d=>d>=1&&d<=6).sort((a,b)=>a-b);
+  const required=/^[1-6]x_semana$/.test(f)?Number(f[0]):0;
+  const insufficient=required>weekdays.length||!weekdays.length;
+  const options:AdmissionOptions={...defaultAdmissionOptions(p.profession,periodDays,weekdays.slice(0,required||1)),frequency:f==="mensal"?"mensal":f==="manual"?"manual":"weekly",searchMode:"optimized"};
+  const source=historical
+    ? "Frequência predominante nos ciclos ativos: "+(f.includes("x_semana")?f.replace("x_semana","x/semana"):f)+" ("+ranked[0][1]+" ciclo(s))."+(tied?" Há empate; confirme a frequência com o profissional.":"")
+    : "Cenário inicial, sem frequência histórica comprovada.";
+  return {options,source:source+(insufficient?" Grade sem dias suficientes para a frequência de referência; confirme ou ajuste os parâmetros.":""),insufficient,required,weekdays,tied};
+}
+export function requiredAdmissionForecast(o:AdmissionOptions) {
+  return Math.min(365,Math.max(90,o.admissionDays+admissionNominalDays(o)+1));
+}
+function dayCombinations(days:number[],size:number):number[][] {
+  const out:number[][]=[];
+  const visit=(start:number,prefix:number[])=>{
+    if(prefix.length===size){out.push(prefix);return;}
+    for(let i=start;i<=days.length-(size-prefix.length);i++)visit(i+1,[...prefix,days[i]]);
+  };
+  if(size>0&&size<=days.length)visit(0,[]);
+  return out;
+}
 const MAX_PLANS=200;
+function allocateAdmissionPlans(entries:AdmissionDay[],o:AdmissionOptions,admissionEnd:string,forecastEnd:string,patterns:number[][]) {
+  const byDate=new Map<string,AdmissionDay[]>();
+  for(const s of entries){const day=byDate.get(s.date)||[];day.push(s);byDate.set(s.date,day);}
+  const allowed=(s:AdmissionDay)=>s.remaining>0&&(o.shift==="qualquer"||s.shift===o.shift);
+  const plans:NewAdmission[]=[];
+  // For each admission, require a separate earlier evaluation (if selected), unique dates,
+  // a consistent shift, and all prescribed sessions within the loaded grade.
+  // The bounded search allows skipped selected weekdays, at most 14 calendar days of delay
+  // beyond the nominal treatment length. It is an explicit planning assumption.
+  for(const candidate of entries) {
+    if(candidate.date>admissionEnd||plans.length>=MAX_PLANS) break;
+    while(allowed(candidate)&&plans.length<MAX_PLANS) {
+      const chosen:AdmissionDay[]=[];
+      let skipped=0;
+      let selectedDays=o.weekdays;
+      const firstPossible=o.includeEvaluation?addDaysToDateStr(candidate.date,1):candidate.date;
+      const deadline=addDaysToDateStr(firstPossible,admissionNominalDays(o));
+      const shift=candidate.shift;
+
+      let lastStart=addDaysToDateStr(firstPossible,14);
+      if(lastStart>admissionEnd)lastStart=admissionEnd;
+      const onDate=(date:string)=> {
+        if(!o.includeEvaluation&&date===candidate.date)return candidate;
+        const day=byDate.get(date)||[];
+        return day.find(s=>allowed(s)&&s.shift===shift&&s.time===candidate.time)||day.find(s=>allowed(s)&&s.shift===shift);
+      };
+      if(o.frequency==="weekly") {
+        let best:{slots:AdmissionDay[];skipped:number;days:number[];sameTime:number}|undefined;
+        for(const pattern of patterns){
+          if(!o.includeEvaluation&&!pattern.includes(isoDayOfWeek(candidate.date)))continue;
+          const trial:AdmissionDay[]=[];let missed=0;
+          for(let date=firstPossible;date<=deadline&&date<=forecastEnd;date=addDaysToDateStr(date,1)){
+            if(!pattern.includes(isoDayOfWeek(date)))continue;
+            if(!trial.length&&date>lastStart)break;
+            const slot=onDate(date);
+            if(!slot){missed++;continue;}
+            trial.push(slot);if(trial.length===o.sessions)break;
+          }
+          if(trial.length!==o.sessions)continue;
+          const sameTime=trial.filter(s=>s.time===candidate.time).length;
+          const end=trial[trial.length-1].date;
+          if(!best||end<best.slots[best.slots.length-1].date||(end===best.slots[best.slots.length-1].date&&(missed<best.skipped||(missed===best.skipped&&sameTime>best.sameTime))))best={slots:trial,skipped:missed,days:pattern,sameTime};
+        }
+        if(best){chosen.push(...best.slots);skipped=best.skipped;selectedDays=best.days;}
+      } else {
+        // Manual and monthly follow the existing generator's weekday rules:
+        // original calendar target, then next matching weekday, never weekend.
+        if(!o.includeEvaluation&&[0,6].includes(isoDayOfWeek(candidate.date)))break;
+        for(let start=firstPossible;start<=lastStart&&start<=forecastEnd;start=addDaysToDateStr(start,1)) {
+          if([0,6].includes(isoDayOfWeek(start))||(!o.includeEvaluation&&start!==candidate.date))continue;
+          const first=onDate(start);if(!first)continue;
+          const trial=[first];let adjusted=0;
+          for(let i=1;i<o.sessions;i++){
+            const target=o.frequency==="mensal"?addMonthsClamped(start,i):addDaysToDateStr(start,7*i);
+            const targetWeekday=isoDayOfWeek(target);
+            const after=addDaysToDateStr(trial[trial.length-1].date,1);
+            let next=target<after?after:target;
+            let found:AdmissionDay|undefined;
+            for(;next<=deadline&&next<=forecastEnd;next=addDaysToDateStr(next,1)) {
+              const weekday=isoDayOfWeek(next);
+              if(weekday===0||weekday===6||(targetWeekday>=1&&targetWeekday<=5&&weekday!==targetWeekday))continue;
+              found=onDate(next);if(found)break;
+            }
+            if(!found)break;
+            if(found.date!==target)adjusted++;
+            trial.push(found);
+          }
+          if(trial.length===o.sessions){chosen.push(...trial);skipped=adjusted;break;}
+        }
+      }
+      if(chosen.length!==o.sessions)break;
+      const evaluation=o.includeEvaluation?candidate:null;
+      for(const s of [...(evaluation?[evaluation]:[]),...chosen]) {s.remaining--;s.projected++;}
+      const toSlot=(s:AdmissionDay):AdmissionSlot=>({date:s.date,time:s.time,shift:s.shift});
+      plans.push({number:plans.length+1,evaluation:evaluation?toSlot(evaluation):null,start:chosen[0].date,end:chosen[chosen.length-1].date,sessions:chosen.map(toSlot),skippedDates:skipped,...(o.frequency==="weekly"?{weekdays:[...selectedDays]}:{})});
+    }
+  }
+
+  return plans;
+}
+
 /** Deterministic feasible scenario, not a mathematical maximum or a reservation. */
 export function buildAdmissionPlan(input: CapacityPlanningInput,p:CapacityPlanningProfessionalInput,cycles:ExistingAdmissionCycle[],sessions:ExistingAdmissionSession[],options:AdmissionOptions,nowMinute:number):AdmissionResult {
   const o={...options,frequency:options.frequency||"weekly",weekdays:[...new Set(options.weekdays)].sort((a,b)=>a-b)};
@@ -149,71 +266,39 @@ export function buildAdmissionPlan(input: CapacityPlanningInput,p:CapacityPlanni
     let reserve=Math.ceil(day.reduce((n,s)=>n+s.remaining,0)*o.marginPercent/100);
     for(const s of [...day].reverse()) {const n=Math.min(reserve,s.remaining);s.margin=n;s.remaining-=n;reserve-=n;if(!reserve)break;}
   }
-  const allowed=(s:AdmissionDay)=>s.remaining>0&&(o.shift==="qualquer"||s.shift===o.shift);
-  const plans:NewAdmission[]=[];
-  // For each admission, require a separate earlier evaluation (if selected), unique dates,
-  // a consistent shift, and all prescribed sessions within the loaded grade.
-  // The bounded search allows skipped selected weekdays, at most 14 calendar days of delay
-  // beyond the nominal treatment length. It is an explicit planning assumption.
-  for(const candidate of entries) {
-    if(candidate.date>admissionEnd||plans.length>=MAX_PLANS) break;
-    while(allowed(candidate)&&plans.length<MAX_PLANS) {
-      const chosen:AdmissionDay[]=[];
-      let skipped=0;
-      const firstPossible=o.includeEvaluation?addDaysToDateStr(candidate.date,1):candidate.date;
-      const deadline=addDaysToDateStr(firstPossible,admissionNominalDays(o));
-      const shift=candidate.shift;
-
-      let lastStart=addDaysToDateStr(firstPossible,14);
-      if(lastStart>admissionEnd)lastStart=admissionEnd;
-      const onDate=(date:string)=> {
-        if(!o.includeEvaluation&&date===candidate.date)return candidate;
-        const day=byDate.get(date)||[];
-        return day.find(s=>allowed(s)&&s.shift===shift&&s.time===candidate.time)||day.find(s=>allowed(s)&&s.shift===shift);
-      };
-      if(o.frequency==="weekly") {
-        if(!o.includeEvaluation&&!o.weekdays.includes(isoDayOfWeek(candidate.date))) break;
-        for(let date=firstPossible;date<=deadline&&date<=forecastEnd;date=addDaysToDateStr(date,1)) {
-          if(!o.weekdays.includes(isoDayOfWeek(date))) continue;
-          if(!chosen.length&&date>lastStart) break;
-          const slot=onDate(date);
-          if(!slot) {skipped++;continue;}
-          chosen.push(slot);
-          if(chosen.length===o.sessions)break;
-        }
-      } else {
-        // Manual and monthly follow the existing generator's weekday rules:
-        // original calendar target, then next matching weekday, never weekend.
-        if(!o.includeEvaluation&&[0,6].includes(isoDayOfWeek(candidate.date)))break;
-        for(let start=firstPossible;start<=lastStart&&start<=forecastEnd;start=addDaysToDateStr(start,1)) {
-          if([0,6].includes(isoDayOfWeek(start))||(!o.includeEvaluation&&start!==candidate.date))continue;
-          const first=onDate(start);if(!first)continue;
-          const trial=[first];let adjusted=0;
-          for(let i=1;i<o.sessions;i++){
-            const target=o.frequency==="mensal"?addMonthsClamped(start,i):addDaysToDateStr(start,7*i);
-            const targetWeekday=isoDayOfWeek(target);
-            const after=addDaysToDateStr(trial[trial.length-1].date,1);
-            let next=target<after?after:target;
-            let found:AdmissionDay|undefined;
-            for(;next<=deadline&&next<=forecastEnd;next=addDaysToDateStr(next,1)) {
-              const weekday=isoDayOfWeek(next);
-              if(weekday===0||weekday===6||(targetWeekday>=1&&targetWeekday<=5&&weekday!==targetWeekday))continue;
-              found=onDate(next);if(found)break;
-            }
-            if(!found)break;
-            if(found.date!==target)adjusted++;
-            trial.push(found);
-          }
-          if(trial.length===o.sessions){chosen.push(...trial);skipped=adjusted;break;}
-        }
-      }
-      if(chosen.length!==o.sessions)break;
-      const evaluation=o.includeEvaluation?candidate:null;
-      for(const s of [...(evaluation?[evaluation]:[]),...chosen]) {s.remaining--;s.projected++;}
-      const toSlot=(s:AdmissionDay):AdmissionSlot=>({date:s.date,time:s.time,shift:s.shift});
-      plans.push({number:plans.length+1,evaluation:evaluation?toSlot(evaluation):null,start:chosen[0].date,end:chosen[chosen.length-1].date,sessions:chosen.map(toSlot),skippedDates:skipped});
+  // All scenarios start from the same protected ledger. Never add alternative counts together.
+  let search:AdmissionSearchSummary|undefined;
+  let finalEntries=entries;
+  let plans:NewAdmission[];
+  if(o.searchMode==="optimized"){
+    const availableDays=[...new Set(input.availabilities.filter(a=>a.professionalId===p.id&&a.unitId===p.unitId&&a.endDate>=input.today&&a.startDate<=forecastEnd).flatMap(a=>a.weekdays))].filter(d=>d>=1&&d<=6).sort((a,b)=>a-b);
+    const patterns=o.frequency==="weekly"?dayCombinations(availableDays,o.weekdays.length):[o.weekdays];
+    const baselinePattern=[o.weekdays];
+    const labelDays=(d:number[])=>d.map(v=>["","Seg","Ter","Qua","Qui","Sex","Sáb"][v]).join("/");
+    const candidates:{label:string;patterns:number[][];shift:AdmissionOptions["shift"];mixed:boolean}[]=[{label:"Dias e turno selecionados",patterns:baselinePattern,shift:o.shift,mixed:false}];
+    if(o.frequency==="weekly"){
+      for(const pattern of patterns)if(pattern.join(",")!==o.weekdays.join(","))candidates.push({label:labelDays(pattern),patterns:[pattern],shift:o.shift,mixed:false});
+      if(patterns.length>1)candidates.push({label:"Combinações mistas de dias",patterns,shift:o.shift,mixed:true});
     }
-  }
+    const outcomes:AdmissionSearchScenario[]=[];
+    let best:{scenario:AdmissionSearchScenario;entries:AdmissionDay[];plans:NewAdmission[];patterns:number[][]}|undefined;
+    const evaluate=(candidate:typeof candidates[number])=>{
+      const copy=entries.map(s=>({...s}));
+      const list=allocateAdmissionPlans(copy,{...o,shift:candidate.shift},admissionEnd,forecastEnd,candidate.patterns);
+      const scenario:AdmissionSearchScenario={label:candidate.label,weekdays:candidate.mixed?[]:[...(candidate.patterns[0]||[])],shift:candidate.shift,mixed:candidate.mixed,count:list.length,skipped:list.reduce((n,p)=>n+p.skippedDates,0),lastEnd:list.map(p=>p.end).sort().at(-1)||null};
+      outcomes.push(scenario);
+      if(!best||scenario.count>best.scenario.count||(scenario.count===best.scenario.count&&(scenario.skipped<best.scenario.skipped||(scenario.skipped===best.scenario.skipped&&scenario.lastEnd&&best.scenario.lastEnd&&scenario.lastEnd<best.scenario.lastEnd))))best={scenario,entries:copy,plans:list,patterns:candidate.patterns};
+    };
+    for(const candidate of candidates)evaluate(candidate);
+    // Compare restricted turns for the best day strategy as alternatives, not additive capacity.
+    const winner=best!;
+    if(o.shift==="qualquer")for(const shift of ["Manhã","Tarde","Noite"] as const){
+      if(entries.some(s=>s.shift===shift&&s.remaining>0))evaluate({label:winner.scenario.label+" · "+shift,patterns:winner.patterns,shift,mixed:winner.scenario.mixed});
+    }
+    const selected=best!;
+    finalEntries=selected.entries;plans=selected.plans;
+    search={selected:selected.scenario,baselineCount:outcomes[0].count,scenarios:outcomes};
+  }else plans=allocateAdmissionPlans(entries,o,admissionEnd,forecastEnd,[o.weekdays]);
   const nominalEnd=addDaysToDateStr(admissionEnd,admissionNominalDays(o));
   if(forecastEnd<nominalEnd) reasons.push("A projeção termina antes da janela conservadora necessária para testar todos os inícios. Amplie a análise para avaliar mais oportunidades.");
   const capped=plans.length===MAX_PLANS;
@@ -221,7 +306,7 @@ export function buildAdmissionPlan(input: CapacityPlanningInput,p:CapacityPlanni
   const currentBookings:Record<string,number>={}, currentDatedPending:Record<string,number>={};
   for(const a of input.appointments) if(a.professionalId===p.id&&a.unitId===p.unitId&&a.origin!=="externo"&&statusOcupaVaga(a.status)&&a.date>=input.today&&a.date<=forecastEnd) currentBookings[a.date]=(currentBookings[a.date]||0)+1;
   for(const s of protectedPending) if(s.scheduledDate&&s.scheduledDate>=input.today&&s.scheduledDate<=forecastEnd) currentDatedPending[s.scheduledDate]=(currentDatedPending[s.scheduledDate]||0)+1;
-  return {professional:p,options:o,start:input.today,admissionEnd,forecastEnd,cycles:reviewed.reviews,patients:new Set(reviewed.reviews.map(c=>c.patientId).filter(Boolean)).size,unresolved,pointSlots,potential:plans.length,recommended:reasons.length?null:plans.length,plans,days:entries,currentBookings,currentDatedPending,state:reasons.length?"revisão":plans.length?"projetado":"insuficiente",reasons,capped};
+  return {professional:p,options:o,start:input.today,admissionEnd,forecastEnd,cycles:reviewed.reviews,patients:new Set(reviewed.reviews.map(c=>c.patientId).filter(Boolean)).size,unresolved,pointSlots,potential:plans.length,recommended:reasons.length?null:plans.length,plans,days:finalEntries,search,currentBookings,currentDatedPending,state:reasons.length?"revisão":plans.length?"projetado":"insuficiente",reasons,capped};
 }
 
 export type AdmissionWeek = {start:string; end:string; booked:number; pending:number; free:number; projected:number; reserved:number; remaining:number; starts:number; evaluations:number};

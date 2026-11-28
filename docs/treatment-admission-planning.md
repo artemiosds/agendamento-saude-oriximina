@@ -17,3 +17,7 @@
 
 - Auditoria somente leitura das políticas reais: RLS está habilitado nas quatro tabelas consultadas; as políticas de leitura de staff existentes são amplas (is_staff_member). Os filtros por unidade/profissional e a autorização de interface são preservados, não equivalem a isolamento no servidor. Não alterar RLS sem aprovação específica. Homologar acesso nominal por perfil antes de uso institucional.
 - O relatório operacional e completo incluem consolidação diária por turno, total e saldo virtual, além de todos os horários. Datas fora da grade carregada não são interpretadas como zero.
+
+## Refinamento — fase 1
+- Modo otimizado compara todas as combinações disponíveis de igual frequência semanal (até 20), combinações mistas e os turnos da melhor estratégia, utilizando cópias independentes da mesma grade protegida. A busca é heurística; não altera prescrições, não soma alternativas nem promete o máximo matemático. Modo fixo mantém somente os dias selecionados. Cada novo ciclo registra seus dias efetivos de preferência e todas as sessões.
+- Frequência inicial sugerida pelo histórico de ciclos ativos do profissional/unidade; empate ou dias insuficientes exigem conferência. Na ausência de histórico, o cenário inicial é explicitado. Projeção individual solicita automaticamente a ampliação necessária (até 365 dias), preservando o simulador antigo. A análise consolidada mantém o controle de horizonte e o limite existente de 40 vínculos.

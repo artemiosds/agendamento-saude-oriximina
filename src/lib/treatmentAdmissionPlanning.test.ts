@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildAdmissionPlan, defaultAdmissionOptions, reviewAdmissionCycles, summarizeAdmissionWeeks, summarizeAdmissionDays, type ExistingAdmissionCycle, type ExistingAdmissionSession } from "./treatmentAdmissionPlanning";
+import { buildAdmissionPlan, defaultAdmissionOptions, reviewAdmissionCycles, summarizeAdmissionWeeks, summarizeAdmissionDays, suggestAdmissionFrequency, requiredAdmissionForecast, type ExistingAdmissionCycle, type ExistingAdmissionSession } from "./treatmentAdmissionPlanning";
 import type { CapacityPlanningInput } from "./treatmentCapacityPlanning";
 import { addDaysToDateStr } from "./utils";
 const p={id:"p",unitId:"u",name:"Profissional",profession:"Fisioterapeuta",appointmentDurationMinutes:30};
@@ -77,4 +77,41 @@ it("não usa domingo ou sábado para ciclo mensal/manual, mesmo com oferta pontu
     const r=buildAdmissionPlan(input,p,[],[],{...opts,frequency,sessions:2,weekdays:[],includeEvaluation:false},0);
     expect(r.plans).toHaveLength(0);
   }
+});
+
+describe("refinamento de busca e frequência",()=>{
+  it("compara combinações sem somar alternativas e conserva a grade vencedora",()=>{
+    const input=base();
+    input.availabilities=[{...input.availabilities[0],weekdays:[1],vacanciesPerDay:1},{...input.availabilities[0],weekdays:[3,5],vacanciesPerDay:4}];
+    const options={...opts,sessions:6,weekdays:[1,3],includeEvaluation:false,searchMode:"optimized" as const};
+    const before=JSON.stringify(input);
+    const fixed=buildAdmissionPlan(input,p,[],[],{...options,searchMode:"fixed"},0);
+    const optimized=buildAdmissionPlan(input,p,[],[],options,0);
+    expect(optimized.search!.scenarios.length).toBeGreaterThan(3);
+    expect(optimized.search!.baselineCount).toBe(fixed.potential);
+    expect(optimized.potential).toBeGreaterThanOrEqual(fixed.potential);
+    expect(optimized.search!.selected.count).toBe(optimized.plans.length);
+    expect(optimized.days.reduce((n,d)=>n+d.projected,0)).toBe(optimized.plans.length*6);
+    expect(optimized.days.every(d=>d.remaining>=0&&d.available===d.projected+d.remaining+d.margin+d.backlogBuffer)).toBe(true);
+    expect(optimized.plans.every(plan=>plan.weekdays?.length===2&&plan.sessions.length===6)).toBe(true);
+    expect(JSON.stringify(input)).toBe(before);
+  });
+  it("respeita turno restrito, dias fixos e não promove pendências",()=>{
+    const input=base();
+    const options={...opts,searchMode:"optimized" as const,shift:"Manhã" as const};
+    const result=buildAdmissionPlan(input,p,[cycle],[session(1,null),session(2,null)],options,0);
+    expect(result.recommended).toBeNull();
+    expect(result.search!.scenarios.every(s=>s.shift==="Manhã")).toBe(true);
+    expect(result.plans.every(plan=>plan.sessions.every(s=>s.shift==="Manhã"))).toBe(true);
+    const fixed=buildAdmissionPlan(input,p,[],[],opts,0);expect(fixed.search).toBeUndefined();
+  });
+  it("usa histórico do profissional e unidade, sinaliza empate e horizonte mensal",()=>{
+    const input=base();
+    const monthly={...cycle,frequency:"mensal"};
+    const suggestion=suggestAdmissionFrequency(p,input,[monthly,{...cycle,professional_id:"outro"}],30);
+    expect(suggestion.options.frequency).toBe("mensal");expect(suggestion.options.sessions).toBe(12);
+    expect(requiredAdmissionForecast(suggestion.options)).toBe(365);
+    expect(suggestAdmissionFrequency(p,input,[monthly,cycle],30).tied).toBe(true);
+    expect(suggestAdmissionFrequency(p,input,[{...cycle,frequency:"3x_semana"}],30).insufficient).toBe(true);
+  });
 });

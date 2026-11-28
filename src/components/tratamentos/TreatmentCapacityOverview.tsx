@@ -1,5 +1,6 @@
 import RegulationCockpit from "./RegulationCockpit";
 import TreatmentAdmissionPanel from "./TreatmentAdmissionPanel";
+import type { AdmissionFrequencyHistory } from "@/lib/treatmentAdmissionPlanning";
 import MapaVagasSemanalPrint from "./MapaVagasSemanalPrint";
 import { resolveProfessionalCbo } from "@/lib/sigtapClinicalValidation";
 import { statusOcupaVaga } from "@/lib/appointmentCapacity";
@@ -112,6 +113,7 @@ export default function TreatmentCapacityOverview({ onCreateFromSimulation }: Pr
   const [snapshot, setSnapshot] = useState<TreatmentCapacitySnapshot | null>(null);
   const [capacityPlan, setCapacityPlan] = useState<TreatmentCapacityPlan | null>(null);
   const [cycleCapacityInput, setCycleCapacityInput] = useState<CapacityPlanningInput | null>(null);
+  const [admissionFrequencyHistory,setAdmissionFrequencyHistory]=useState<AdmissionFrequencyHistory[]>([]);
   const [cycleSimulationProfessional, setCycleSimulationProfessional] = useState("");
   const [cycleSimulationFrequency, setCycleSimulationFrequency] = useState("1x_semana");
   const [cycleSimulationSessions, setCycleSimulationSessions] = useState("10");
@@ -368,7 +370,7 @@ export default function TreatmentCapacityOverview({ onCreateFromSimulation }: Pr
           cycleRows.push(...await fetchAllPages<any>((from, to) => {
             let query = supabase
               .from("treatment_cycles" as any)
-              .select("id,professional_id,unit_id,status,patient_id,specialty,treatment_type")
+              .select("id,professional_id,unit_id,status,patient_id,specialty,treatment_type,frequency")
               .in("professional_id", ids)
               .in("status", ACTIVE_CYCLE_STATUSES);
             if (effectiveUnit !== "all") query = query.eq("unit_id", effectiveUnit);
@@ -553,6 +555,7 @@ export default function TreatmentCapacityOverview({ onCreateFromSimulation }: Pr
           setSharedPatients(buildSharedPatientsSummary(relevantCycles.map((c) => ({ patientId: String(c.patient_id || ""), specialty: c.specialty || c.treatment_type }))));
           setCapacityPlan(nextCapacityPlan);
           setCycleCapacityInput(nextCycleCapacityInput);
+          setAdmissionFrequencyHistory(relevantCycles.map(c=>({professional_id:String(c.professional_id),unit_id:String(c.unit_id),status:String(c.status),frequency:String(c.frequency||"")})));
           setQueueDemandRows(nextQueueReadStatus === "available" ? queueDemand : []);
           setQueueReadStatus(nextQueueReadStatus);
           setQueueWarning(nextQueueWarning);
@@ -877,7 +880,7 @@ export default function TreatmentCapacityOverview({ onCreateFromSimulation }: Pr
       ) : snapshot ? (
         <>
           {cycleCapacityInput && hasPermission("tratamento","can_view") && <TreatmentAdmissionPanel input={cycleCapacityInput} professionals={operationalProfessionals}
-            periodDays={Number(loadedPeriodDays)} loadedAt={loadedAt} disabled={isRefreshing || !!error || permissionsLoading || loadedPeriodDays !== periodDays}
+            frequencyHistory={admissionFrequencyHistory} periodDays={Number(loadedPeriodDays)} loadedAt={loadedAt} disabled={isRefreshing || !!error || permissionsLoading || loadedPeriodDays !== periodDays}
             maySeeNames={!!user && ["master","profissional","gestao","coordenador"].includes(user.role) && !permissionsLoading && hasPermission("tratamento","can_view") && hasPermission("pacientes","can_view")}
             scopeKey={JSON.stringify([user?.id,user?.role,isGlobalAdmin,unitFilter,userUnidadeId])}
             onExtendForecast={(days)=>setRequestedForecastDays(value=>Math.max(value,days))} />}
