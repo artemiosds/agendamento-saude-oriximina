@@ -56,7 +56,8 @@ vi.mock('@/components/AgendaNotificacoes', () => ({ AgendaNotificacaoIndividual:
 vi.mock('./CalendarioAgenda', () => ({ CalendarioAgenda: ({ onVisibleRangeChange }: any) => {
   useEffect(() => { onVisibleRangeChange(f.day, f.day); }, [onVisibleRangeChange]); return null;
 } }));
-vi.mock('./agenda/AgendaItemCard', () => ({ default: ({ ag, onStatusChange, onDeleteInit, onOpenEdit }: any) => <div>
+vi.mock('./agenda/AgendaItemCard', () => ({ default: ({ ag, onStatusChange, onDeleteInit, onOpenEdit,queuePosition }: any) => <div>
+  {queuePosition&&<output data-testid={"position-"+ag.id}>{queuePosition.present}/{queuePosition.presentTotal}:{queuePosition.ready??"-"}/{queuePosition.readyTotal}</output>}
   <button onClick={() => onDeleteInit(ag)}>Excluir teste</button>
   <button onClick={() => onOpenEdit(ag)}>Editar teste</button>
   <output data-testid="status">{ag.status}</output>
@@ -425,4 +426,26 @@ it("Agenda mantém todos os agendamentos no padrão, filtra apenas espera e pres
  fireEvent.click(screen.getByRole("button",{name:/Prioridade/}));
  expect(screen.getAllByTestId("status")).toHaveLength(4);
  expect(f.rpc).not.toHaveBeenCalled();expect(f.update).not.toHaveBeenCalled();expect(f.updateQueue).not.toHaveBeenCalled();
+});
+
+it("profissional abre em Aptos, mantém seleção manual, e posições não mudam ao filtrar",async()=>{
+ const oldUser=f.user;
+ try{
+  f.user={...oldUser,id:"prof1",role:"profissional",usuario:"profissional"};
+  const base=f.rows[0];
+  f.rows=[{...base,status:"apto_atendimento"},{...base,id:"ag2",pacienteId:"p2",pacienteNome:"IDOSO TESTE",status:"apto_atendimento"},{...base,id:"ag3",pacienteId:"p3",pacienteNome:"RISCO TESTE",status:"aguardando_triagem"},{...base,id:"ag4",pacienteId:"p4",pacienteNome:"EM ANDAMENTO",status:"em_atendimento"}];
+  f.patients=[...f.patients,...["p2","p3","p4"].map((id,i)=>({id,nome:["IDOSO TESTE","RISCO TESTE","EM ANDAMENTO"][i],criadoEm:"",cpf:"",cns:""}))];
+  f.hydrate.mockResolvedValue(f.patients);
+  renderAgenda();
+  await waitFor(()=>expect(screen.getAllByTestId("status")).toHaveLength(2));
+  const chip=screen.getByRole("button",{name:/^Aptos \(/});expect(chip).toHaveAttribute("aria-pressed","true");
+  const position=await screen.findByTestId("position-ag1");const original=position.textContent;
+  fireEvent.click(screen.getByRole("button",{name:/Normal \/ Chegada/}));
+  expect(screen.getByTestId("position-ag1").textContent).toBe(original);
+  fireEvent.click(screen.getByRole("button",{name:"Ver em andamento"}));
+  expect(screen.getByTestId("status")).toHaveTextContent("em_atendimento");
+  fireEvent.click(screen.getByRole("button",{name:/^Aptos \(/}));
+  expect(screen.getByTestId("position-ag1").textContent).toBe(original);
+  expect(f.rpc).not.toHaveBeenCalled();expect(f.update).not.toHaveBeenCalled();
+ }finally{f.user=oldUser;}
 });

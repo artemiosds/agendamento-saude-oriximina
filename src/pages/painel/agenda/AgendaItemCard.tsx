@@ -44,10 +44,12 @@ import PassaporteClinico from "@/components/prontuario/PassaporteClinico";
 
 import FilaPriorityMarkers from "@/components/FilaPriorityMarkers";
 import type {QueueViewInfo} from "@/lib/queueViewFilter";
+import type {AgendaQueuePosition} from "@/lib/agendaQueuePosition";
 
 export interface AgendaItemCardProps {
   queueViewInfo?:QueueViewInfo;
   queueViewPosition?:number;
+  queuePosition?:AgendaQueuePosition;
   onOverlayChange?: (id: string, open: boolean) => void;
   ag: any;
   showMorningDivider: boolean;
@@ -109,7 +111,7 @@ const AgendaItemCardBase: React.FC<AgendaItemCardProps> = ({
   salaChamadaPadrao,
   lastAppt,
   triageRisco,
-  queueViewInfo,queueViewPosition,
+  queueViewInfo,queueViewPosition,queuePosition,
   iniciadoEm,
   displayStatus,
   displayStatusLabel,
@@ -253,6 +255,7 @@ const AgendaItemCardBase: React.FC<AgendaItemCardProps> = ({
           </TooltipProvider>
           {canViewClinical && ag.pacienteId && <PassaporteClinico patientId={ag.pacienteId} professionalId={user.id} profession={user.profissao || ""} enabled onOpenChange={open => onOverlayChange?.(ag.id, open)} />}
           <p className="text-sm text-muted-foreground">{ag.profissionalNome}</p>
+          {queuePosition&&<div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs" title="Estimativa dinâmica da fila de hoje deste profissional nesta unidade, não alterada pelos filtros. A prioridade clínica pode alterar a ordem."><span className="inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary/5 px-2 py-1 text-primary font-semibold tabular-nums">{queuePosition.present}º de {queuePosition.presentTotal} presentes</span>{queuePosition.ready!==null&&<span className="rounded-md border border-emerald-500/40 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 px-2 py-1 font-semibold tabular-nums">{queuePosition.ready}º de {queuePosition.readyTotal} aptos</span>}<span className="text-[10px] text-muted-foreground">{queuePosition.partial?"Estimativa · dados a conferir":"Posição estimada"}</span></div>}
             {lastAppt && isProfissional && (
               <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">
                 📋 Último: {new Date(lastAppt.data + "T12:00:00").toLocaleDateString("pt-BR")} —{" "}

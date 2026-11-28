@@ -12,6 +12,7 @@ import PatientRegistrationBoundary from '@/components/agenda/PatientRegistration
 import TriageReconciliationPanel from "@/components/TriageReconciliationPanel";
 import { confirmCareArrival } from "@/services/careFlowService";
 import FilaPrioridadeToggle from "@/components/FilaPrioridadeToggle";
+import {agendaDefaultStatus,buildAgendaQueuePositions,AGENDA_APTO_STATUSES} from "@/lib/agendaQueuePosition";
 import {buildQueueView,clinicalRiskWeight,mergeQueuePatient,type QueueViewInfo,type QueueViewMode,WAITING_AGENDA_STATUSES} from "@/lib/queueViewFilter";
 import {useQueueViewMetadata} from "@/hooks/useQueueViewMetadata";
 import React, { useState, useMemo, useCallback, useEffect } from "react";
@@ -172,7 +173,7 @@ const STATUS_FILTER_GROUPS: Record<string, string[]> = {
   chegada_confirmada: ["confirmado_chegada", "chegada_confirmada"],
   aguardando_triagem: ["aguardando_triagem"],
   triagem_concluida: ["triagem_concluida"],
-  apto_atendimento: ["apto_atendimento", "apto", "aguardando_atendimento", "aguardando_profissional"],
+  apto_atendimento: [...AGENDA_APTO_STATUSES],
   em_atendimento: ["em_atendimento"],
   concluido: ["concluido", "finalizado", "atendido", "atendimento_encerrado", "prontuario_finalizado"],
   faltou: ["faltou", "falta"],
@@ -652,7 +653,12 @@ const Agenda: React.FC = () => {
 
   // BUSCA na agenda
   const [searchTerm, setSearchTerm] = useState("");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
+  // Default only on entry/date/profile change. A manual selection wins until the scope changes.
+  const statusScope=JSON.stringify([user?.id,user?.role,user?.unidadeId,selectedDate,quickPatientId||""]);
+  const [statusSelection,setStatusSelection]=useState<{scope:string;value:string}|null>(null);
+  const statusFilter=statusSelection?.scope===statusScope?statusSelection.value:agendaDefaultStatus(user?.role,selectedDate,todayLocalStr(),!!quickPatientId);
+  const setStatusFilter=useCallback((value:string)=>setStatusSelection({scope:statusScope,value}),[statusScope]);
+  useEffect(()=>setStatusSelection(prev=>prev?.scope===statusScope?prev:null),[statusScope]);
   const [turnoFilter, setTurnoFilter] = useState<string>("all");
   const [tipoFilter, setTipoFilter] = useState<string>("all");
   const deferredSearchTerm = React.useDeferredValue(searchTerm.trim().toLowerCase());
@@ -1121,6 +1127,7 @@ const Agenda: React.FC = () => {
   const queueView=useMemo(()=>buildQueueView(filtered,queueInfo,activeQueueMode),[filtered,queueInfo,activeQueueMode]);
   const queueUrgency=useMemo(()=>buildQueueView(queueWaiting,queueInfo,"all").counts,[queueWaiting,queueInfo]);
   const visibleAgenda=activeQueueMode==="all"?filtered:queueView.items;
+  const queuePositions=useMemo(()=>buildAgendaQueuePositions(queueWaiting,queueInfo,queueToday&&dayReady&&!retainingDaySnapshot&&queueMetadata.complete&&!!user&&can("agenda","can_view"),selectedDate),[queueWaiting,queueInfo,queueToday,dayReady,retainingDaySnapshot,queueMetadata.complete,user,can,selectedDate]);
 
   const filteredPacienteKey = React.useMemo(
     () => [...new Set(filtered.map((f) => f.pacienteId))].sort().join(","),
@@ -3662,6 +3669,7 @@ const Agenda: React.FC = () => {
                 <button
                   key={chip.value}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => setStatusFilter(chip.value)}
                   className={cn(
                     "px-3 py-1 rounded-full text-xs font-medium border transition-colors",
@@ -3676,6 +3684,7 @@ const Agenda: React.FC = () => {
             })}
           </div>}
 
+          {isProfissional&&queueToday&&statusFilter!=="em_atendimento"&&(statusCounts.byGroup.em_atendimento||0)>0&&<div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/5 p-2 text-xs"><span><strong>{statusCounts.byGroup.em_atendimento}</strong> atendimento(s) em andamento — retome quando necessário.</span><Button type="button" size="sm" variant="outline" onClick={()=>{setQueueMode("all");setStatusFilter("em_atendimento");}}>Ver em andamento</Button></div>}
           {/* Slot availability summary for selected professional */}
           {(isProfissional || filterProf !== "all") && (
             <div className="max-w-[1100px] mx-auto w-full">
@@ -3739,6 +3748,7 @@ const Agenda: React.FC = () => {
           )}
 
           {queueToday&&(dayListState==="results"||dayListState==="empty")&&<FilaPrioridadeToggle agenda mode={activeQueueMode} onChange={setQueueMode} counts={queueView.counts} ready={queueMetadata.complete} urgent={queueUrgency.urgent} emergency={queueUrgency.emergency} yellow={queueUrgency.yellow}/>}
+          {queueToday&&queueWaiting.length>0&&<p className="text-[11px] text-muted-foreground">{queuePositions.size?"Posição estimada na fila do profissional e unidade, calculada antes dos filtros de busca, status e prioridade. Pode mudar por risco, prioridade ou novas chegadas; não é promessa de chamada.":"Posições em conferência — aguardando dados completos da fila."}</p>}
           {queueToday&&activeQueueMode!=="all"&&<p className="text-xs text-muted-foreground">Exibindo somente a fila selecionada. A impressão, o radar e a grade completa mantêm os filtros originais da Agenda.</p>}
           <div className={`space-y-2 ${visibleAgenda.length > 50 ? 'perf-dense' : ''}`}>
 
@@ -3754,12 +3764,15 @@ const Agenda: React.FC = () => {
               <Card className="shadow-card border-0">
                 <CardContent className="p-8 text-center">
                   <p className="text-muted-foreground mb-3">
-                    {quickPatientId
+                    {statusFilter==="apto_atendimento"&&isProfissional&&queueToday
+                      ? "Nenhum paciente apto para atendimento neste recorte. Você pode consultar a Agenda completa."
+                      : quickPatientId
                       ? "Nenhum agendamento deste paciente na data selecionada com os filtros atuais."
                       : isProfissional
                       ? "Nenhum paciente confirmado pela recepção para esta data."
                       : "Nenhum agendamento para esta data."}
                   </p>
+                  {isProfissional&&statusFilter!=="all"&&<Button variant="outline" onClick={()=>{setQueueMode("all");setStatusFilter("all");}}>Ver todos os agendamentos</Button>}
                   {!isProfissional && (
                     <Button variant="outline" onClick={() => setDialogOpen(true)}>
                       <Plus className="w-4 h-4 mr-2" /> Novo Agendamento
@@ -3787,6 +3800,7 @@ const Agenda: React.FC = () => {
                     triageRisco={triageMap[ag.id]?.risco}
                     queueViewInfo={queueMetadata.complete&&queueWaitingIds.has(ag.id)?queueInfo(ag):undefined}
                     queueViewPosition={activeQueueMode==="all"?undefined:idx+1}
+                    queuePosition={queuePositions.get(ag.id)}
                     iniciadoEm={agendamentosRaw[ag.id]?.iniciado_em ?? null}
                     displayStatus={displayStatus}
                     displayStatusLabel={statusLabels[displayStatus] || ag.status}
