@@ -80,3 +80,15 @@ it("imprime todas as semanas com os mesmos números do gráfico da tela e respei
  expect(compact).not.toContain("Data sugerida</th>");
  expect(compact).not.toContain("Horário verificado</th>");
 });
+
+it("coloca o calendário resumido de inícios antes das tabelas extensas e conserva horários na versão compacta",()=>{
+ const result=buildAdmissionPlan(input,p,[],[],defaultAdmissionOptions(p.profession,30,[1,3]),0);
+ const html=renderAdmissionReport(result,"completo",{...DEFAULT_ADMISSION_REPORT_SECTIONS,sessionDetails:false});
+ expect(result.plans.length).toBeGreaterThan(0);
+ expect(html.indexOf("Novas admissões e sessões sugeridas")).toBeLessThan(html.indexOf("Mapa de vagas por dia, turno e horário"));
+ const first=result.plans[0].sessions[0];
+ expect(html).toContain(first.shift+" "+first.time);
+ const consolidated=renderConsolidatedAdmissionReport(buildAdmissionConsolidated(input,[p],[],[],30,0),30);
+ expect(consolidated).toContain("Distribuição das admissões recomendadas");
+ expect(consolidated).toContain("cenário(s) contabilizado(s)");
+});

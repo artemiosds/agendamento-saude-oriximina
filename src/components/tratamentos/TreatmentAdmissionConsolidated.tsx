@@ -69,7 +69,7 @@ export default function TreatmentAdmissionConsolidated({input,professionals,peri
   if(!result||!snapshot||disabled||printing)return;
   if(!fresh()||Date.now()-snapshot.when>120_000){toast.error("Atualize e refaça a análise antes de imprimir.");return;}
   setPrinting(true);
-  try{await openPrintDocument("Planejamento gerencial consolidado",renderConsolidatedAdmissionReport(result,periodDays,snapshot.demand),{"Período":periodDays+" dias a partir de "+shortDate(input.today),"Grade até":shortDate(input.endDate)});}
+  try{await openPrintDocument("Planejamento gerencial consolidado",renderConsolidatedAdmissionReport(result,periodDays,snapshot.demand),{"Período":periodDays+" dias a partir de "+shortDate(input.today),"Grade carregada até":shortDate(input.endDate),"Base consultada":new Date(loadedAt).toLocaleString("pt-BR"),"Simulação":new Date(snapshot.when).toLocaleString("pt-BR")});}
   catch{toast.error("Não foi possível imprimir o consolidado.");}
   finally{setPrinting(false);}
  };
