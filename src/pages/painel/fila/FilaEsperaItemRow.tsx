@@ -28,7 +28,7 @@ import {
   CalendarClock,
   TriangleAlert,
 } from "lucide-react";
-import CondicaoBadges from "@/components/CondicaoBadges";
+import { CONDICOES_PACIENTE, hasCondicao } from "@/lib/condicoesPaciente";
 import ContactActionButton from "@/components/ContactActionButton";
 import { cn } from "@/lib/utils";
 import PassaporteClinico from "@/components/prontuario/PassaporteClinico";
@@ -54,6 +54,7 @@ export interface FilaEsperaItemRowProps {
   absenceInfo?: { date: string; reason: string; obs?: string };
   prioridadeBadgeClass: string;
   prioridadeLabelText: string;
+  legalPriorityLabels?: string[];
   statusLabelText: string;
   statusLabelClass: string;
   canManage: boolean;
@@ -90,6 +91,7 @@ const FilaEsperaItemRowBase: React.FC<FilaEsperaItemRowProps> = ({
   absenceInfo,
   prioridadeBadgeClass,
   prioridadeLabelText,
+  legalPriorityLabels = [],
   statusLabelText,
   statusLabelClass,
   canManage,
@@ -108,209 +110,97 @@ const FilaEsperaItemRowBase: React.FC<FilaEsperaItemRowProps> = ({
 }) => {
   const [removeOpen, setRemoveOpen] = React.useState(false);
   const legacyActions = f.status !== "encaixado" && f.status !== "atendido" && f.status !== "cancelado" && !isChamado;
+  const legalLabels = [...new Set([
+    ...legalPriorityLabels,
+    ...(prioridadeLabelText && prioridadeLabelText !== "Normal" && !(prioridadeLabelText === "Idoso 60+" && legalPriorityLabels.includes("Idoso 80+")) ? [prioridadeLabelText] : []),
+    ...(pacienteCondicao?.isAutista || hasCondicao(pacienteCondicao?.tipoCondicao, "tea") ? ["TEA"] : []),
+  ])];
+  const priorityText = [
+    manchesterRisco ? `${manchesterRisco.subtitle} (Manchester)` : "",
+    ...legalLabels,
+  ].filter(Boolean).join(" · ") || prioridadeLabelText || "Normal";
+  const mobilityLabels: Record<string, string> = { cadeira_rodas: "Cadeirante", acamado: "Acamado", muleta_andador: "Muleta / Andador" };
+  const conditionText = [
+    mobilityLabels[pacienteCondicao?.mobilidade || ""],
+    ...CONDICOES_PACIENTE.filter(condition => condition.value !== "tea" && hasCondicao(pacienteCondicao?.tipoCondicao, condition.value)).map(condition => `Deficiência ${condition.label.toLowerCase()}`),
+  ].filter(Boolean).join(" · ");
+  const hasDetails = !!(f.observacoes || f.descricaoClinica || f.cid || f.dataSolicitacaoOriginal || absenceInfo);
   return (
-    <Card
-      className={cn("clinical-premium min-w-0", isChamado && "ring-2 ring-primary/30")}
-      style={{
-        borderLeft: manchesterRisco
-          ? `6px solid ${manchesterRisco.color}`
-          : isActive && (f.status !== "aguardando" || reservaTime)
-            ? "6px solid hsl(var(--primary))"
-          : f.prioridade === "urgente"
-            ? "6px solid hsl(var(--destructive))"
-            : isActive && waitMin >= 30
-              ? "6px solid hsl(var(--warning))"
-              : isActive
-                ? "6px solid hsl(var(--success))"
-                : undefined,
-      }}
-    >
-      <CardContent className="p-3 flex flex-col gap-2">
-        <div className="flex items-start gap-3">
-          <div className="flex flex-col items-center gap-1 shrink-0">
-            <div
-              className={cn(
-                "w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm",
-                isActive
-                  ? `${waitBgClass} ${waitTextClass}`
-                  : "gradient-primary text-primary-foreground",
-              )}
-            >
-              {numero}
+    <Card className={cn("min-w-0 rounded-lg border bg-card shadow-none backdrop-blur-none transition-none hover:shadow-none", isChamado && "ring-1 ring-primary/40")}
+      style={{ borderLeft: manchesterRisco ? `4px solid ${manchesterRisco.color}`
+        : isActive && (f.status !== "aguardando" || reservaTime) ? "4px solid hsl(var(--primary))"
+        : f.prioridade === "urgente" ? "4px solid hsl(var(--destructive))"
+        : isActive && waitMin >= 30 ? "4px solid hsl(var(--warning))"
+        : isActive ? "4px solid hsl(var(--success))" : undefined }}>
+      <CardContent className="p-2.5 grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(9rem,.55fr)_13rem] gap-2.5 items-center">
+        <div className="flex items-start gap-2 min-w-0">
+          <span className={cn("w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs shrink-0", isActive ? `${waitBgClass} ${waitTextClass}` : "bg-muted text-muted-foreground")} aria-label={`Posição ${numero}`}>#{numero}</span>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1 min-w-0">
+              <p className="flex-1 min-w-0 text-sm font-semibold leading-tight text-foreground break-words">{pacienteNomeResolved}</p>
+              <TooltipProvider><ContactActionButton phone={pacienteTelefone} patientName={f.pacienteNome} unitName={unidadeNome} size="icon" className="shrink-0"/></TooltipProvider>
             </div>
-
-          </div>
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <p className="font-semibold text-foreground">{pacienteNomeResolved}</p>
-              {passportProfessionalId && f.pacienteId && <PassaporteClinico patientId={f.pacienteId} professionalId={passportProfessionalId} profession={passportProfession || ""} enabled />}
-              {f.origemCadastro === "demanda_reprimida" && (
-                <Badge
-                  variant="outline"
-                  className="bg-orange-500/10 text-orange-600 border-orange-500/30 text-[10px] px-1.5 py-0"
-                >
-                  <FileUp className="w-3 h-3 mr-0.5" /> DEMANDA REPRIMIDA
-                </Badge>
-              )}
-              {pacienteCondicao && <CondicaoBadges {...pacienteCondicao} />}
-              {manchesterRisco && (
-                <Badge
-                  className="text-white text-[10px] px-1.5 py-0"
-                  style={{ backgroundColor: manchesterRisco.color }}
-                >
-                  {manchesterRisco.subtitle}
-                </Badge>
-              )}
-              {isActive && (
-                <span
-                  className={cn(
-                    "inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full",
-                    waitBgClass,
-                    waitTextClass,
-                  )}
-                >
-                  <Clock className="w-3 h-3" />
-                  {`Desde entrada: ${waitLabel}`}
-                </span>
-              )}
-            </div>
-            <p className="text-sm text-muted-foreground">
-              {unidadeNome || f.setor} • {profLabel} • Entrada: {f.horaChegada}
-            </p>
-            {absenceInfo && (
-              <TooltipProvider>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full bg-destructive/10 text-destructive cursor-help mt-0.5">
-                      <TriangleAlert className="w-3 h-3" /> Falta anterior
-                    </span>
-                  </TooltipTrigger>
-                  <TooltipContent side="top" className="max-w-xs">
-                    <p className="font-semibold text-sm">Última falta: {absenceInfo.date}</p>
-                    <p className="text-sm">Motivo: {absenceInfo.reason}</p>
-                    {absenceInfo.obs && (
-                      <p className="text-sm text-muted-foreground">{absenceInfo.obs}</p>
-                    )}
-                  </TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
-            )}
-            {f.dataSolicitacaoOriginal && (
-              <p className="text-xs text-muted-foreground mt-0.5">
-                📅 Solicitação original: {f.dataSolicitacaoOriginal}
-              </p>
-            )}
-            {f.observacoes && (
-              <p className="text-xs text-muted-foreground mt-0.5">📋 {f.observacoes}</p>
-            )}
-            {f.descricaoClinica && (
-              <p className="text-xs text-muted-foreground mt-0.5">🩺 {f.descricaoClinica}</p>
-            )}
-            {f.cid && <p className="text-xs text-muted-foreground mt-0.5">CID: {f.cid}</p>}
-            {isChamado && reservaTime && !reservaTime.expired && reservaTime.slot && (
-              <div className="flex items-center gap-1 mt-1 text-xs font-medium text-primary">
-                <Timer className="w-3 h-3" />
-                Reserva: {reservaTime.minutes}:{String(reservaTime.seconds).padStart(2, "0")}{" "}
-                restantes — Vaga: {reservaTime.slot.hora} com {reservaTime.slot.profissionalNome}
+            <p className="text-xs text-muted-foreground truncate" title={unidadeNome || f.setor}>{unidadeNome || f.setor}</p>
+            <p className="text-xs text-muted-foreground truncate" title={profLabel}>{profLabel}</p>
+            {hasDetails && <details className="mt-1 text-xs">
+              <summary className="cursor-pointer text-muted-foreground">Observações e histórico{absenceInfo ? " · Falta anterior" : ""}</summary>
+              <div className="pt-1 space-y-1 text-muted-foreground break-words">
+                {absenceInfo && <div className="text-destructive"><p>Última falta: {absenceInfo.date}</p><p>Motivo: {absenceInfo.reason}</p>{absenceInfo.obs && <p>{absenceInfo.obs}</p>}</div>}
+                {f.dataSolicitacaoOriginal && <p>Solicitação original: {f.dataSolicitacaoOriginal}</p>}
+                {f.observacoes && <p>Observações: {f.observacoes}</p>}
+                {f.descricaoClinica && <p>Descrição clínica: {f.descricaoClinica}</p>}
+                {f.cid && <p>CID: {f.cid}</p>}
               </div>
-            )}
-            {isChamado && reservaTime && reservaTime.expired && (
-              <div className="flex items-center gap-1 mt-1 text-xs font-medium text-destructive">
-                <Timer className="w-3 h-3" />
-                Reserva expirada!
-              </div>
-            )}
+            </details>}
           </div>
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <ContactActionButton
-            phone={pacienteTelefone}
-            patientName={f.pacienteNome}
-            unitName={unidadeNome}
-            showLabel
-          />
-          <Badge className={cn("shrink-0", prioridadeBadgeClass)}>{prioridadeLabelText}</Badge>
-          <span
-            className={cn(
-              "text-xs px-2.5 py-1 rounded-full font-medium shrink-0",
-              statusLabelClass,
-            )}
-          >
-            {statusLabelText}
-          </span>
-        </div>
-        {canManage && (
-          <div className="flex gap-1 shrink-0 flex-wrap">
-            {isChamado && reservaTime?.slot && (
-              <Button
-                size="sm"
-                variant="default"
-                className="h-8 bg-success text-success-foreground hover:bg-success/90"
-                onClick={() => onConfirmarEncaixe(f, reservaTime.slot)}
-                title="Confirmar Encaixe"
-              >
-                <CheckCircle className="w-4 h-4 mr-1" /> Confirmar
-              </Button>
-            )}
-            {isChamado && reservaTime?.slot && (
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-8"
-                onClick={() => onExpirarReserva(f, reservaTime.slot)}
-                title="Expirar Reserva / Chamar Próximo"
-              >
-                <ArrowRight className="w-4 h-4 mr-1" /> Próximo
-              </Button>
-            )}
-            {!isChamado && f.status === "aguardando" && (
-              <Button size="sm" variant="outline" className="h-8" onClick={() => onChamar(f)}>
-                <Bell className="w-4 h-4 mr-1" /> Notificar paciente
-              </Button>
-            )}
-            {legacyActions && f.status === "em_atendimento" && (
-              <Button size="sm" variant="outline" className="h-8" onClick={() => onFinalizar(f)}>
-                <CheckCircle className="w-4 h-4 mr-1" /> Finalizar fila
-              </Button>
-            )}
-            <Button size="sm" variant="outline" className="h-8" onClick={() => onDetalhes(f)}>
-              <Eye className="w-4 h-4 mr-1" /> Detalhes
-            </Button>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button type="button" variant="outline" size="sm" className="h-8" aria-label="Mais ações do paciente">
-                  <MoreVertical className="w-4 h-4 mr-1" /> Mais ações
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-56">
-                {legacyActions && <>
-                  <DropdownMenuItem onSelect={() => onIniciar(f)}><Play className="w-4 h-4 mr-2" /> Iniciar na fila</DropdownMenuItem>
-                  {f.status !== "em_atendimento" && <DropdownMenuItem onSelect={() => onFinalizar(f)}><CheckCircle className="w-4 h-4 mr-2" /> Finalizar fila</DropdownMenuItem>}
-                  <DropdownMenuItem onSelect={() => onMarcarFalta(f)}><XCircle className="w-4 h-4 mr-2" /> Marcar falta</DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => onReagendar(f)}><CalendarClock className="w-4 h-4 mr-2" /> Agendar / reagendar</DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                </>}
-                <DropdownMenuItem onSelect={() => onEditar(f)}><Pencil className="w-4 h-4 mr-2" /> Editar registro</DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem className="text-destructive" onSelect={() => setRemoveOpen(true)}><Trash2 className="w-4 h-4 mr-2" /> Remover da fila</DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <AlertDialog open={removeOpen} onOpenChange={setRemoveOpen}>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>Remover da fila?</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    Esta ação exclui o registro de {pacienteNomeResolved} da fila. Confirme somente se realmente deseja removê-lo.
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                  <AlertDialogAction onClick={() => onRemover(f)}>Remover</AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
+        <div className="min-w-0 space-y-1 text-xs">
+          <Badge variant="outline" className={cn("max-w-full whitespace-normal text-[11px] leading-tight border bg-muted/30 text-foreground", !manchesterRisco && prioridadeBadgeClass)} title={priorityText}>
+            {manchesterRisco && <span aria-hidden="true" className="h-2 w-2 rounded-full shrink-0 mr-1" style={{backgroundColor:manchesterRisco.color}}/>}{priorityText}
+          </Badge>
+          <p className={cn("text-[11px] font-medium", statusLabelClass, "bg-transparent p-0")}>{statusLabelText}</p>
+          {isActive && <p className="flex items-center gap-1 text-muted-foreground" title={`Entrada: ${f.horaChegada} · Tempo de espera não equivale a risco clínico`}><Clock className="w-3 h-3 shrink-0"/>Aguardando há {waitLabel}</p>}
+          {conditionText && <p className="text-[11px] text-foreground">{conditionText}</p>}
+          <div className="flex flex-wrap items-center gap-1">
+            {passportProfessionalId && f.pacienteId && <PassaporteClinico patientId={f.pacienteId} professionalId={passportProfessionalId} profession={passportProfession || ""} enabled/>}
+            {f.origemCadastro === "demanda_reprimida" && <span className="inline-flex gap-1 items-center text-[11px] text-muted-foreground"><FileUp className="w-3 h-3"/>Demanda reprimida</span>}
           </div>
-        )}
+        </div>
+        <div className="min-w-0 flex flex-col gap-1.5 md:items-stretch">
+          {isChamado && reservaTime && <div className={cn("text-xs font-medium", reservaTime.expired ? "text-destructive" : "text-primary")}>
+            <span className="inline-flex items-center gap-1 tabular-nums"><Timer className="w-3.5 h-3.5"/>{reservaTime.expired ? "Reserva expirada" : `Reserva: ${String(reservaTime.minutes).padStart(2,"0")}:${String(reservaTime.seconds).padStart(2,"0")}`}</span>
+            {reservaTime.slot && <p className="text-[11px] text-muted-foreground truncate" title={`${reservaTime.slot.hora} · ${reservaTime.slot.profissionalNome}`}>Vaga: {reservaTime.slot.hora} · {reservaTime.slot.profissionalNome}</p>}
+          </div>}
+          {canManage && <>
+            {isChamado && reservaTime?.slot && <div className="flex flex-col gap-1.5">
+              <Button type="button" size="sm" className="h-8 bg-success text-success-foreground hover:bg-success/90" disabled={!!reservaTime.expired} onClick={()=>onConfirmarEncaixe(f,reservaTime.slot)} title="Confirmar Encaixe"><CheckCircle className="w-3.5 h-3.5 mr-1"/>Confirmar Encaixe</Button>
+            </div>}
+            {!isChamado && f.status === "aguardando" && !reservaTime?.slot && <Button type="button" size="sm" variant="outline" className="h-8 border-primary/50 text-primary hover:bg-primary/10" onClick={()=>onReagendar(f)}><CalendarClock className="w-3.5 h-3.5 mr-1"/>Encaixar / Agendar</Button>}
+            <div className="flex items-center gap-1.5 md:justify-end">
+              {isChamado && reservaTime?.slot && <Button type="button" size="sm" variant="outline" className="h-8 flex-1" onClick={()=>onExpirarReserva(f,reservaTime.slot)} title="Expirar Reserva / Chamar Próximo"><ArrowRight className="w-3.5 h-3.5 mr-1"/>Próximo</Button>}
+              {!isChamado && f.status === "aguardando" && <Button type="button" size="sm" variant="outline" className="h-8 flex-1" onClick={()=>onChamar(f)} title="Registrar chamada e notificar paciente"><Bell className="w-3.5 h-3.5 mr-1"/>Chamar</Button>}
+              <DropdownMenu><DropdownMenuTrigger asChild><Button type="button" variant="outline" size="icon" className="h-8 w-8 shrink-0" aria-label="Mais ações do paciente" title="Mais ações"><MoreVertical className="w-4 h-4"/></Button></DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-56">
+                  {legacyActions && <>
+                    <DropdownMenuItem onSelect={()=>onIniciar(f)}><Play className="w-4 h-4 mr-2"/>Iniciar na fila</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={()=>onFinalizar(f)}><CheckCircle className="w-4 h-4 mr-2"/>Finalizar fila</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={()=>onMarcarFalta(f)}><XCircle className="w-4 h-4 mr-2"/>Marcar falta</DropdownMenuItem>
+                    {(f.status !== "aguardando" || !!reservaTime?.slot) && <DropdownMenuItem onSelect={()=>onReagendar(f)}><CalendarClock className="w-4 h-4 mr-2"/>Agendar / reagendar</DropdownMenuItem>}
+                    <DropdownMenuSeparator/>
+                  </>}
+                  <DropdownMenuItem onSelect={()=>onDetalhes(f)}><Eye className="w-4 h-4 mr-2"/>Ver detalhes da ficha</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={()=>onEditar(f)}><Pencil className="w-4 h-4 mr-2"/>Editar registro</DropdownMenuItem>
+                  <DropdownMenuSeparator/>
+                  <DropdownMenuItem className="text-destructive" onSelect={()=>setRemoveOpen(true)}><Trash2 className="w-4 h-4 mr-2"/>Remover da fila</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+            <AlertDialog open={removeOpen} onOpenChange={setRemoveOpen}><AlertDialogContent>
+              <AlertDialogHeader><AlertDialogTitle>Remover da fila?</AlertDialogTitle><AlertDialogDescription>Esta ação exclui o registro de {pacienteNomeResolved} da fila. Confirme somente se realmente deseja removê-lo.</AlertDialogDescription></AlertDialogHeader>
+              <AlertDialogFooter><AlertDialogCancel>Cancelar</AlertDialogCancel><AlertDialogAction onClick={()=>onRemover(f)}>Remover</AlertDialogAction></AlertDialogFooter>
+            </AlertDialogContent></AlertDialog>
+          </>}
+        </div>
       </CardContent>
     </Card>
   );

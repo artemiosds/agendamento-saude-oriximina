@@ -491,14 +491,15 @@ const FilaEspera: React.FC = () => {
   // Reuse the authorized, locally loaded queue for filters and counters.
   const scopedFila = useMemo(() => {
     const query = debouncedSearchQuery.toLowerCase().trim();
+    const cpfQuery = /^[\d.\s-]+$/.test(query) ? query.replace(/\D/g, "") : "";
     return fila
-      .filter((f) => !query || resolvePaciente(f.pacienteId, f.pacienteNome).toLowerCase().includes(query))
+      .filter((f) => !query || resolvePaciente(f.pacienteId, f.pacienteNome).toLowerCase().includes(query) || !!cpfQuery && String(pacienteMap.get(f.pacienteId)?.cpf || "").replace(/\D/g, "").includes(cpfQuery))
       .filter((f) => !(user?.unidadeId && user?.usuario !== "admin.sms") || f.unidadeId === user?.unidadeId)
       .filter((f) => filterUnidade === "all" || f.unidadeId === filterUnidade)
       .filter((f) => filterProf === "all" || f.profissionalId === filterProf)
       .filter((f) => filterEspecialidade === "all" || (!f.profissionalId && !!f.especialidadeDestino
         && (filterEspecialidade === "open" || f.especialidadeDestino === filterEspecialidade)));
-  }, [fila, debouncedSearchQuery, resolvePaciente, user?.unidadeId, user?.usuario, filterUnidade, filterProf, filterEspecialidade]);
+  }, [fila, debouncedSearchQuery, resolvePaciente, pacienteMap, user?.unidadeId, user?.usuario, filterUnidade, filterProf, filterEspecialidade]);
 
   const filteredFila = useMemo(() => {
     const keys = new Map(scopedFila.map((f) => {
@@ -547,6 +548,7 @@ const FilaEspera: React.FC = () => {
     return counts;
   }, [scopedFila]);
 
+  const advancedFilterCount = [filterUnidade, filterProf, filterEspecialidade, filterStatus].filter(value => value !== "all").length + Number(sortField !== "prioridade");
   const activeFilterCount = [filterUnidade, filterProf, filterEspecialidade, filterStatus]
     .filter((value) => value !== "all").length + Number(!!searchQuery.trim()) + Number(sortField !== "prioridade");
   const clearFilters = () => {
@@ -1284,21 +1286,20 @@ const FilaEspera: React.FC = () => {
 
 
   return (
-    <div className="space-y-3 min-w-0">
-      <header className="clinical-hub-hero flex flex-wrap items-center gap-3">
-        <span className="clinical-patient-avatar flex items-center justify-center shrink-0" aria-hidden="true"><Users className="w-5 h-5" /></span>
+    <div className="operational-compact space-y-2 min-w-0">
+      <header className="rounded-lg border bg-card p-3 flex flex-wrap items-center gap-2">
+        <span className="h-8 w-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0" aria-hidden="true"><Users className="w-5 h-5" /></span>
         <div className="flex-1 min-w-[9rem]">
-          <p className="clinical-hub-eyebrow">Regulação e acesso assistencial</p>
-          <h1 className="clinical-hub-name text-xl font-bold font-display">Fila de Espera</h1>
-          <p className="clinical-patient-sub text-xs mt-1">Demanda, oferta de vagas e acompanhamento da fila.</p>
+          <h1 className="text-lg font-bold font-display text-foreground">Fila de Espera</h1>
+          <p className="text-muted-foreground text-xs">Demanda, oferta de vagas e acompanhamento da fila.</p>
         </div>
-        <div className="flex gap-2 flex-wrap w-full xl:w-auto xl:justify-end">
+        <div className="flex gap-1.5 flex-wrap sm:justify-end">
           {canManage && (
             <>
               <Button
                 type="button"
                 variant="outline"
-                className="h-auto min-h-10 flex-1 xl:flex-none whitespace-normal border-white/40 bg-[#19465e] text-white hover:bg-[#245b70] hover:text-white shadow-none focus-visible:ring-white focus-visible:ring-offset-0"
+                className="h-8 text-xs text-foreground"
                 onClick={() => {
                   setImportForm({
                     nome: "",
@@ -1332,7 +1333,7 @@ const FilaEspera: React.FC = () => {
               <Button
                 type="button"
                 variant="outline"
-                className="h-auto min-h-10 flex-1 xl:flex-none whitespace-normal border-white/40 bg-[#19465e] text-white hover:bg-[#245b70] hover:text-white shadow-none focus-visible:ring-white focus-visible:ring-offset-0"
+                className="h-8 text-xs text-foreground"
                 onClick={() => {
                   setManualSlot({ data: "", hora: "", profissionalId: "", unidadeId: "" });
                   setManualCallDialog(true);
@@ -1341,7 +1342,7 @@ const FilaEspera: React.FC = () => {
                 <ArrowRight className="w-4 h-4 mr-2" />
                 Ofertar próxima vaga
               </Button>
-              <Button type="button" onClick={openNew} className="clinical-hub-new h-auto min-h-10 flex-1 xl:flex-none whitespace-normal font-semibold">
+              <Button type="button" onClick={openNew} className="h-8 text-xs font-semibold">
                 <UserPlus className="w-4 h-4 mr-2" />
                 Adicionar à Fila
               </Button>
@@ -1350,40 +1351,36 @@ const FilaEspera: React.FC = () => {
         </div>
       </header>
 
-      <section aria-label="Indicadores da fila" className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+      <section aria-label="Indicadores da fila" className="flex flex-wrap items-center gap-1 rounded-lg border bg-card p-1">
         {[
-          { status: "all", label: "Todos os registros", count: scopedFila.length },
-          { status: "aguardando", label: "Aguardando (fila)", count: statusCounts.aguardando || 0 },
+          { status: "all", label: "Todos", count: scopedFila.length },
+          { status: "aguardando", label: "Aguardando", count: statusCounts.aguardando || 0 },
           { status: "chamado", label: "Chamados", count: statusCounts.chamado || 0 },
           { status: "em_atendimento", label: "Em atendimento", count: statusCounts.em_atendimento || 0 },
         ].map((item) => (
           <button key={item.status} type="button" aria-pressed={filterStatus === item.status}
             onClick={() => setFilterStatus(item.status)}
-            className={cn("clinical-premium text-left p-3 min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-              filterStatus === item.status && "ring-2 ring-primary/60")}>
-            <span className="block text-xs font-semibold clinical-field-label">{item.label}</span>
-            <span className="block text-2xl font-bold tabular-nums text-[var(--cp-blue)]">{item.count}</span>
-            <span className="block text-xs clinical-field-label">Filtrar registros</span>
+            className={cn("flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs min-w-[7rem] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+              filterStatus === item.status && "bg-primary/10 text-primary font-semibold")}>
+            <span>{item.label}:</span>
+            <strong className="tabular-nums">{item.count}</strong>
           </button>
         ))}
       </section>
-      <p className="text-xs text-muted-foreground">Indicadores do recorte selecionado. Tempo de espera não equivale a risco clínico.</p>
 
-      <section aria-label="Filtros da fila" className="clinical-premium p-3 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-bold">Filtros da fila {activeFilterCount > 0 && <span className="text-muted-foreground font-normal">({activeFilterCount} ativos)</span>}</h2>
-          <Button type="button" variant="ghost" size="sm" onClick={clearFilters} disabled={activeFilterCount === 0}>Limpar filtros</Button>
-        </div>
+      <section aria-label="Filtros da fila" className="rounded-lg border bg-card p-2 space-y-2">
       <div className="relative">
-        <Search className="absolute z-10 pointer-events-none left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--cp-muted)]" aria-hidden="true" />
+        <Search className="absolute z-10 pointer-events-none left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" aria-hidden="true" />
         <Input
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Pesquisar paciente pelo nome..."
-          aria-label="Pesquisar paciente pelo nome"
+          placeholder="Pesquisar paciente por nome ou CPF..."
+          aria-label="Pesquisar paciente por nome ou CPF"
           className="pl-9 bg-background backdrop-blur-none placeholder:text-muted-foreground"
         />
       </div>
+      <details>
+        <summary className="cursor-pointer text-xs font-semibold text-primary py-1">Filtros Avançados ({advancedFilterCount} ativos)</summary>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)] items-end gap-3">
         <div className="space-y-1 min-w-0"><Label htmlFor="fila-unidade" className="text-xs font-semibold clinical-field-label">Unidade de saúde</Label>
         <Select value={filterUnidade} onValueChange={setFilterUnidade}>
@@ -1466,7 +1463,11 @@ const FilaEspera: React.FC = () => {
           </SelectContent>
         </Select></div>
       </div>
-      <p className="text-xs text-muted-foreground">{filteredFila.length} registro(s) no recorte atual. O seletor consulta apenas os registros carregados pela fila.</p>
+      </details>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[11px] text-muted-foreground">{filteredFila.length} registro(s) no recorte. Tempo de espera não equivale a risco clínico.</p>
+        {activeFilterCount > 0 && <Button type="button" variant="ghost" size="sm" className="h-7 text-xs" onClick={clearFilters}>Limpar filtros ({activeFilterCount})</Button>}
+      </div>
       </section>
 
       {/* Manual Call Dialog */}
@@ -2292,6 +2293,13 @@ const FilaEspera: React.FC = () => {
                 absenceInfo={absenceHistory[f.pacienteId]}
                 prioridadeBadgeClass={prioridadeColors[f.prioridade] || prioridadeColors.normal}
                 prioridadeLabelText={prioridadeLabel[f.prioridade] || f.prioridade}
+                legalPriorityLabels={(() => {
+                  const patient = pacienteMap.get(f.pacienteId);
+                  const key = legalPriorityKey(patient, triageByFilaId[f.id]?.tea);
+                  return [key.age !== null && key.age >= 80 ? "Idoso 80+" : key.age !== null && key.age >= 60 ? "Idoso 60+" : "",
+                    patient?.isGestante ? "Gestante" : "", patient?.isPne ? "PNE" : "",
+                    patient?.isAutista || triageByFilaId[f.id]?.tea ? "TEA" : ""].filter(Boolean);
+                })()}
                 statusLabelText={statusInfo?.label || f.status}
                 statusLabelClass={statusInfo?.color || ""}
                 canManage={canManage}
