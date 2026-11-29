@@ -197,7 +197,7 @@ export default function PainelTV() {
     const result=await anunciarMp3ComFallback(mp3Player(),txt,signal,actor?(text,s)=>requestPainelNeural(text,unidade,actor,s):null,falar,!!window.speechSynthesis&&typeof SpeechSynthesisUtterance!=="undefined");
     if(!signal.aborted)setMp3Source(result);
   };
-  useEffect(()=>{if(audioModeRef.current==="mp3"){mp3PlayerRef.current?.dispose();mp3PlayerRef.current=null;setMp3Source(null);}},[neuralActor,unidade]);
+  useEffect(()=>{if(audioModeRef.current==="mp3"){stopAudio();mp3PlayerRef.current?.dispose();mp3PlayerRef.current=null;setMp3Source(null);}},[neuralActor,unidade]);
   const alterarModoAudio = (mode: PainelAudioMode) => {
     if (queueRef.current?.busy || preparingRef.current || testandoRef.current) return;
     stopAudio(); mp3PlayerRef.current?.dispose(); mp3PlayerRef.current = null;
