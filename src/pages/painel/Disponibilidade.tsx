@@ -14,6 +14,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
+import AvailabilityWeekSummary from '@/components/AvailabilityWeekSummary';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import { Switch } from '@/components/ui/switch';
@@ -122,7 +124,10 @@ const Disponibilidade: React.FC = () => {
   const [quotaLoading, setQuotaLoading] = useState(false);
   const [quotaResultKey,setQuotaResultKey]=useState('');
   const [gradeFilter,setGradeFilter]=useState<GradeFilter>(emptyGradeFilter);
-  const [gradeLayout,setGradeLayout]=useState<'cards'|'list'>('cards');
+  const [gradeLayout,setGradeLayout]=useState<'cards'|'list'>('list');
+  const [editingDay,setEditingDay]=useState<number|null>(null);
+  const [professionalFilter,setProfessionalFilter]=useState(()=>searchParams.get('profissional')||'all');
+  useEffect(()=>{setEditingDay(null);},[dialogOpen]);
   const [managePeriod,setManagePeriod]=useState<'todos'|GradePeriod>('todos');
   const [manageProfId, setManageProfId] = useState<string | null>(null);
   const [reviewGroupKey,setReviewGroupKey]=useState<string|null>(null);
@@ -634,7 +639,7 @@ const Disponibilidade: React.FC = () => {
   const unitProfGroups=useMemo(()=>buildGradeDirectory(groups,funcionarios,unidadesVisiveis,unitId,isGlobalAdmin,userUnidadeId,todayStr),[groups,funcionarios,unidadesVisiveis,unitId,isGlobalAdmin,userUnidadeId,todayStr]);
   const summary=useMemo(()=>gradeSummary(unitProfGroups,todayStr),[unitProfGroups,todayStr]);
   const professions=useMemo(()=>[...new Set(unitProfGroups.map(([,e])=>gradeProfession(e.prof)))].sort((a,b)=>a.localeCompare(b,'pt-BR')),[unitProfGroups]);
-  const filteredProfGroups=useMemo(()=>filterGradeDirectory(unitProfGroups,unidadesVisiveis,gradeFilter,todayStr),[unitProfGroups,unidadesVisiveis,gradeFilter,todayStr]);
+  const filteredProfGroups=useMemo(()=>filterGradeDirectory(unitProfGroups,unidadesVisiveis,gradeFilter,todayStr).filter(([id])=>professionalFilter==='all'||id===professionalFilter),[unitProfGroups,unidadesVisiveis,gradeFilter,todayStr,professionalFilter]);
   const manageProfData=directoryReady&&manageProfId?unitProfGroups.find(([id])=>id===manageProfId):undefined;
   const selectMetric=(metric:GradeMetric)=>setGradeFilter({...emptyGradeFilter,metric});
   const periodBadge=(period:GradePeriod)=><Badge variant="outline" className={cn('text-[10px]',period==='vigente'&&'text-emerald-700 dark:text-emerald-300',period==='invalido'&&'text-destructive')}>{periodLabels[period]}</Badge>;
@@ -669,7 +674,7 @@ const Disponibilidade: React.FC = () => {
   };
 
   return (
-    <div className="clinical-hub space-y-3 animate-fade-in min-w-0">
+    <div className="operational-compact clinical-hub space-y-3 animate-fade-in min-w-0">
       <header className="clinical-hub-hero flex flex-wrap items-center gap-3">
         <span className="clinical-patient-avatar flex items-center justify-center shrink-0"><CalendarClock className="w-5 h-5" aria-hidden="true"/></span>
         <div className="flex-1 min-w-[9rem]">
@@ -694,10 +699,13 @@ const Disponibilidade: React.FC = () => {
       <TabsContent value="escala"><Escala /></TabsContent><TabsContent value="grade" className="space-y-3">
       {/* Search */}
       {!configLoaded&&<div role={configError?'alert':'status'} className="text-sm text-muted-foreground">{configError?'Não foi possível confirmar a configuração. Use Atualizar antes de editar horários.':'Carregando configuração de horários...'}</div>}
-      {isGlobalAdmin && <UnitScopeNavigator units={unidadesVisiveis} value={unitId} onChange={setUnitId} />}
+      <div className="flex flex-col sm:flex-row gap-2" aria-label="Seleção operacional">
+        <Select value={professionalFilter} onValueChange={setProfessionalFilter}><SelectTrigger className="flex-1" aria-label="Selecionar profissional"><SelectValue placeholder="Todos os profissionais"/></SelectTrigger><SelectContent><SelectItem value="all">Todos os profissionais</SelectItem>{unitProfGroups.map(([id,data])=><SelectItem key={id} value={id}>{data.prof?.nome||'Cadastro a conferir'}</SelectItem>)}</SelectContent></Select>
+        {isGlobalAdmin&&<Select value={unitId} onValueChange={value=>{setUnitId(value);setProfessionalFilter('all');}}><SelectTrigger className="sm:w-72" aria-label="Selecionar unidade"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">Todas as unidades</SelectItem>{unidadesVisiveis.map(u=><SelectItem key={u.id} value={u.id}>{u.nome}</SelectItem>)}</SelectContent></Select>}
+      </div>
       {directoryState!=='ready'&&<div role={directoryState==='error'?'alert':'status'} className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">{directoryState==='error'?'Não foi possível confirmar os cadastros e horários.':'Carregando profissionais e períodos...'}{directoryState==='error'&&<Button size="sm" variant="outline" onClick={retryDirectory}>Tentar novamente</Button>}</div>}
       {directoryReady&&<>
-        <section className="grid grid-cols-1 min-[380px]:grid-cols-2 xl:grid-cols-5 gap-2" aria-label="Indicadores de disponibilidade">
+        <section className="operational-metrics grid grid-cols-1 min-[380px]:grid-cols-2 sm:grid-cols-5 gap-2" aria-label="Indicadores de disponibilidade">
           {[
             {metric:'ativos' as const,label:'Profissionais ativos',value:summary.ativos,Icon:Users,tone:'blue',note:'Na seleção de unidades'},
             {metric:'vigentes' as const,label:'Com grade vigente',value:summary.vigentes,Icon:CalendarCheck,tone:'teal',note:'Profissionais ativos'},
@@ -731,7 +739,7 @@ const Disponibilidade: React.FC = () => {
 
       {/* Dialog (add/edit) */}
       <Dialog open={dialogOpen} onOpenChange={v => { if (!gradeWriteInFlight.current) setDialogOpen(v); }}>
-        <DialogContent className="w-[calc(100vw-1rem)] max-w-4xl gap-3 max-h-[90dvh] overflow-y-auto">
+        <DialogContent className="operational-compact w-[calc(100vw-1rem)] max-w-4xl gap-3 max-h-[90dvh] overflow-y-auto">
           <DialogHeader className="clinical-hub-hero text-left pr-9">
             <div className="flex gap-3 items-start"><span className="clinical-patient-avatar flex items-center justify-center shrink-0"><Settings2 className="w-5 h-5" aria-hidden="true"/></span><div className="min-w-0"><p className="clinical-hub-eyebrow">Gestão de horários</p><DialogTitle className="clinical-hub-name font-display">{renewal?'Renovar':isEditing ? 'Editar' : 'Configurar'} Disponibilidade</DialogTitle><p className="clinical-patient-sub text-xs mt-1">Grade de atendimento profissional · {renewal?'Novo período a partir de uma grade anterior':isEditing?'Edição de período':'Novo período'}</p></div></div>
           </DialogHeader>
@@ -814,22 +822,26 @@ const Disponibilidade: React.FC = () => {
             </div>
 
             </section>
-            <section className="clinical-premium p-3 space-y-2 text-sm" role="status">
+            <details className="rounded-lg border p-3 text-sm"><summary className="cursor-pointer font-semibold">Cotas externas e limites</summary><div className="pt-2 space-y-2" role="status">
               <h3 className="triage-section-title"><ShieldCheck className="w-4 h-4"/>Cotas externas</h3>
               <Label htmlFor="external-quota-reservation">Total cadastrado das cotas ativas que intersectam o período</Label>
               <Input id="external-quota-reservation" className="mt-1 max-w-32" readOnly value={quotaLoading&&canReviewQuotas ? 'Carregando' : confirmedQuota ?? 'Indisponível'} />
               <p className="mt-2 text-muted-foreground">{modo === 'por_hora' ? `Recepção limitada a ${form.vagasPorDia} vagas por dia` : 'Recepção limitada às vagas de cada turno abaixo'} · Cotas externas autorizadas no período: {confirmedQuota ?? 'não confirmadas'} · Master sem limite de capacidade para encaixes.</p>
               <p className="mt-1 text-xs text-muted-foreground">O total inclui cotas de data específica e limites de vários dias; não é reserva diária nem saldo de vagas. Consulte a conferência por data em Gerenciar. Ajuste as cotas em Funcionários → Profissionais Externos.</p>
-            </section>
+            </div></details>
 
-            <section className="clinical-premium p-3 space-y-2">
+            <details className="rounded-lg border p-3 space-y-2"><summary className="cursor-pointer font-semibold text-sm">Atalhos e cópia de dias</summary>
               <h3 className="triage-section-title"><Calendar className="w-4 h-4"/>Seleção rápida dos dias</h3>
               <div className="flex flex-wrap gap-1.5">{([['Segunda a sexta',WEEKDAY_PRESETS.uteis],['Fim de semana',WEEKDAY_PRESETS.fim_semana],['Todos os dias',WEEKDAY_PRESETS.todos],['Desmarcar todos',WEEKDAY_PRESETS.nenhum]] as const).map(([label,days])=><Button key={label} type="button" size="sm" variant="outline" disabled={saving} onClick={()=>applyDayPreset(days)}>{label}</Button>)}</div>
-              <div className="grid grid-cols-7 gap-1">{draftDays.map((d,index)=><div key={index} className={cn("rounded-md border p-1 text-center text-xs",d.ativo?'bg-primary/10 text-primary font-semibold':'text-muted-foreground')}>{diasSemanaLabels[index]}<span className="block text-[10px]">{d.ativo?'Ativo':'—'}</span></div>)}</div>
               <p className="text-xs text-muted-foreground">Os atalhos alteram somente o rascunho. Os dias desmarcados não serão gravados.</p>
               <div className="flex flex-wrap gap-2 items-center border-t pt-2"><Label>Copiar configuração de um dia</Label><Select value={copySource===null?'none':String(copySource)} onValueChange={v=>{if(v==='none'){setCopySource(null);setCopyTargets([]);}else copyDayConfig(Number(v));}} disabled={saving}><SelectTrigger className="w-full sm:w-44" aria-label="Dia de origem da cópia"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="none">Escolher dia</SelectItem>{draftDays.map((d,index)=><SelectItem key={index} value={String(index)} disabled={!d.ativo||(modo==='por_turno'&&!configDias[index].blocos.some(b=>b.ativo))}>{diasSemanaFull[index]}</SelectItem>)}</SelectContent></Select></div>
               {copySource!==null&&<div ref={copyPanelRef} className="clinical-inset rounded-lg border p-2 space-y-2"><p className="text-xs font-medium">Destino da cópia de {diasSemanaFull[copySource]}</p><div className="flex flex-wrap gap-1.5">{draftDays.map((_,index)=>index!==copySource&&<Button key={index} type="button" size="sm" variant={copyTargets.includes(index)?'default':'outline'} aria-pressed={copyTargets.includes(index)} disabled={saving} onClick={()=>setCopyTargets(prev=>prev.includes(index)?prev.filter(i=>i!==index):[...prev,index])}>{diasSemanaLabels[index]}</Button>)}</div><div className="flex flex-wrap gap-2"><Button type="button" size="sm" variant="outline" onClick={()=>setCopyTargets(draftDays.flatMap((d,index)=>d.ativo&&index!==copySource?[index]:[]))}>Demais ativos</Button><Button type="button" size="sm" disabled={saving||!copyTargets.length||!draftDays[copySource]?.ativo} onClick={applyCopy}><Copy className="w-3.5 h-3.5 mr-1"/>Aplicar em {copyTargets.length} dia(s)</Button><Button type="button" size="sm" variant="ghost" onClick={()=>{setCopySource(null);setCopyTargets([]);}}>Cancelar cópia</Button></div><p className="text-xs text-muted-foreground">A cópia ativa os destinos selecionados e substitui seus horários/blocos no formulário.</p></div>}
-            </section>
+            </details>
+            <AvailabilityWeekSummary days={draftDays.map((day,index)=>({
+              day:index, active:day.ativo,
+              blocks:draftSummary.days.find(d=>d.day===index)?.blocks||[],
+              error:modo==='por_hora'?dayErrors[index]:undefined,
+            }))} disabled={saving} onEdit={setEditingDay}/>
             {/* === POR HORA mode === */}
             {modo === 'por_hora' && (
               <section className="clinical-premium p-3 space-y-3 min-w-0">
@@ -866,7 +878,10 @@ const Disponibilidade: React.FC = () => {
 
                 {/* Per-day schedule grid */}
                 <div>
-                  <Label className="mb-2 block">Horário por Dia da Semana</Label>
+                  <Sheet open={editingDay!==null&&modo==='por_hora'} onOpenChange={open=>{if(!open)setEditingDay(null);}}>
+                  <SheetContent className="operational-compact w-full sm:max-w-lg overflow-y-auto">
+                    <SheetHeader><SheetTitle>Editar {diasSemanaFull[editingDay??1]}</SheetTitle><SheetDescription>Horário deste dia. A grade será gravada ao salvar a disponibilidade.</SheetDescription></SheetHeader>
+                  <Label className="my-3 block">Horário do dia</Label>
                   <div className="clinical-inset rounded-lg border border-border overflow-x-auto"><div className="min-w-[360px]">
                     <div className="grid grid-cols-[1fr_auto_1fr_1fr] gap-0 bg-muted/50 px-3 py-2 text-xs font-medium text-muted-foreground border-b border-border">
                       <span>Dia</span>
@@ -875,6 +890,7 @@ const Disponibilidade: React.FC = () => {
                       <span className="text-center">Fim</span>
                     </div>
                     {daySchedules.map((ds, i) => {
+                      if(i!==editingDay)return null;
                       const isFds = i === 0 || i === 6;
                       const error = dayErrors[i];
                       return (
@@ -918,6 +934,9 @@ const Disponibilidade: React.FC = () => {
                       );
                     })}
                   </div></div>
+                  <p className="text-xs text-muted-foreground my-3">Intervalo, duração e limite regular são parâmetros comuns da grade, disponíveis na seção de parâmetros.</p>
+                  <Button type="button" variant="outline" onClick={()=>setEditingDay(null)}>Voltar à semana</Button>
+                  </SheetContent></Sheet>
                   <p className="text-xs text-muted-foreground mt-2">{activeDaysCount} dia(s) ativo(s)</p>
                   {daySchedules.some((ds, i) => ds.ativo && (i === 0 || i === 6)) && (
                     <p className="text-xs text-orange-500 mt-1 flex items-center gap-1">⚠️ Atenção: disponibilidade em fim de semana.</p>
@@ -930,8 +949,12 @@ const Disponibilidade: React.FC = () => {
             {modo === 'por_turno' && (
               <section className="clinical-premium p-3 space-y-3 min-w-0">
                 <h3 className="triage-section-title"><CalendarClock className="w-4 h-4"/>Turnos e blocos por dia</h3>
-                <Accordion type="multiple" className="w-full border rounded-lg overflow-hidden">
+                <Sheet open={editingDay!==null&&modo==='por_turno'} onOpenChange={open=>{if(!open)setEditingDay(null);}}>
+                <SheetContent className="operational-compact w-full sm:max-w-xl overflow-y-auto">
+                  <SheetHeader><SheetTitle>Editar {diasSemanaFull[editingDay??1]}</SheetTitle><SheetDescription>Turnos e capacidade deste dia. Confirme a grade no formulário principal.</SheetDescription></SheetHeader>
+                <Accordion key={editingDay} type="multiple" defaultValue={[`dia-${editingDay}`]} className="mt-3 w-full border rounded-lg overflow-hidden">
                   {configDias.map((dia, diaIndex) => {
+                    if(diaIndex!==editingDay)return null;
                     const isFds = diaIndex === 0 || diaIndex === 6;
                     return (
                       <AccordionItem key={diaIndex} value={`dia-${diaIndex}`} className="border-b last:border-0">
@@ -1072,6 +1095,8 @@ const Disponibilidade: React.FC = () => {
                     );
                   })}
                 </Accordion>
+                <Button type="button" variant="outline" className="mt-3" onClick={()=>setEditingDay(null)}>Voltar à semana</Button>
+                </SheetContent></Sheet>
 
                 {/* Summary */}
                 <Card className="clinical-inset border border-border">

@@ -16,13 +16,14 @@ const calendar = (p = props) => <TooltipProvider><CalendarioAgenda {...p}/></Too
 const day = (n: string) => screen.getByText(n, {selector: 'span.text-sm'}).closest('button')!;
 describe('ocupação mensal independente da seleção', () => {
   it('selecionar outro dia não repete o cálculo por profissional nem consulta de intervalo', () => {
-    const checkDay = vi.fn(() => true);
-    const p = {...props, disponibilidades: [{...props.disponibilidades[0], diasSemana: {includes: checkDay}}]};
-    const view = render(calendar(p as typeof props));
+    const weekdays = [0,1,2,3,4,5,6];
+    const checkDay = vi.spyOn(weekdays, 'includes');
+    const p = {...props, disponibilidades: [{...props.disponibilidades[0], diasSemana: weekdays}]};
+    const view = render(calendar(p));
     const calls = checkDay.mock.calls.length;
     const ranges = props.onVisibleRangeChange.mock.calls.length;
     expect(day('15')).toHaveTextContent('10%');
-    view.rerender(calendar({...p, selectedDate: '2026-11-16'} as typeof props));
+    view.rerender(calendar({...p, selectedDate: '2026-11-16'}));
     expect(checkDay).toHaveBeenCalledTimes(calls);
     expect(props.onVisibleRangeChange).toHaveBeenCalledTimes(ranges);
     expect(day('16').className).toContain('border-primary');

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useAuth } from "@/contexts/AuthContext";
-import { getDefaultModulePermission, ModuleName, ModulePermission } from "@/contexts/PermissionsContext";
+import { Link } from "react-router-dom";
+import { usePermissions, getDefaultModulePermission, ModuleName, ModulePermission } from "@/contexts/PermissionsContext";
 import { resolveWithParent, PERMISSION_PARENT, type PermissionSourceRow } from "@/lib/permissionResolution";
 import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
@@ -19,6 +20,11 @@ import { Loader2, Shield, ShieldCheck, Search, User as UserIcon, Building2, Rota
 import { toast } from "sonner";
 import { auditService } from "@/services/auditService";
 import { Copy, Eye, Ban, CheckCheck } from "lucide-react";
+
+function AuditShortcut() {
+  const { can, loading } = usePermissions();
+  return !loading && can('logs_auditoria', 'can_view') ? <Button type="button" variant="outline" size="sm" asChild><Link to="/painel/auditoria">Abrir auditoria</Link></Button> : null;
+}
 
 const PERFIS = ["gestao", "recepcao", "triagem", "enfermagem", "profissional"] as const;
 const PERFIL_LABELS: Record<string, string> = {
@@ -606,6 +612,7 @@ const Permissoes: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      <AuditShortcut />
       <div className="flex items-center gap-3">
         <Shield className="w-6 h-6 text-primary" />
         <h1 className="text-2xl font-bold">Configuração de Permissões</h1>

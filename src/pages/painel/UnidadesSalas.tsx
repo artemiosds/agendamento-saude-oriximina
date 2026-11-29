@@ -1,3 +1,5 @@
+import OperationalTable from '@/components/operacional/OperationalTable';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { avisarVideoAtualizado } from '@/lib/painelChamadas';
 import React, { useEffect, useState, useRef, useMemo, useCallback, useSyncExternalStore } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
@@ -86,7 +88,7 @@ const UnidadesSalas: React.FC = () => {
   const [roomFilter,setRoomFilter]=useState<RoomKind>('todas');
   const [roomState,setRoomState]=useState<RoomState>('all');
   const [roomSearch,setRoomSearch]=useState('');
-  const [roomLayout,setRoomLayout]=useState<'cards'|'list'>('cards');
+  const [roomLayout,setRoomLayout]=useState<'cards'|'list'>('list');
   const [section,setSection]=useState<'overview'|'rooms'|'video'>('overview');
   const [detail,setDetail]=useState<{id:string;scope:string}|null>(null);
   const [unitMeta,setUnitMeta]=useState<Map<string,UnitMetadata & {logoUrl:string}>>(new Map());
@@ -435,7 +437,7 @@ const UnidadesSalas: React.FC = () => {
   const blocked=saving||formLoading||!!formError;
   const formStatus=formLoading?<p role="status" className="text-sm text-muted-foreground">Carregando configuração existente...</p>:formError?<p role="alert" className="text-sm text-destructive">{formError} Feche e reabra o formulário antes de salvar.</p>:null;
   return (
-    <div className="clinical-hub space-y-3 animate-fade-in min-w-0">
+    <div className="operational-compact clinical-hub space-y-3 animate-fade-in min-w-0">
       <header className="clinical-hub-hero flex flex-wrap items-center gap-3">
         <span className="clinical-patient-avatar flex items-center justify-center shrink-0"><Building2 className="w-5 h-5" aria-hidden="true"/></span>
         <div className="flex-1 min-w-[9rem]">
@@ -453,7 +455,7 @@ const UnidadesSalas: React.FC = () => {
       {directoryState!=='ready'&&<div role={directoryState==='error'?'alert':'status'} className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">{directoryState==='error'?'Não foi possível confirmar o cadastro de unidades e salas.':'Carregando estrutura física...'}{directoryState==='error'&&<Button size="sm" variant="outline" onClick={()=>void refreshStructure()}>Tentar novamente</Button>}</div>}
       {configState==='error'&&<div role="alert" className="flex items-center gap-2 text-sm text-destructive">Não foi possível confirmar as configurações de exames.<Button size="sm" variant="outline" onClick={()=>setConfigReload(v=>v+1)}>Tentar novamente</Button></div>}
       {directoryReady&&isGlobalAdmin && <UnitScopeNavigator units={allowedUnits} value={unitId} onChange={setUnitId} />}
-      <section className="grid grid-cols-1 min-[380px]:grid-cols-2 xl:grid-cols-4 gap-2" aria-label="Indicadores da estrutura física">
+      <section className="operational-metrics grid grid-cols-1 min-[380px]:grid-cols-2 sm:grid-cols-4 gap-2" aria-label="Indicadores da estrutura física">
         {[
           {label:'Unidades cadastradas',value:summary.units,extra:summary.activeUnits+' ativa(s)',Icon:Building2,tone:'blue',active:section==='overview',action:()=>selectMetric('overview'),disabled:false},
           {label:'Salas cadastradas',value:summary.rooms,extra:summary.activeRooms+' ativa(s)',Icon:DoorOpen,tone:'teal',active:section==='rooms'&&roomFilter==='todas',action:()=>selectMetric('rooms'),disabled:false},
@@ -474,55 +476,37 @@ const UnidadesSalas: React.FC = () => {
           <h2 className="text-base font-semibold font-display flex items-center gap-2">{section==='video'?<Tv className="w-4 h-4 text-primary"/>:<Building2 className="w-4 h-4 text-primary"/>}{section==='video'?'Unidades com vídeo configurado':'Unidades'}</h2>
           <span className="text-xs text-muted-foreground">{section==='video'?(configReady?summary.videoUnits:'—'):summary.units} na seleção</span>
         </div>
-        <div className={`grid grid-cols-1 gap-3 ${(section==='video'?summary.videoUnits:summary.units)>1?'xl:grid-cols-2':''}`}>
-          {visibleUnits.filter(u=>section!=='video'||(configReady&&unitMeta.get(u.id)?.videoConfigured)).map(u => (
-            <Card key={u.id} className="clinical-premium min-w-0">
-              <CardContent className="p-3 sm:p-4 space-y-3">
-                <div className="flex items-start gap-3 min-w-0">
-                  <span className="clinical-dock-icon clinical-tone-blue"><Building2 className="w-4 h-4" aria-hidden="true"/></span>
-                  <div className="flex-1 min-w-0">
-                    <h3><button type="button" className="text-base font-semibold text-left text-foreground break-words hover:underline rounded focus-visible:ring-2 focus-visible:ring-ring" onClick={()=>setUnitProfile({id:u.id,scope:visibleScope})}>{u.nomeExibicao||u.nome}</button></h3>
-                    {u.nomeExibicao&&u.nomeExibicao!==u.nome&&<p className="text-xs text-muted-foreground break-words">{u.nome}</p>}
-                    <p className={`text-xs mt-1 font-medium ${u.ativo?'text-emerald-700 dark:text-emerald-300':'text-muted-foreground'}`}>{u.ativo?'Unidade ativa':'Unidade inativa'}</p>
-                  </div>
-                  {canWrite('can_edit',u.id)&&<Button size="icon" variant="outline" className="clinical-record-action clinical-action-edit h-8 w-8 shrink-0" disabled={saving} title="Editar unidade" aria-label={`Editar unidade ${u.nome}`} onClick={()=>openEditUnit(u)}><Pencil className="w-3.5 h-3.5"/></Button>}
-                </div>
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                  <div className="space-y-2 min-w-0">
-                    <div className="flex items-start gap-2 text-xs text-muted-foreground"><MapPin className="w-4 h-4 shrink-0 text-primary" aria-hidden="true"/><span className="break-words">{u.endereco||'Endereço não informado'}</span></div>
-                    <div className="flex items-start gap-2 text-xs text-muted-foreground"><Phone className="w-4 h-4 shrink-0 text-primary" aria-hidden="true"/><span className="break-words">{[u.telefone,u.whatsapp].filter(Boolean).join(' · ')||'Contato não informado'}</span></div>
-                    <div className="clinical-inset border rounded-lg p-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
-                      <span className="inline-flex items-center gap-1.5"><DoorOpen className="w-3.5 h-3.5 text-primary"/><strong className="tabular-nums">{visibleRooms.filter(s=>s.unidadeId===u.id).length}</strong> sala(s)</span>
-                      {configReady&&<span className="inline-flex items-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5 text-primary"/>{/^\d{7}$/.test(unitMeta.get(u.id)?.cnes||'')?'CNES informado':'CNES a conferir'}</span>}
-                      {configReady&&<span className="inline-flex items-center gap-1.5"><Video className="w-3.5 h-3.5 text-primary"/>{unitMeta.get(u.id)?.videoConfigured?'Vídeo configurado':'Sem vídeo local'}</span>}
-                    </div>
-                  </div>
-                  <div className="clinical-inset border rounded-lg p-2.5 space-y-2">
-                    <p className="text-xs font-semibold">Estrutura e equipe</p>
-                    <div className="flex flex-wrap gap-1.5">
-                      <Button size="sm" variant="outline" className="clinical-record-action gap-1.5 h-8" onClick={()=>setUnitProfile({id:u.id,scope:visibleScope})}><ClipboardList className="w-3.5 h-3.5"/>Perfil da unidade</Button>
-                      <Button size="sm" variant="outline" className="clinical-record-action gap-1.5 h-8" onClick={()=>{if(isGlobalAdmin)setUnitId(u.id);selectMetric('rooms');}}><DoorOpen className="w-3.5 h-3.5"/>Ver salas</Button>
-                      {canReadStaff&&<Button size="sm" variant="outline" className="clinical-record-action gap-1.5 h-8" asChild><Link to={`/painel/funcionarios?unidade=${encodeURIComponent(u.id)}`}><Users className="w-3.5 h-3.5"/>Ver equipe</Link></Button>}
-                      {can('disponibilidade','can_view')&&<Button size="sm" variant="outline" className="clinical-record-action gap-1.5 h-8" asChild><Link to={`/painel/disponibilidade?unidade=${encodeURIComponent(u.id)}`}><CalendarDays className="w-3.5 h-3.5"/>Disponibilidade</Link></Button>}
-                    </div>
-                    <p className="text-xs font-semibold border-t pt-2">Painel de Chamadas</p>
-                    <div className="flex flex-wrap gap-1.5">
-                      <Button size="sm" variant="outline" className="clinical-record-action gap-1.5 h-8" onClick={()=>window.open(linkTV(u.id),'_blank','noopener,noreferrer')}><Tv className="w-3.5 h-3.5"/>Painel</Button>
-                      <Button size="sm" variant="outline" className="clinical-record-action gap-1.5 h-8" onClick={()=>copiarLink(u.id)}><Copy className="w-3.5 h-3.5"/>Link TV</Button>
-                      {canWrite('can_edit',u.id)&&<Button size="sm" variant="outline" className="clinical-record-action gap-1.5 h-8" disabled={saving} onClick={()=>abrirVideo(u.id,u.nome)}><Video className="w-3.5 h-3.5"/>Gerenciar vídeos</Button>}
-                    </div>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
+        <OperationalTable rows={visibleUnits.filter(u=>section!=='video'||(configReady&&unitMeta.get(u.id)?.videoConfigured))} rowKey={u=>u.id} label="Unidades cadastradas" columns={[
+          {key:'name',label:'Unidade',render:u=><button type="button" className="text-left font-semibold hover:underline" onClick={()=>setUnitProfile({id:u.id,scope:visibleScope})}>{u.nomeExibicao||u.nome}</button>},
+          {key:'cnes',label:'CNES / Contato',render:u=><div className="text-xs"><p>{configReady?unitMeta.get(u.id)?.cnes||'CNES a conferir':'Conferindo CNES'}</p><p className="text-muted-foreground">{u.telefone||u.whatsapp||'Contato não informado'}</p></div>},
+          {key:'rooms',label:'Estrutura',render:u=><span className="text-xs">{visibleRooms.filter(room=>room.unidadeId===u.id).length} sala(s){configReady&&unitMeta.get(u.id)?.videoConfigured?' · Vídeo configurado':''}</span>},
+          {key:'status',label:'Status',render:u=><span className={u.ativo?'text-xs text-emerald-700 dark:text-emerald-300':'text-xs text-muted-foreground'}>{u.ativo?'Ativa':'Inativa'}</span>},
+          {key:'actions',label:'Ações',render:u=><div className="flex flex-wrap gap-1.5">
+            <Button type="button" size="sm" variant="outline" className="h-8" onClick={()=>setUnitProfile({id:u.id,scope:visibleScope})}>Perfil</Button>
+            <Button type="button" size="sm" variant="outline" className="h-8" onClick={()=>{if(isGlobalAdmin)setUnitId(u.id);selectMetric('rooms');}}>Salas</Button>
+            {canWrite('can_edit',u.id)&&<Button type="button" size="sm" variant="outline" className="h-8" aria-label={`Editar unidade ${u.nome}`} disabled={saving} onClick={()=>openEditUnit(u)}>Editar</Button>}
+            <details className="relative"><summary className="cursor-pointer rounded-md border px-2 py-1 text-xs">Mais ações</summary><div className="mt-1 flex flex-wrap gap-1.5">
+              {canReadStaff&&<Button type="button" size="sm" variant="outline" asChild><Link to={`/painel/funcionarios?unidade=${encodeURIComponent(u.id)}`}>Equipe</Link></Button>}
+              {can('disponibilidade','can_view')&&<Button type="button" size="sm" variant="outline" asChild><Link to={`/painel/disponibilidade?unidade=${encodeURIComponent(u.id)}`}>Horários</Link></Button>}
+              <Button type="button" size="sm" variant="outline" onClick={()=>window.open(linkTV(u.id),'_blank','noopener,noreferrer')}>Painel TV</Button>
+              <Button type="button" size="sm" variant="outline" onClick={()=>copiarLink(u.id)}>Link TV</Button>
+              {canWrite('can_edit',u.id)&&<Button type="button" size="sm" variant="outline" disabled={saving} onClick={()=>abrirVideo(u.id,u.nome)}>Vídeos</Button>}
+            </div></details>
+          </div>},
+        ]}/>
+
       </section>}
 
       {section==='video'&&configReady&&summary.videoUnits===0&&<Card><CardContent className="p-4 text-sm text-muted-foreground">Nenhuma unidade com vídeo configurado na seleção. Na visão geral, utilize a ação Vídeo para configurar.</CardContent></Card>}
       {directoryReady&&section!=='video'&&<section className="space-y-3" aria-label="Salas e consultórios">
         {roomControls}
-        {roomFilter!=='todas'&&!configReady?<p className="text-sm text-muted-foreground">Aguarde a confirmação das configurações de exames.</p>:filteredRooms.length===0?<Card><CardContent className="p-4 text-sm text-muted-foreground">Nenhuma sala encontrada para os filtros selecionados.</CardContent></Card>:<div className={roomLayout==='cards'?'grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2':'grid grid-cols-1 gap-2'}>{filteredRooms.map(room=>renderRoomCard(room))}</div>}
+        {roomFilter!=='todas'&&!configReady?<p className="text-sm text-muted-foreground">Aguarde a confirmação das configurações de exames.</p>:filteredRooms.length===0?<Card><CardContent className="p-4 text-sm text-muted-foreground">Nenhuma sala encontrada para os filtros selecionados.</CardContent></Card>:roomLayout==='list'?<OperationalTable rows={filteredRooms} rowKey={room=>room.id} label="Salas e consultórios" columns={[
+          {key:'name',label:'Sala / Finalidade',render:room=><div><button type="button" className="text-left font-semibold hover:underline" onClick={()=>setDetail({id:room.id,scope:visibleScope})}>{room.nome}</button><p className="text-xs text-muted-foreground">{configReady?roomConfigs[room.id]?'Aparelho / Exame':'Consultório':'Finalidade em conferência'}</p></div>},
+          {key:'unit',label:'Unidade vinculada',render:room=><span className="text-xs">{unidades.find(u=>u.id===room.unidadeId)?.nome||'Unidade não identificada'}</span>},
+          {key:'team',label:'Equipe',render:room=><span className="text-xs">{canReadStaff&&staffReady?`${roomStaff.get(room.id)?.length||0} funcionário(s)`:'—'}</span>},
+          {key:'status',label:'Status',render:room=><span className="text-xs">{room.ativo?'Ativa':'Inativa'}</span>},
+          {key:'actions',label:'Ações',render:room=><div className="flex gap-1.5"><Button type="button" size="sm" variant="outline" className="h-8" onClick={()=>setDetail({id:room.id,scope:visibleScope})}>Detalhes</Button>{canWrite('can_edit',room.unidadeId)&&<Button type="button" size="sm" variant="outline" className="h-8" disabled={saving} aria-label={`Editar sala ${room.nome}`} onClick={()=>openEditRoom(room)}>Editar</Button>}</div>},
+        ]}/>:<div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2">{filteredRooms.map(room=>renderRoomCard(room))}</div>}
       </section>}
 
       <Dialog open={!!selectedRoom&&!permissionsLoading&&can('unidades_salas','can_view')} onOpenChange={open=>{if(!open)setDetail(null);}}>
@@ -576,10 +560,10 @@ const UnidadesSalas: React.FC = () => {
 
       {/* Dialogs */}
       <Dialog open={unitDialog} onOpenChange={o=>{if(!o)closeForm(()=>setUnitDialog(false));}}>
-        <DialogContent className="max-w-3xl gap-3">
+        <DialogContent className="operational-compact max-w-3xl gap-3 max-h-[90dvh] overflow-y-auto">
           <DialogHeader className="clinical-hub-hero text-left pr-9"><p className="clinical-hub-eyebrow">Cadastro institucional</p><DialogTitle className="clinical-hub-name font-display">{editUnitId ? 'Editar' : 'Nova'} Unidade</DialogTitle><DialogDescription className="clinical-patient-sub text-xs">Identificação, contatos, CNES e identidade visual.</DialogDescription></DialogHeader>
           {formStatus}<fieldset disabled={blocked||enviandoLogo} className="clinical-premium p-3 space-y-3 min-w-0">
-            <div className="triage-section-title"><Building2 className="w-4 h-4"/>Identificação institucional</div>
+            <Tabs defaultValue="general"><TabsList className="w-full"><TabsTrigger value="general" className="flex-1">Dados gerais e CNES</TabsTrigger><TabsTrigger value="identity" className="flex-1">Identidade e complementos</TabsTrigger></TabsList><TabsContent value="general" className="space-y-3"><div className="triage-section-title"><Building2 className="w-4 h-4"/>Identificação institucional</div>
             <div><Label>Nome *</Label><Input value={unitForm.nome} onChange={e => setUnitForm(p => ({ ...p, nome: e.target.value }))} /></div>
             <div><Label>Nome exibido no sistema</Label><Input value={unitForm.nomeExibicao} onChange={e => setUnitForm(p => ({ ...p, nomeExibicao: e.target.value }))} placeholder="Ex: CER II (aparece no menu lateral)" /></div>
             <div className="triage-section-title"><MapPin className="w-4 h-4"/>Endereço e contatos</div>
@@ -602,6 +586,7 @@ const UnidadesSalas: React.FC = () => {
                 7 dígitos. Usado na produção do BPA-I (SIA/SUS) como CNES do estabelecimento.
               </p>
             </div>
+            </TabsContent><TabsContent value="identity" className="space-y-3">
             <div className="triage-section-title"><ImageIcon className="w-4 h-4"/>Identidade visual</div>
             <div>
               <Label>Logo da unidade (documentos impressos)</Label>
@@ -634,13 +619,14 @@ const UnidadesSalas: React.FC = () => {
                 onChange={(field, value) => setCustomData(prev => ({ ...prev, [field]: value }))}
               />
             )}
+            </TabsContent></Tabs>
             <Button onClick={handleSaveUnit} disabled={blocked||enviandoLogo} className="w-full gradient-primary text-primary-foreground">{saving?'Salvando...':editUnitId ? 'Salvar' : 'Criar'}</Button>
           </fieldset>
         </DialogContent>
       </Dialog>
 
       <Dialog open={roomDialog} onOpenChange={o=>{if(!o)closeForm(()=>setRoomDialog(false));}}>
-        <DialogContent className="max-w-3xl gap-3">
+        <DialogContent className="operational-compact max-w-3xl gap-3 max-h-[90dvh] overflow-y-auto">
           <DialogHeader className="clinical-hub-hero text-left pr-9"><p className="clinical-hub-eyebrow">Estrutura física</p><DialogTitle className="clinical-hub-name font-display">{editRoomId?'Editar':roomForm.config.finalidade==='aparelho_diagnostico'?'Novo':'Nova'} {roomForm.config.finalidade==='aparelho_diagnostico'?'Aparelho / exame':'Sala'}</DialogTitle><DialogDescription className="clinical-patient-sub text-xs">Identificação, unidade vinculada e finalidade cadastrada.</DialogDescription></DialogHeader>
           {formStatus}<fieldset disabled={blocked} className="clinical-premium p-3 space-y-3 min-w-0">
             <div className="triage-section-title"><DoorOpen className="w-4 h-4"/>Identificação da estrutura</div>

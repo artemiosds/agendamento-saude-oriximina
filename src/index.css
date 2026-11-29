@@ -760,3 +760,14 @@ select:focus-visible,
 .clinical-performance input {
   background-color: hsl(var(--background));
 }
+
+/* Opt-in operational screens: static surfaces and readable dense tables. */
+.operational-compact :is(.backdrop-blur-sm, .backdrop-blur-xl) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+.operational-compact .transition-all { transition-property: color, background-color, border-color; }
+.operational-compact input { background-color: hsl(var(--background)); }
+.operational-table td { overflow-wrap: anywhere; }
+.operational-table td:last-child { min-width: 9rem; }
+
+.operational-metrics > button { padding: .5rem; gap: .5rem; border-radius: .5rem; box-shadow: none; }
+.operational-metrics .clinical-dock-icon { display: none; }
+.operational-metrics strong { font-size: 1rem; line-height: 1.3; }

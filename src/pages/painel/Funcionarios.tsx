@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { staffSearchText, staffDigits, reviewStaff, staffReviewLabels, buildCurrentStaffSchedules, type StaffReview } from '@/lib/staffDirectoryReview';
+import OperationalTable from '@/components/operacional/OperationalTable';
 import { EmptyState, LoadingState } from '@/components/EmptyState';
 import { Users, Stethoscope, UserMinus, ClipboardCheck, RefreshCw, ListFilter, ChevronDown, Building2, CalendarDays, ChevronRight } from 'lucide-react';
 import { useOperacional } from '@/contexts/OperacionalContext';
@@ -95,6 +96,8 @@ const Funcionarios: React.FC = () => {
     ativo: true, data_admissao: '', tipo_vinculo: '', setor_principal: '', turno_trabalho: '', observacoes_internas: '',
   });
   const [cbo, setCbo] = useState<CboValue | null>(null);
+  const [formTab,setFormTab]=useState('general');
+  useEffect(()=>{if(dialogOpen)setFormTab('general');},[dialogOpen]);
   const [showCboError, setShowCboError] = useState(false);
   const canManage = can('usuarios', 'can_view') && can('usuarios', 'can_edit');
   const canCreate = can('usuarios', 'can_view') && can('usuarios', 'can_create');
@@ -209,6 +212,8 @@ const Funcionarios: React.FC = () => {
   const requiresCbo = (role: string) => role === 'profissional' || role === 'tecnico' || role === 'enfermagem';
 
   const handleSave = async () => {
+    if (!form.nome || !form.email || (requiresCbo(form.role) && !cbo?.codigo)) setFormTab('general');
+    else if (!form.usuario || !form.role || (!editId && !form.senha)) setFormTab('access');
     if(writeBusy.current||loading||loadError||loadedScope!==scopeKey)return;
     const target=editId?funcionarios.find(f=>f.id===editId):null;
     if(editId?(!target||!canEditEmployee(target)):!canCreate){toast.error('Sem permissão para salvar este cadastro.');return;}
@@ -491,20 +496,20 @@ const Funcionarios: React.FC = () => {
   const hasActiveFilters = !!searchTerm || filterUnidade !== 'all' || filterProfissao !== 'all' || filterRole !== 'all'||reviewFilter!=='all'||sortBy!=='nome_asc';
 
   const staffListProps = {
-    unidades, canManage, isUnitMaster, currentUserUnitId: user?.unidadeId,
+    canSchedule:can('disponibilidade','can_view'), unidades, canManage, isUnitMaster, currentUserUnitId: user?.unidadeId,
     isProtectedGlobalMaster, onView: setViewFuncionario, onEdit: openEdit,
     onDeactivate: handleToggleAtivo, currentUserId:user?.id, canEditEmployee, saving: saving||loading, attendanceUnits: isGlobalMaster ? attendanceUnits : undefined,
   };
 
   return (
-    <div className="space-y-4 animate-fade-in">
+    <div className="operational-compact space-y-4 animate-fade-in">
       <header className="clinical-hub-hero flex flex-wrap items-center gap-3">
         <span className="clinical-patient-avatar flex items-center justify-center shrink-0"><Users className="w-5 h-5" aria-hidden="true"/></span>
         <div className="flex-1 min-w-[9rem]"><p className="clinical-hub-eyebrow">Gestão administrativa</p><h1 className="clinical-hub-name text-xl font-bold font-display">Funcionários</h1><p className="clinical-patient-sub text-xs mt-1">Gestão de equipes, vínculos e profissionais</p></div>
         <Button type="button" variant="outline" className="clinical-hub-new gap-2" disabled={loading||saving} onClick={()=>void loadFuncionarios()}><RefreshCw className="w-4 h-4"/>Atualizar equipe</Button>
         {canCreate&&dataReady&&<Button type="button" className="clinical-hub-new gap-2" disabled={saving} onClick={()=>{setActiveTab('internos');openNew();}}><Plus className="w-4 h-4"/>Novo Funcionário</Button>}
       </header>
-      <section className="grid grid-cols-2 xl:grid-cols-4 gap-2" aria-label="Indicadores de funcionários na lotação selecionada">
+      <section className="operational-metrics grid grid-cols-2 sm:grid-cols-4 gap-2" aria-label="Indicadores de funcionários na lotação selecionada">
         {metrics.map(({label,value,Icon,tone,run,active})=><button key={label} type="button" disabled={!dataReady} onClick={run} aria-pressed={active} className={`clinical-premium flex min-w-0 items-center gap-2 p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 ${active?'ring-1 ring-primary/60':''}`}><span className={'clinical-dock-icon clinical-tone-'+tone}><Icon className="w-4 h-4"/></span><span className="flex-1 min-w-0"><strong className="block text-xl tabular-nums">{dataReady?value:'—'}</strong><span className="block text-xs text-muted-foreground">{label}</span></span><ChevronRight className="w-4 h-4 shrink-0 text-muted-foreground" aria-hidden="true"/></button>)}
       </section>
       <p className="text-xs text-muted-foreground">Indicadores da lotação selecionada, antes dos filtros de busca. Conferência cadastral é informativa; não bloqueia profissionais.</p>
@@ -526,7 +531,7 @@ const Funcionarios: React.FC = () => {
             <>
               <UnitScopeNavigator units={unidadesVisiveis} value={filterUnidade} onChange={setFilterUnidade} />
               {!loading && !loadError && (
-                <div className="grid grid-cols-1 xl:grid-cols-2 gap-2" aria-label="Resumo da equipe por unidade">
+                <details><summary className="cursor-pointer text-sm text-muted-foreground">Resumo da equipe por unidade</summary><div className="mt-2 grid grid-cols-1 xl:grid-cols-2 gap-2" aria-label="Resumo da equipe por unidade">
                   {summaryUnits.map(unit => {
                     const assigned = ativosList.filter(member => member.unidade_id === unit.id);
                     const scheduled = ativosList.filter(member=>member.role==='profissional'&&attendanceUnits.get(member.id)?.has(unit.id));
@@ -550,7 +555,7 @@ const Funcionarios: React.FC = () => {
                       </Card>
                     );
                   })}
-                </div>
+                </div></details>
               )}
             </>
           )}
@@ -654,86 +659,17 @@ const Funcionarios: React.FC = () => {
       </Tabs>
 
           <Dialog open={dialogOpen && loadedScope===scopeKey && can('usuarios','can_view') && (editId?canManage:canCreate)} onOpenChange={open=>{if(!writeBusy.current)setDialogOpen(open);}}>
-            <DialogContent className="w-[96vw] sm:max-w-3xl p-0 overflow-hidden">
+            <DialogContent className="operational-compact w-[96vw] sm:max-w-3xl p-0 overflow-hidden">
               <div className="modal-shell">
                 <DialogHeader className="clinical-hub-hero m-3 shrink-0 pr-10"><DialogTitle className="clinical-hub-name font-display">{editId ? 'Editar' : 'Cadastrar'} Funcionário</DialogTitle><p className="clinical-patient-sub text-xs">Identificação, acesso, atuação profissional e vínculo.</p></DialogHeader>
                 <div className="modal-body px-4 sm:px-6 py-3 space-y-3">
-                <div className="triage-section-title"><Users className="w-4 h-4"/>Identificação e acesso</div>
+                <Tabs value={formTab} onValueChange={setFormTab}>
+                  <TabsList className="w-full h-auto flex-wrap"><TabsTrigger value="general" className="flex-1">Dados Gerais & CBO</TabsTrigger><TabsTrigger value="access" className="flex-1">Acesso e Vínculo de Unidade</TabsTrigger></TabsList>
+                  <TabsContent value="general" className="space-y-3">
                 <div><Label>Nome *</Label><Input value={form.nome} onChange={e => setForm(p => ({ ...p, nome: e.target.value }))} /></div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div><Label>Usuário *</Label><Input value={form.usuario} onChange={e => setForm(p => ({ ...p, usuario: e.target.value }))} /></div>
-                  <div>
-                    <Label>{editId ? 'Nova Senha (opcional)' : 'Senha *'}</Label>
-                    <div className="relative">
-                      <Input type={showSenha ? 'text' : 'password'} value={form.senha} onChange={e => setForm(p => ({ ...p, senha: e.target.value }))} className="pr-10" placeholder="Min. 6 caracteres (a-z, A-Z, 0-9)" />
-                      <button type="button" onClick={() => setShowSenha(!showSenha)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
-                        {showSenha ? <EyeOff size={16} /> : <Eye size={16} />}
-                      </button>
-                    </div>
-                    {form.senha && (form.senha.length < 6 || !/[a-z]/.test(form.senha) || !/[A-Z]/.test(form.senha) || !/[0-9]/.test(form.senha)) && (
-                      <p className="text-xs text-destructive mt-1">A senha deve ter min. 6 caracteres com letras minúsculas, maiúsculas e números.</p>
-                    )}
-                  </div>
-                </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div><Label>E-mail *</Label><Input type="email" value={form.email} onChange={e => setForm(p => ({ ...p, email: e.target.value }))} /></div>
                   <div><Label>CPF</Label><Input value={form.cpf} onChange={e => setForm(p => ({ ...p, cpf: e.target.value }))} placeholder="000.000.000-00" /></div>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div><Label>Cargo</Label><Input value={form.cargo} onChange={e => setForm(p => ({ ...p, cargo: e.target.value }))} /></div>
-                  <div><Label>Perfil do Usuário *</Label>
-                    <Select value={form.role} onValueChange={v => setForm(p => ({ ...p, role: v as UserRole }))}>
-                      <SelectTrigger><SelectValue placeholder="Selecione o perfil" /></SelectTrigger>
-                      <SelectContent>
-                        {user?.role==='master'&&<SelectItem value="master">MASTER</SelectItem>}
-                        <SelectItem value="gestao">GESTÃO</SelectItem>
-                        <SelectItem value="recepcao">RECEPÇÃO</SelectItem>
-                        <SelectItem value="tecnico">TRIAGEM</SelectItem>
-                        <SelectItem value="enfermagem">ENFERMAGEM</SelectItem>
-                        <SelectItem value="profissional">PROFISSIONAL</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-                <div className="triage-section-title"><Building2 className="w-4 h-4"/>Lotação e atendimento</div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div><Label>Setor</Label><Input value={form.setor} onChange={e => setForm(p => ({ ...p, setor: e.target.value }))} /></div>
-                  <div><Label>Unidade {isUnitMaster ? '(fixada)' : ''}</Label>
-                    <Select value={form.unidade_id} onValueChange={v => setForm(p => ({ ...p, unidade_id: v }))} disabled={!isGlobalMaster}>
-                      <SelectTrigger><SelectValue placeholder="Selecione" /></SelectTrigger>
-                      <SelectContent>{unidadesVisiveis.map(u => <SelectItem key={u.id} value={u.id}>{u.nome}</SelectItem>)}</SelectContent>
-                    </Select>
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <Label>Sala</Label>
-                    <Select value={form.sala_id || '__none__'} onValueChange={v => setForm(p => ({ ...p, sala_id: v === '__none__' ? '' : v }))}>
-                      <SelectTrigger><SelectValue placeholder="Todas" /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="__none__">Todas</SelectItem>
-                        {salas.filter(s => !form.unidade_id || s.unidadeId === form.unidade_id).map(s => (
-                          <SelectItem key={s.id} value={s.id}>{s.nome}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  {form.role === 'profissional' && (
-                    <div>
-                      <Label>Tempo de Atendimento</Label>
-                      <Select value={String(form.tempo_atendimento)} onValueChange={v => setForm(p => ({ ...p, tempo_atendimento: Number(v) }))}>
-                        <SelectTrigger><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="15">15 minutos</SelectItem>
-                          <SelectItem value="20">20 minutos</SelectItem>
-                          <SelectItem value="30">30 minutos</SelectItem>
-                          <SelectItem value="45">45 minutos</SelectItem>
-                          <SelectItem value="60">60 minutos</SelectItem>
-                          <SelectItem value="90">90 minutos</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  )}
                 </div>
                 {(form.role === 'profissional' || form.role === 'tecnico' || form.role === 'enfermagem') && (
                   <>
@@ -816,6 +752,79 @@ const Funcionarios: React.FC = () => {
                     )}
                   </>
                 )}
+                  </TabsContent>
+                  <TabsContent value="access" className="space-y-3">
+                <div className="grid grid-cols-2 gap-3">
+                  <div><Label>Usuário *</Label><Input value={form.usuario} onChange={e => setForm(p => ({ ...p, usuario: e.target.value }))} /></div>
+                  <div>
+                    <Label>{editId ? 'Nova Senha (opcional)' : 'Senha *'}</Label>
+                    <div className="relative">
+                      <Input type={showSenha ? 'text' : 'password'} value={form.senha} onChange={e => setForm(p => ({ ...p, senha: e.target.value }))} className="pr-10" placeholder="Min. 6 caracteres (a-z, A-Z, 0-9)" />
+                      <button type="button" onClick={() => setShowSenha(!showSenha)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
+                        {showSenha ? <EyeOff size={16} /> : <Eye size={16} />}
+                      </button>
+                    </div>
+                    {form.senha && (form.senha.length < 6 || !/[a-z]/.test(form.senha) || !/[A-Z]/.test(form.senha) || !/[0-9]/.test(form.senha)) && (
+                      <p className="text-xs text-destructive mt-1">A senha deve ter min. 6 caracteres com letras minúsculas, maiúsculas e números.</p>
+                    )}
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div><Label>Cargo</Label><Input value={form.cargo} onChange={e => setForm(p => ({ ...p, cargo: e.target.value }))} /></div>
+                  <div><Label>Perfil do Usuário *</Label>
+                    <Select value={form.role} onValueChange={v => setForm(p => ({ ...p, role: v as UserRole }))}>
+                      <SelectTrigger><SelectValue placeholder="Selecione o perfil" /></SelectTrigger>
+                      <SelectContent>
+                        {user?.role==='master'&&<SelectItem value="master">MASTER</SelectItem>}
+                        <SelectItem value="gestao">GESTÃO</SelectItem>
+                        <SelectItem value="recepcao">RECEPÇÃO</SelectItem>
+                        <SelectItem value="tecnico">TRIAGEM</SelectItem>
+                        <SelectItem value="enfermagem">ENFERMAGEM</SelectItem>
+                        <SelectItem value="profissional">PROFISSIONAL</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+                <div className="triage-section-title"><Building2 className="w-4 h-4"/>Lotação e atendimento</div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div><Label>Setor</Label><Input value={form.setor} onChange={e => setForm(p => ({ ...p, setor: e.target.value }))} /></div>
+                  <div><Label>Unidade {isUnitMaster ? '(fixada)' : ''}</Label>
+                    <Select value={form.unidade_id} onValueChange={v => setForm(p => ({ ...p, unidade_id: v }))} disabled={!isGlobalMaster}>
+                      <SelectTrigger><SelectValue placeholder="Selecione" /></SelectTrigger>
+                      <SelectContent>{unidadesVisiveis.map(u => <SelectItem key={u.id} value={u.id}>{u.nome}</SelectItem>)}</SelectContent>
+                    </Select>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <Label>Sala</Label>
+                    <Select value={form.sala_id || '__none__'} onValueChange={v => setForm(p => ({ ...p, sala_id: v === '__none__' ? '' : v }))}>
+                      <SelectTrigger><SelectValue placeholder="Todas" /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none__">Todas</SelectItem>
+                        {salas.filter(s => !form.unidade_id || s.unidadeId === form.unidade_id).map(s => (
+                          <SelectItem key={s.id} value={s.id}>{s.nome}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  {form.role === 'profissional' && (
+                    <div>
+                      <Label>Tempo de Atendimento</Label>
+                      <Select value={String(form.tempo_atendimento)} onValueChange={v => setForm(p => ({ ...p, tempo_atendimento: Number(v) }))}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="15">15 minutos</SelectItem>
+                          <SelectItem value="20">20 minutos</SelectItem>
+                          <SelectItem value="30">30 minutos</SelectItem>
+                          <SelectItem value="45">45 minutos</SelectItem>
+                          <SelectItem value="60">60 minutos</SelectItem>
+                          <SelectItem value="90">90 minutos</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
+                </div>
                 {form.role === 'profissional' && canManage && (
                   <div className="border-t pt-3 mt-2">
                     <div className="flex items-center justify-between">
@@ -889,6 +898,8 @@ const Funcionarios: React.FC = () => {
                     onChange={(field, value) => setCustomData(prev => ({ ...prev, [field]: value }))}
                   />
                 )}
+                  </TabsContent>
+                </Tabs>
                 </div>
                 <div className="modal-footer px-4 sm:px-6">
                   <Button onClick={handleSave} disabled={saving||loading||!!loadError} className="w-full clinical-action-main gradient-primary text-primary-foreground">
@@ -949,63 +960,24 @@ interface FuncionarioListProps {
   inactive?: boolean;
   onReactivate?: (f: FuncionarioDB) => void;
   attendanceUnits?: Map<string, Set<string>>;
+  canSchedule?: boolean;
 }
 
-const FuncionarioList: React.FC<FuncionarioListProps> = ({ items, unidades, canManage, isUnitMaster, currentUserUnitId, isProtectedGlobalMaster, onView, onEdit, onDeactivate, currentUserId, canEditEmployee,saving,inactive, onReactivate, attendanceUnits }) => (
-  <div className="space-y-2">
-    {items.map(f => {
-      const unidadeNome = unidades.find(u => u.id === f.unidade_id)?.nome || '';
-      const cd = (f.custom_data as any) || {};
-      const canEditThis = canEditEmployee(f);
+const FuncionarioList: React.FC<FuncionarioListProps> = ({ items, unidades, canManage, isProtectedGlobalMaster, onView, onEdit, onDeactivate, currentUserId, canEditEmployee, saving, inactive, onReactivate, attendanceUnits, canSchedule }) => (
+  <OperationalTable rows={items} rowKey={f=>f.id} label={inactive?'Funcionários inativos':'Funcionários cadastrados'} columns={[
+    {key:'person',label:'Profissional / Usuário',render:f=><div className="min-w-40"><button type="button" className="text-left text-sm font-semibold hover:underline" onClick={()=>onView(f)}>{f.nome}</button><p className="text-xs text-muted-foreground">{f.usuario} · {roleLabels[f.role as UserRole]||f.role}</p></div>},
+    {key:'cbo',label:'CBO / Profissão',render:f=><div className="text-xs"><p>{f.profissao||f.cargo||'—'}</p><p className="text-muted-foreground">{(f.custom_data as any)?.cbo_codigo||'CBO não informado'}{f.tipo_conselho&&f.numero_conselho?` · ${f.tipo_conselho} ${f.numero_conselho}`:''}</p>{f.tempo_atendimento&&f.role==='profissional'?<p className="text-muted-foreground">{f.tempo_atendimento} min{f.pode_agendar_retorno?' · Retorno autorizado':''}</p>:null}</div>},
+    {key:'unit',label:'Unidade vinculada',render:f=><div className="text-xs"><p>{unidades.find(u=>u.id===f.unidade_id)?.nome||'—'}{f.setor?` / ${f.setor}`:''}</p>{f.role==='profissional'&&attendanceUnits&&[...(attendanceUnits.get(f.id)||[])].filter(id=>id!==f.unidade_id).length>0&&<p className="text-primary">Grade também em: {[...(attendanceUnits.get(f.id)||[])].filter(id=>id!==f.unidade_id).map(id=>unidades.find(u=>u.id===id)?.nome||'Unidade não identificada').join(', ')}</p>}</div>},
+    {key:'status',label:'Status',render:f=><div className="space-y-1"><Badge variant="outline">{f.ativo?'Ativo':'Inativo'}</Badge>{reviewStaff(f).length>0&&<p className="text-xs text-amber-800 dark:text-amber-300" title={reviewStaff(f).map(key=>staffReviewLabels[key]).join('; ')}>Conferir · {reviewStaff(f).length}</p>}</div>},
+    {key:'actions',label:'Ações',render:f=>{
+      const canEditThis=canEditEmployee(f);
       const canChangeStatus=canEditThis&&f.id!==currentUserId&&!isProtectedGlobalMaster(f);
-      return (
-        <Card key={f.id} className="clinical-premium min-w-0">
-          <CardContent className="p-3 flex flex-wrap sm:flex-nowrap items-start gap-3">
-            <div className="clinical-patient-avatar treatment-avatar flex items-center justify-center shrink-0 font-bold">
-              {f.nome.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase()}
-            </div>
-            <div className="flex-1 min-w-0 grid grid-cols-1 md:grid-cols-12 gap-x-3 gap-y-0.5 items-center">
-              <div className="md:col-span-4 min-w-0">
-                <button type="button" className="text-left font-semibold text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring break-words" onClick={()=>onView(f)}>{f.nome}</button>
-                <p className="text-xs text-muted-foreground break-words">
-                  {f.profissao || f.cargo || '—'}
-                  {f.tipo_conselho && f.numero_conselho ? ` • ${f.tipo_conselho} ${f.numero_conselho}${f.uf_conselho ? '/' + f.uf_conselho : ''}` : ''}
-                  {cd.cbo_codigo ? ` • CBO ${cd.cbo_codigo}` : ''}
-                </p>
-              </div>
-              <div className="md:col-span-3 min-w-0">
-                <p className="text-xs text-muted-foreground break-words">{unidadeNome || '—'}{f.setor ? ` / ${f.setor}` : ''}</p>
-                {f.role === 'profissional' && attendanceUnits && [...(attendanceUnits.get(f.id) || [])].some(unitId => unitId !== f.unidade_id) && (
-                  <p className="text-xs text-primary" title="Unidades com grade vigente carregada">
-                    Grade vigente também em: {[...(attendanceUnits.get(f.id) || [])].filter(unitId => unitId !== f.unidade_id).map(unitId => unidades.find(unit => unit.id === unitId)?.nome || 'Unidade não identificada').join(', ')}
-                  </p>
-                )}
-              </div>
-              <div className="md:col-span-2 min-w-0">
-                <p className="text-xs text-muted-foreground truncate">
-                  {f.role === 'profissional' && f.tempo_atendimento ? `${f.tempo_atendimento} min` : '—'}
-                </p>
-              </div>
-              <div className="md:col-span-3 flex flex-wrap gap-1 items-center justify-start md:justify-end">
-                <Badge className={`text-[10px] ${roleColors[f.role as UserRole] || 'bg-muted text-muted-foreground'}`}>
-                  {roleLabels[f.role as UserRole] || f.role}
-                </Badge>
-                {f.role === 'profissional' && f.pode_agendar_retorno && (
-                  <Badge variant="outline" className="text-[10px] border-success/50 text-success"><CalendarCheck className="w-3 h-3 mr-0.5" />Retorno</Badge>
-                )}
-                {!f.ativo && <Badge variant="outline" className="text-[10px]">Inativo</Badge>}{reviewStaff(f).length>0&&<Badge variant="outline" className="text-[10px]" title={reviewStaff(f).map(key=>staffReviewLabels[key]).join("; ")}>Conferir · {reviewStaff(f).length}</Badge>}
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-1 shrink-0">
-              <Button size="icon" variant="outline" className="clinical-record-action" title="Ver perfil" aria-label="Ver perfil" onClick={() => onView(f)}><Eye className="w-4 h-4" /></Button>
-              {canManage && canEditThis && !inactive && (
-                <Button size="icon" variant="outline" className="clinical-record-action clinical-action-edit" title="Editar" aria-label="Editar" disabled={saving} onClick={() => onEdit(f)}><Pencil className="w-4 h-4" /></Button>
-              )}
-              {inactive && canManage && canChangeStatus && onReactivate && (
-                <Button size="sm" variant="outline" disabled={saving} onClick={() => onReactivate(f)}><RotateCcw className="w-4 h-4 mr-1" />Reativar</Button>
-              )}
-              {canManage && canChangeStatus && !inactive && (
-                <AlertDialog>
+      return <div className="flex flex-wrap items-center gap-1">
+        <Button type="button" size="icon" variant="outline" className="h-8 w-8" aria-label="Ver perfil" title="Ver perfil" onClick={()=>onView(f)}><Eye className="w-3.5 h-3.5"/></Button>
+        {canManage&&canEditThis&&!inactive&&<Button type="button" size="icon" variant="outline" className="h-8 w-8" title="Editar" aria-label="Editar" disabled={saving} onClick={()=>onEdit(f)}><Pencil className="w-3.5 h-3.5"/></Button>}
+        {canSchedule&&f.role==='profissional'&&<Button type="button" size="icon" variant="outline" className="h-8 w-8" title="Horários" aria-label={`Horários de ${f.nome}`} asChild><Link to={`/painel/disponibilidade?profissional=${encodeURIComponent(f.id)}${f.unidade_id?'&unidade='+encodeURIComponent(f.unidade_id):''}`}><CalendarDays className="w-3.5 h-3.5"/></Link></Button>}
+        {inactive&&canManage&&canChangeStatus&&onReactivate&&<Button type="button" size="sm" variant="outline" disabled={saving} onClick={()=>onReactivate(f)}>Reativar</Button>}
+        {canManage&&canChangeStatus&&!inactive&&<>                <AlertDialog>
                   <AlertDialogTrigger asChild>
                     <Button size="icon" variant="ghost" className="text-muted-foreground" disabled={saving} title="Desativar funcionário" aria-label="Desativar funcionário"><Power className="w-4 h-4" /></Button>
                   </AlertDialogTrigger>
@@ -1019,14 +991,10 @@ const FuncionarioList: React.FC<FuncionarioListProps> = ({ items, unidades, canM
                       <AlertDialogAction onClick={() => onDeactivate(f)}>Desativar</AlertDialogAction>
                     </AlertDialogFooter>
                   </AlertDialogContent>
-                </AlertDialog>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-      );
-    })}
-  </div>
+                </AlertDialog></>}
+      </div>;
+    }},
+  ]}/>
 );
 
 const Row: React.FC<{ label: string; value?: React.ReactNode }> = ({ label, value }) => (

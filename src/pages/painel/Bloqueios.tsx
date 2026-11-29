@@ -2,6 +2,7 @@ import React, { useState, useMemo, useRef, useEffect, useCallback, useSyncExtern
 import { useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/hooks/queries/queryKeys';
 import { buildBlockDirectory, blockSummary, filterBlockDirectory, emptyBlockFilter, validBlockDate, normalizeBlock, type BlockFilter, type BlockStatus } from '@/lib/blockDirectory';
+import OperationalTable from '@/components/operacional/OperationalTable';
 import BlockCalendar from '@/components/BlockCalendar';
 import BlockPrint from '@/components/BlockPrint';
 import BlockOperationalReview from '@/components/BlockOperationalReview';
@@ -132,10 +133,10 @@ const Bloqueios: React.FC = () => {
   const directoryReady=directoryState==='ready'&&!permissionsLoading&&!!user?.id&&can('feriados_bloqueios','can_view')&&(isGlobalAdmin||!!user.unidadeId);
   const mayBeLimited=bloqueios.length>=1000||funcionarios.length>=1000||unidades.length>=1000;
   const [filter,setFilter]=useState<BlockFilter>(emptyBlockFilter);
-  const [view,setView]=useState<'lista'|'calendario'>('lista');
+  const [view,setView]=useState<'lista'|'calendario'>('calendario');
   const [impactId,setImpactId]=useState<string|null>(null);
   const [refreshing,setRefreshing]=useState(false);
-  useEffect(()=>{setFilter(emptyBlockFilter);setView('lista');setImpactId(null);},[scopeKey]);
+  useEffect(()=>{setFilter(emptyBlockFilter);setView('calendario');setImpactId(null);},[scopeKey]);
   const entries=useMemo(()=>buildBlockDirectory(visibleBloqueios,funcionarios,unidades,todayStr,directoryReady&&funcionarios.length<1000,directoryReady&&isGlobalAdmin&&unidades.length<1000),[visibleBloqueios,funcionarios,unidades,todayStr,directoryReady,isGlobalAdmin]);
   const summary=useMemo(()=>blockSummary(entries),[entries]);
   const filtered=useMemo(()=>filterBlockDirectory(entries,filter),[entries,filter]);
@@ -319,8 +320,44 @@ const Bloqueios: React.FC = () => {
 
   const tipoInfo = (tipo: string) => tipoOptions.find(t => t.value === tipo) || {value:tipo,label:'Tipo a conferir',badge:'text-muted-foreground'};
 
+  const renderBlockActions = (b: typeof bloqueios[number]) => <div className="flex flex-wrap gap-1.5">
+                  {(can('agenda','can_view')||can('tratamento','can_view')||can('disponibilidade','can_view'))&&<Button type="button" size="sm" variant="outline" onClick={()=>setImpactId(b.id)}><ClipboardList className="w-4 h-4 mr-1"/>Impacto</Button>}
+                  {canDelete(b) && (
+                    <AlertDialog>
+                      <AlertDialogTrigger asChild>
+                        <Button size="sm" variant="ghost" disabled={busy} aria-label="Remover bloqueio" className="h-8 px-2 text-destructive shrink-0 rounded-lg border">
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </Button>
+                      </AlertDialogTrigger>
+                      <AlertDialogContent>
+                        <AlertDialogHeader>
+                          <AlertDialogTitle>Remover bloqueio?</AlertDialogTitle>
+                          <AlertDialogDescription>
+                            Tem certeza que deseja remover "{b.titulo}" ({formatDateRange(b.dataInicio, b.dataFim)})?
+                            A retirada remove somente este bloqueio. A disponibilidade continua sujeita à grade e aos demais bloqueios.
+                          </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                          <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                          <AlertDialogAction
+                            disabled={busy||!canDelete(b)} onClick={() => handleDelete(b.id)}
+                            className="bg-destructive text-destructive-foreground"
+                          >
+                            Remover
+                          </AlertDialogAction>
+                        </AlertDialogFooter>
+                      </AlertDialogContent>
+                    </AlertDialog>
+                  )}
+  </div>;
+  const addBlockOnDate = (date: string) => {
+    if (!canCreate || busy || !validBlockDate(date) || date < todayStr) return;
+    resetForm();
+    setForm(previous => ({...previous, dataInicio: date, dataFim: date}));
+    setDialogOpen(true);
+  };
   return (
-    <div className="clinical-hub space-y-3 animate-fade-in min-w-0">
+    <div className="operational-compact clinical-hub space-y-3 animate-fade-in min-w-0">
       {/* Header */}
       <header className="clinical-hub-hero flex flex-wrap items-center gap-3">
         <span className="clinical-patient-avatar flex items-center justify-center shrink-0"><CalendarOff className="w-5 h-5" aria-hidden="true"/></span>
@@ -561,135 +598,49 @@ const Bloqueios: React.FC = () => {
       </header>
 
       {/* Info card */}
-      <Card className="clinical-premium">
-        <CardContent className="p-3 flex items-start gap-3">
+      <details className="rounded-lg border px-3 py-2 text-sm"><summary className="cursor-pointer text-muted-foreground">Como os bloqueios funcionam</summary>
+        <div className="pt-2 flex items-start gap-3">
           <span className="clinical-dock-icon clinical-tone-blue shrink-0"><ShieldCheck className="w-4 h-4" aria-hidden="true"/></span>
           <div className="text-sm text-muted-foreground">
             <p className="font-medium text-foreground">Bloqueios impedem novos agendamentos no período e na abrangência configurados.</p>
             <p className="mt-1">Bloqueios <strong>não cancelam nem remarcam</strong> agendamentos existentes. A abrangência profissional acompanha seus locais de atendimento.</p>
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </details>
 
       {/* Read-only directory controls */}
       {directoryState!=='ready'&&<div role={directoryState==='error'?'alert':'status'} className="flex flex-wrap gap-2 items-center text-sm text-muted-foreground">{directoryState==='error'?'Não foi possível confirmar a lista de bloqueios e cadastros.':'Carregando bloqueios e cadastros...'}<Button type="button" size="sm" variant="outline" disabled={refreshing||busy} onClick={()=>void refreshDirectory()}><RefreshCw className={cn('w-4 h-4 mr-1',refreshing&&'animate-spin')}/>Atualizar</Button></div>}
       {directoryReady&&<>
-        <section className="grid grid-cols-2 xl:grid-cols-5 gap-2" aria-label="Indicadores de bloqueios">
+        <section className="operational-metrics grid grid-cols-2 sm:grid-cols-5 gap-2" aria-label="Indicadores de bloqueios">
           {([{status:'todos',label:'Total cadastrado',Icon:Layers,tone:'blue'},{status:'vigente',label:'Vigentes',Icon:CalendarCheck,tone:'teal'},{status:'futuro',label:'Futuros',Icon:CalendarClock,tone:'violet'},{status:'encerrado',label:'Histórico',Icon:History,tone:'blue'},{status:'conferencia',label:'A conferir',Icon:AlertTriangle,tone:'neutral'}] as const).map(({status,label,Icon,tone})=><button key={status} type="button" aria-pressed={filter.status===status} onClick={()=>setFilter({...emptyBlockFilter,status})} className={cn('clinical-premium p-3 flex items-center gap-2 text-left min-w-0 focus-visible:ring-2 focus-visible:ring-ring',filter.status===status&&'ring-1 ring-primary')}><span className={`clinical-dock-icon clinical-tone-${tone}`}><Icon className="w-4 h-4" aria-hidden="true"/></span><span className="flex-1 min-w-0"><strong className="block text-xl tabular-nums">{summary[status]}</strong><span className="block text-xs font-medium">{label}</span></span><ChevronRight className="w-3.5 h-3.5 shrink-0 text-muted-foreground"/></button>)}
         </section>
         <p className="text-xs text-muted-foreground">Indicadores por registro visível, em {todayStr.split('-').reverse().join('/')}. Não representam dias únicos, pacientes ou vagas. Ao selecionar um indicador, os demais filtros são limpos.</p>
         {mayBeLimited&&<p role="alert" className="text-xs text-amber-800 dark:text-amber-300">Consulta possivelmente limitada pelo servidor. Os totais representam somente os registros carregados.</p>}
         <section className="clinical-premium p-3 space-y-3" aria-label="Filtros de bloqueios">
           <div className="flex flex-wrap items-center gap-2"><div className="relative flex-1 min-w-[12rem]"><Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground"/><Input className="pl-9" value={filter.search} onChange={e=>setFilter(f=>({...f,search:e.target.value}))} placeholder="Buscar motivo, profissional ou unidade..." aria-label="Buscar bloqueios"/></div><Button type="button" size="sm" variant="outline" disabled={refreshing||busy} onClick={()=>void refreshDirectory()}><RefreshCw className={cn('w-4 h-4 mr-1',refreshing&&'animate-spin')}/>Atualizar</Button></div>
-          <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-5 gap-2">
+<details><summary className="cursor-pointer text-xs font-medium text-muted-foreground">Filtros adicionais{filter.status!=='todos'||filter.type!=='todos'||filter.scope!=='todos'||filter.year||filter.month!=='todos'?' · há filtros ativos':''}</summary>          <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-5 gap-2 pt-2">
             <div className="space-y-1"><Label>Situação</Label><Select value={filter.status} onValueChange={status=>setFilter(f=>({...f,status:status as BlockFilter['status']}))}><SelectTrigger aria-label="Filtrar situação"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="todos">Todas</SelectItem>{Object.entries(statusLabels).map(([value,label])=><SelectItem key={value} value={value}>{label}</SelectItem>)}<SelectItem value="conferencia">A conferir</SelectItem></SelectContent></Select></div>
             <div className="space-y-1"><Label>Tipo</Label><Select value={filter.type} onValueChange={type=>setFilter(f=>({...f,type}))}><SelectTrigger aria-label="Filtrar tipo"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="todos">Todos os tipos</SelectItem>{tipoOptions.map(t=><SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}</SelectContent></Select></div>
             <div className="space-y-1"><Label>Abrangência</Label><Select value={filter.scope} onValueChange={scope=>setFilter(f=>({...f,scope:scope as BlockFilter['scope']}))}><SelectTrigger aria-label="Filtrar abrangência"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="todos">Todas</SelectItem><SelectItem value="global">Global</SelectItem><SelectItem value="unidade">Unidade</SelectItem><SelectItem value="profissional">Profissional</SelectItem></SelectContent></Select></div>
             <div className="space-y-1"><Label htmlFor="block-filter-year">Ano</Label><Input id="block-filter-year" inputMode="numeric" maxLength={4} placeholder="Todos os anos" value={filter.year} onChange={e=>setFilter(f=>({...f,year:e.target.value.replace(/\D/g,'').slice(0,4)}))}/></div>
             <div className="space-y-1"><Label>Mês</Label><Select value={filter.month} onValueChange={month=>setFilter(f=>({...f,month}))}><SelectTrigger aria-label="Filtrar mês"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="todos">Todos os meses</SelectItem>{months.map((m,i)=><SelectItem key={m} value={String(i+1).padStart(2,'0')}>{m}</SelectItem>)}</SelectContent></Select></div>
           </div>
+</details>
           {filter.year&&(!/^\d{4}$/.test(filter.year)||filter.year==='0000')&&<p role="status" className="text-xs text-muted-foreground">Informe um ano válido com quatro dígitos ou limpe o campo.</p>}
-          <div className="flex flex-wrap justify-between items-center gap-2 border-t pt-2"><p role="status" className="text-xs text-muted-foreground flex-1 min-w-[10rem]">{filtered.length} de {entries.length} registros · filtros por interseção de período</p><Button type="button" size="sm" variant="outline" onClick={()=>setFilter(emptyBlockFilter)}>Limpar filtros</Button><div className="flex gap-1 border rounded-md p-0.5" role="group" aria-label="Visualização dos bloqueios"><Button type="button" size="sm" variant={view==='lista'?'default':'ghost'} aria-pressed={view==='lista'} onClick={()=>setView('lista')} className="h-7 px-2 gap-1.5"><List className="w-3.5 h-3.5"/>Lista</Button><Button type="button" size="sm" variant={view==='calendario'?'default':'ghost'} aria-pressed={view==='calendario'} onClick={()=>setView('calendario')} className="h-7 px-2 gap-1.5"><CalendarDays className="w-3.5 h-3.5"/>Calendário</Button></div></div>
+          <div className="flex flex-wrap justify-between items-center gap-2 border-t pt-2"><p role="status" className="text-xs text-muted-foreground flex-1 min-w-[10rem]">{filtered.length} de {entries.length} registros · filtros por interseção de período</p><Button type="button" size="sm" variant="outline" onClick={()=>setFilter(emptyBlockFilter)}>Limpar filtros</Button><div className="flex gap-1 border rounded-md p-0.5" role="group" aria-label="Visualização dos bloqueios"><Button type="button" size="sm" variant={view==='lista'?'default':'ghost'} aria-pressed={view==='lista'} onClick={()=>setView('lista')} className="h-7 px-2 gap-1.5"><List className="w-3.5 h-3.5"/>Lista e Histórico</Button><Button type="button" size="sm" variant={view==='calendario'?'default':'ghost'} aria-pressed={view==='calendario'} onClick={()=>setView('calendario')} className="h-7 px-2 gap-1.5"><CalendarDays className="w-3.5 h-3.5"/>Calendário / Mês</Button></div></div>
         </section>
       </>}
-      {directoryReady&&view==='calendario'&&<BlockCalendar key={JSON.stringify([scopeKey,filter.year,filter.month])} entries={filtered} today={todayStr} filter={filter} limited={mayBeLimited} onList={()=>setView('lista')} canPrint={canPrint} printScope={printScope}/>}
+      {directoryReady&&view==='calendario'&&<BlockCalendar key={JSON.stringify([scopeKey,filter.year,filter.month])} entries={filtered} today={todayStr} filter={filter} limited={mayBeLimited} onList={()=>setView('lista')} canPrint={canPrint} printScope={printScope} renderActions={renderBlockActions} onAdd={canCreate&&!busy?addBlockOnDate:undefined}/>}
       {directoryReady&&canPrint&&<div className="flex justify-end"><BlockPrint entries={filtered} filter={filter} today={todayStr} limited={mayBeLimited} scopeLabel={printScope}/></div>}
       {directoryReady&&impact&&impactDraft&&<Dialog open onOpenChange={open=>{if(!open)setImpactId(null);}}><DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto"><DialogHeader><DialogTitle>Impacto operacional — {impact.block.titulo}</DialogTitle></DialogHeader><BlockOperationalReview key={JSON.stringify([scopeKey,impactId,impactDraft])} draft={impactDraft} scope={scopeKey} localUnit={isGlobalAdmin?null:user?.unidadeId||''} canAgenda={can('agenda','can_view')} canTreatment={can('tratamento','can_view')} canAvailability={can('disponibilidade','can_view')}/></DialogContent></Dialog>}
-      {/* Lista de bloqueios */}
-      {directoryReady&&view==='lista'&&(filtered.length === 0 ? (
-        <Card className="clinical-premium">
-          <CardContent className="p-6 text-center text-muted-foreground"><CalendarDays className="w-8 h-8 mx-auto mb-2 text-muted-foreground/60"/>
-            {entries.length?'Nenhum bloqueio encontrado para os filtros selecionados.':'Nenhum bloqueio cadastrado na seleção.'}
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="space-y-2">
-          {filtered.map(({block:b,status,issues,person,unit},index) => {
-            const tipo       = tipoInfo(b.tipo);
-            const ScopeIcon  = getScopeIcon(b);
-            const criadoPorUser = funcionarios.find(f => f.id === b.criadoPor);
-            const isPast=status==='encerrado';
-            const newSection=index===0||filtered[index-1].status!==status;
+      {directoryReady&&view==='lista'&&<OperationalTable rows={filtered} rowKey={entry=>entry.block.id} label="Lista e histórico de bloqueios" columns={[
+        {key:'date',label:'Data',render:({block:b})=><div className="text-xs tabular-nums">{formatDateRange(b.dataInicio,b.dataFim)}<p className="text-muted-foreground">{b.diaInteiro?'Dia inteiro':`${b.horaInicio} – ${b.horaFim}`}</p></div>},
+        {key:'reason',label:'Motivo',render:({block:b,status,issues})=><div><strong className="text-sm">{b.titulo}</strong><p className="text-xs text-muted-foreground">{tipoInfo(b.tipo).label} · {statusLabels[status]}</p>{issues.length>0&&<p className="text-xs text-amber-800 dark:text-amber-300">{issues.join(' · ')}</p>}</div>},
+        {key:'scope',label:'Abrangência',render:({scope,person,unit})=><span className="text-xs">{scope==='global'?'Geral':scope==='profissional'?person||'Profissional não localizado':unit||'Unidade não localizada'}</span>},
+        {key:'author',label:'Criado por',render:({block:b})=><span className="text-xs text-muted-foreground">{funcionarios.find(f=>f.id===b.criadoPor)?.nome||'Não informado'}</span>},
+        {key:'actions',label:'Ações',render:({block:b})=>renderBlockActions(b)},
+      ]}/>}
 
-            return (
-              <React.Fragment key={b.id}>
-              {newSection&&<h2 className="text-sm font-semibold text-foreground pt-2">{statusLabels[status]} · {filtered.filter(e=>e.status===status).length}</h2>}
-              <Card className={cn('clinical-premium min-w-0',isPast&&'bg-muted/20')}>
-                <CardContent className="p-3 flex flex-col sm:flex-row flex-wrap xl:flex-nowrap items-start sm:items-center gap-2.5">
-                  <div className="clinical-inset rounded-lg border p-2 flex items-center gap-2 shrink-0 max-w-full">
-                    <CalendarOff className="w-4 h-4 text-destructive shrink-0" />
-                    <span className="text-xs tabular-nums font-medium text-foreground break-words">
-                      {formatDateRange(b.dataInicio, b.dataFim)}
-                    </span>
-                  </div>
-
-                  <div className="flex-1 min-w-0 sm:basis-52">
-                    <p className="text-sm font-semibold text-foreground break-words">{b.titulo}</p>
-                    <p className="text-xs text-muted-foreground flex items-center gap-1"><Clock className="w-3.5 h-3.5 shrink-0"/>{b.diaInteiro?'Dia inteiro':`${b.horaInicio||'—'} — ${b.horaFim||'—'}`}</p>
-                    {issues.length>0&&<p className="text-xs text-amber-800 dark:text-amber-300 mt-1"><AlertTriangle className="inline w-3.5 h-3.5 mr-1"/>{issues.join(' · ')}. Somente conferência.</p>}
-                  </div>
-
-                  <div className="flex items-center gap-1.5 flex-wrap min-w-0 max-w-full">
-                    <Badge variant="outline" className={cn('text-xs', tipo.badge)}>
-                      {tipo.label}
-                    </Badge>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Badge variant="secondary" className="text-xs gap-1 max-w-full whitespace-normal break-words">
-                          <ScopeIcon className="w-3 h-3" />
-                          {b.profissionalId
-                            ? person || 'Profissional não localizado'
-                            : b.unidadeId
-                              ? unit || 'Unidade não localizada'
-                              : 'Global'}
-                        </Badge>
-                      </TooltipTrigger>
-                      <TooltipContent>{getScopeLabel(b)}</TooltipContent>
-                    </Tooltip>
-                    <Badge variant="outline" className={cn('text-xs',status==='vigente'&&'text-emerald-700 dark:text-emerald-300',status==='invalido'&&'text-destructive')}>{statusLabels[status]}</Badge>
-                  </div>
-
-                  {(can('agenda','can_view')||can('tratamento','can_view')||can('disponibilidade','can_view'))&&<Button type="button" size="sm" variant="outline" onClick={()=>setImpactId(b.id)}><ClipboardList className="w-4 h-4 mr-1"/>Impacto</Button>}
-                  {canDelete(b) && (
-                    <AlertDialog>
-                      <AlertDialogTrigger asChild>
-                        <Button size="sm" variant="ghost" disabled={busy} aria-label="Remover bloqueio" className="h-8 px-2 text-destructive shrink-0 rounded-lg border">
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </Button>
-                      </AlertDialogTrigger>
-                      <AlertDialogContent>
-                        <AlertDialogHeader>
-                          <AlertDialogTitle>Remover bloqueio?</AlertDialogTitle>
-                          <AlertDialogDescription>
-                            Tem certeza que deseja remover "{b.titulo}" ({formatDateRange(b.dataInicio, b.dataFim)})?
-                            A retirada remove somente este bloqueio. A disponibilidade continua sujeita à grade e aos demais bloqueios.
-                          </AlertDialogDescription>
-                        </AlertDialogHeader>
-                        <AlertDialogFooter>
-                          <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                          <AlertDialogAction
-                            disabled={busy||!canDelete(b)} onClick={() => handleDelete(b.id)}
-                            className="bg-destructive text-destructive-foreground"
-                          >
-                            Remover
-                          </AlertDialogAction>
-                        </AlertDialogFooter>
-                      </AlertDialogContent>
-                    </AlertDialog>
-                  )}
-
-                  {criadoPorUser && (
-                    <span className="text-xs text-muted-foreground hidden lg:block">
-                      por {criadoPorUser.nome.split(' ')[0]}
-                    </span>
-                  )}
-                </CardContent>
-              </Card>
-              </React.Fragment>
-            );
-          })}
-        </div>
-      ))}
     </div>
   );
 };

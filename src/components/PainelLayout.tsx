@@ -6,7 +6,7 @@ import { usePermissions, ModuleName } from '@/contexts/PermissionsContext';
 import {
   LayoutDashboard, Calendar, Users, ClipboardList, FileText,
   Settings, Building2, UserCog, ListOrdered, LogOut, Menu,
-  Activity, CalendarClock, Stethoscope, ShieldCheck, HeartPulse,
+  Activity, CalendarClock, CalendarOff, Stethoscope, ShieldCheck, HeartPulse,
   ClipboardList as ClipboardListIcon, BookOpen, Lock, History, Send, ChevronDown, Database, Search, Star, X
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -92,18 +92,25 @@ const menuGroups: MenuGroup[] = [
   },
   {
     id: 'gestao',
-    title: 'Gestão e Escalas',
+    title: 'Escalas e Rotina Operacional',
     icon: CalendarClock,
     items: [
-      { to: '/painel/funcionarios', label: 'Funcionários', icon: UserCog, modulo: 'usuarios' },
-      { to: '/painel/unidades', label: 'Unidades e Salas', icon: Building2, modulo: 'unidades_salas' },
-      { to: '/painel/disponibilidade', label: 'Disponibilidade', icon: CalendarClock, modulo: 'disponibilidade' },
-      { to: '/painel/bloqueios', label: 'Feriados e Bloqueios', icon: CalendarClock, modulo: 'feriados_bloqueios' },
+      { to: '/painel/disponibilidade', label: 'Disponibilidade e Escalas', icon: CalendarClock, modulo: 'disponibilidade' },
+      { to: '/painel/bloqueios', label: 'Feriados e Bloqueios', icon: CalendarOff, modulo: 'feriados_bloqueios' },
       { to: '/painel/cockpit-ao-vivo', label: 'Cockpit ao Vivo', icon: Activity, modulo: 'cockpit_unidade' },
-      { to: '/painel/portal-acessos', label: 'Acessos ao Portal', icon: UserCog, modulo: 'usuarios' },
+    ],
+  },
+  {
+    id: 'administracao',
+    title: 'Administração e Estrutura',
+    icon: Building2,
+    items: [
+      { to: '/painel/funcionarios', label: 'Funcionários e CBO', icon: UserCog, modulo: 'usuarios' },
+      { to: '/painel/unidades', label: 'Unidades e Salas', icon: Building2, modulo: 'unidades_salas' },
+      { to: '/painel/portal-acessos', label: 'Acessos ao Portal', icon: ShieldCheck, modulo: 'usuarios' },
+      { to: '/painel/configuracoes', label: 'Configurações do Sistema', icon: Settings, modulo: null, roles_master_only: true },
+      { to: '/painel/permissoes', label: 'Permissões & Auditoria', icon: Lock, modulo: null, roles_master_only: true },
       { to: '/painel/auditoria', label: 'Auditoria', icon: ShieldCheck, modulo: 'logs_auditoria' },
-      { to: '/painel/configuracoes', label: 'Configurações', icon: Settings, modulo: null, roles_master_only: true },
-      { to: '/painel/permissoes', label: 'Permissões', icon: Lock, modulo: null, roles_master_only: true },
       { to: OPERATIONAL_DATA_PATH, label: 'Gestão Operacional e Dados', icon: Database, modulo: 'monitoramento_sistema', alternateTo: [LEGACY_MONITORING_PATH] },
     ],
   },
@@ -124,6 +131,13 @@ const combineProductionItems = (items: MenuItem[]): MenuItem[] => {
     label: 'Exportação BPA / Consulta SIGTAP',
     alternateTo: [sigtap.to],
   } : item);
+};
+const combineAdministrationItems = (items: MenuItem[]): MenuItem[] => {
+  const permissions = items.find(item => item.to === '/painel/permissoes');
+  const audit = items.find(item => item.to === '/painel/auditoria');
+  if (!permissions || !audit) return items;
+  return items.filter(item => item !== audit).map(item => item === permissions
+    ? { ...item, alternateTo: [audit.to] } : item);
 };
 const normalizeModuleSearch = (value: string) =>
   value.toLocaleLowerCase('pt-BR').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
@@ -210,7 +224,7 @@ const PainelLayout: React.FC = () => {
       menuGroups
         .map(g => {
           const authorized = g.items.filter(isItemVisible);
-          return { ...g, items: g.id === 'producao' ? combineProductionItems(authorized) : authorized };
+          return { ...g, items: g.id === 'producao' ? combineProductionItems(authorized) : g.id === 'administracao' ? combineAdministrationItems(authorized) : authorized };
         })
         .filter(g => g.items.length > 0),
     // eslint-disable-next-line react-hooks/exhaustive-deps
