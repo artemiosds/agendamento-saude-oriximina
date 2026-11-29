@@ -25,7 +25,7 @@ jobs:
         run: deno lint supabase/functions/_shared/backoffice-license.ts supabase/functions/_shared/backoffice-license_test.ts supabase/functions/backoffice-license-status/index.ts
 
       - name: Verify Edge Function types
-        run: deno check supabase/functions/backoffice-license-status/index.ts
+        run: deno check supabase/functions/backoffice-license-status/index.ts supabase/functions/painel-voice-tts/index.ts
 
       - name: Run Edge Function license tests
-        run: deno test -A supabase/functions/_shared/backoffice-license_test.ts
+        run: deno test -A supabase/functions/_shared/backoffice-license_test.ts supabase/functions/painel-voice-tts/handler_test.ts

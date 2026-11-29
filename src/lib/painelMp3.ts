@@ -19,9 +19,9 @@ export class PainelMp3Player {
   constructor(private audio: HTMLAudioElement, private createWorker: WorkerFactory = () => new Worker(PAINEL_MP3_WORKER)) {}
 
   /** play() starts synchronously inside the user's click, before any synthesis/download. */
-  async activate(signal: AbortSignal): Promise<void> {
+  async activate(signal: AbortSignal, neural = false): Promise<void> {
     await this.playSource(PAINEL_MP3_UNLOCK, signal, 5000);
-    await this.generate(PAINEL_VOICE_TEST, signal, 15000);
+    if (!neural) await this.generate(PAINEL_VOICE_TEST, signal, 15000);
   }
 
   async say(text: string, signal: AbortSignal): Promise<void> {
@@ -30,6 +30,56 @@ export class PainelMp3Player {
     const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/mpeg' }));
     try { await this.playSource(url, signal, 28000); }
     finally { URL.revokeObjectURL(url); }
+  }
+
+  /** The same two tones, separate from the neural MP3. No WebAudio dependency. */
+  async playBell(signal:AbortSignal):Promise<void>{
+    const rate=16000,count=rate*1.5,buffer=new ArrayBuffer(44+count*2),view=new DataView(buffer);
+    const tag=(offset:number,s:string)=>{for(let i=0;i<s.length;i++)view.setUint8(offset+i,s.charCodeAt(i));};
+    tag(0,'RIFF');view.setUint32(4,buffer.byteLength-8,true);tag(8,'WAVE');tag(12,'fmt ');view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,1,true);view.setUint32(24,rate,true);view.setUint32(28,rate*2,true);view.setUint16(32,2,true);view.setUint16(34,16,true);tag(36,'data');view.setUint32(40,count*2,true);
+    for(let i=0;i<count;i++){let sample=0;for(const [frequency,start] of [[880,0],[660,.45]]){const t=i/rate-start;if(t<0||t>.95)continue;const gain=t<.03?t/.03:Math.exp(-8*(t-.03));sample+=Math.sin(2*Math.PI*frequency*t)*gain*.35;}view.setInt16(44+i*2,Math.round(sample*32767),true);}
+    const url=URL.createObjectURL(new Blob([buffer],{type:'audio/wav'}));
+    try{await this.playSource(url,signal,3000);}finally{URL.revokeObjectURL(url);}
+  }
+
+  async sayNeural(text:string,signal:AbortSignal,request:(text:string,signal:AbortSignal)=>Promise<ArrayBuffer>):Promise<void>{
+    const bytes=await this.generateNeural(text,signal,request);
+    if(signal.aborted||this.disposed)throw aborted();
+    await this.playBell(signal);
+    const url=URL.createObjectURL(new Blob([bytes],{type:'audio/mpeg'}));
+    try{await this.playSource(url,signal,28000);}finally{URL.revokeObjectURL(url);}
+  }
+
+  private generateNeural(text:string,signal:AbortSignal,request:(text:string,signal:AbortSignal)=>Promise<ArrayBuffer>):Promise<ArrayBuffer>{
+    if(this.disposed||signal.aborted)return Promise.reject(aborted());
+    // Never truncate a patient's name or destination.
+    if(!text.trim()||text.length>200)return Promise.reject(new Error('Texto neural inválido'));
+    this.cleanCache();
+    const key='neural:'+text;
+    const cached=this.cache.get(key);
+    if(cached){this.cache.delete(key);this.cache.set(key,cached);return Promise.resolve(cached.audio);}
+    this.cancelGeneration?.();
+    return new Promise((resolve,reject)=>{
+      const controller=new AbortController();let done=false;
+      const onAbort=()=>finish(aborted());
+      const cancel=()=>finish(aborted());
+      const timer=setTimeout(()=>finish(new Error('Tempo limite neural excedido')),3000);
+      const finish=(error?:unknown,bytes?:ArrayBuffer)=>{
+        if(done)return;done=true;clearTimeout(timer);signal.removeEventListener('abort',onAbort);
+        if(this.cancelGeneration===cancel)this.cancelGeneration=null;
+        if(error||!bytes){controller.abort();reject(error||new Error('MP3 neural vazio'));return;}
+        while(this.cache.size>=2)this.cache.delete(this.cache.keys().next().value!);
+        this.cache.set(key,{audio:bytes,expires:Date.now()+CACHE_TTL});this.cleanCache();resolve(bytes);
+      };
+      this.cancelGeneration=cancel;signal.addEventListener('abort',onAbort,{once:true});if(signal.aborted){onAbort();return;}
+      Promise.resolve().then(()=>request(text,controller.signal)).then(bytes=>{
+        if(done)return;
+        if(!(bytes instanceof ArrayBuffer)||bytes.byteLength<100||bytes.byteLength>512000){finish(new Error('MP3 neural inválido'));return;}
+        const h=new Uint8Array(bytes,0,3);
+        if(!((h[0]===255&&(h[1]&224)===224)||(h[0]===73&&h[1]===68&&h[2]===51))){finish(new Error('Formato neural inválido'));return;}
+        finish(undefined,bytes);
+      },error=>finish(error));
+    });
   }
 
   private cleanCache() {

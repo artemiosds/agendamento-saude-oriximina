@@ -107,7 +107,7 @@ export default function PainelChamadasConfig() {
 
           <div className="max-w-md space-y-2">
             <PainelAudioModeSelect id="link-painel-audio" value={audioMode} onChange={setAudioMode} />
-            <p className="text-xs text-muted-foreground">O MP3 usa voz sintética em português, gerada no próprio painel. Não exige serviço de voz externo nem armazena áudio no banco. Os links anteriores continuam usando a voz do navegador.</p>
+            <p className="text-xs text-muted-foreground">O MP3 Neural usa locução feminina gerada por IA quando o serviço está habilitado e a TV possui sessão autorizada. Se indisponível, usa a voz do navegador ou MP3 local de reserva. Sem sessão, mantém MP3 local. Não grava áudio no banco. Os links anteriores e a voz padrão do navegador permanecem iguais. A voz efetivamente usada aparece no painel.</p>
           </div>
           <div className="space-y-2">
             <Label>Link da TV</Label>

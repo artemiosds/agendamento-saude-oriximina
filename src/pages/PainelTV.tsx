@@ -11,6 +11,7 @@ import { carregarVozPainel, escolherVozPainel, textoChamadaPainel, instrucaoDest
 import { PainelAudioModeSelect } from '@/components/painel/PainelAudioModeSelect';
 import { PAINEL_VOICE_TEST, preferenciaAudioPainel, salvarModoAudioPainel, type PainelAudioMode } from '@/lib/painelAudioMode';
 import { PainelMp3Player } from '@/lib/painelMp3';
+import { anunciarMp3ComFallback, requestPainelNeural } from '@/lib/painelNeural';
 import { PainelHistoricoChamadas } from '@/components/painel/PainelHistoricoChamadas';
 
 const HIST_KEY = (u: string) => `painel_tv_hist_${u}`;
@@ -146,6 +147,9 @@ export default function PainelTV() {
   const preparingRef = useRef(false);
   const mp3ElementRef = useRef<HTMLAudioElement | null>(null);
   const mp3PlayerRef = useRef<PainelMp3Player | null>(null);
+  const neuralActor = user?.authUserId && (user.unidadeId === unidade || (user.usuario === "admin.sms" && user.role === "master")) ? user.authUserId : "";
+  const neuralActorRef = useRef(neuralActor); neuralActorRef.current = neuralActor;
+  const [mp3Source,setMp3Source] = useState<"neural"|"navegador"|"local"|null>(null);
   const [pendentes, setPendentes] = useState(0);
   const [ocupado, setOcupado] = useState(false);
   const [agora, setAgora] = useState(new Date());
@@ -188,10 +192,16 @@ export default function PainelTV() {
     if (!mp3PlayerRef.current) mp3PlayerRef.current = new PainelMp3Player(mp3ElementRef.current);
     return mp3PlayerRef.current;
   };
+  const falarMp3 = async (txt:string,signal:AbortSignal) => {
+    const actor=neuralActorRef.current;
+    const result=await anunciarMp3ComFallback(mp3Player(),txt,signal,actor?(text,s)=>requestPainelNeural(text,unidade,actor,s):null,falar,!!window.speechSynthesis&&typeof SpeechSynthesisUtterance!=="undefined");
+    if(!signal.aborted)setMp3Source(result);
+  };
+  useEffect(()=>{if(audioModeRef.current==="mp3"){mp3PlayerRef.current?.dispose();mp3PlayerRef.current=null;setMp3Source(null);}},[neuralActor,unidade]);
   const alterarModoAudio = (mode: PainelAudioMode) => {
     if (queueRef.current?.busy || preparingRef.current || testandoRef.current) return;
     stopAudio(); mp3PlayerRef.current?.dispose(); mp3PlayerRef.current = null;
-    audioModeRef.current = mode; setAudioMode(mode);
+    audioModeRef.current = mode; setAudioMode(mode); setMp3Source(null);
     audioRef.current = false; setAudioOn(false); setAudioError(''); setAudioMessage('');
     salvarModoAudioPainel(unidade, mode);
     const next = new URLSearchParams(params);
@@ -202,7 +212,7 @@ export default function PainelTV() {
     const next = preferenciaAudioPainel(unidade, requestedAudioMode);
     if (next === audioModeRef.current) return;
     stopAudio(); mp3PlayerRef.current?.dispose(); mp3PlayerRef.current = null;
-    audioModeRef.current = next; setAudioMode(next);
+    audioModeRef.current = next; setAudioMode(next); setMp3Source(null);
     audioRef.current = false; setAudioOn(false); setAudioError(''); setAudioMessage('');
     // Only explicit navigation/unit changes can change the selected mode.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -220,7 +230,7 @@ export default function PainelTV() {
     try {
       const txt = textoChamadaPainel(c.pacienteNome, c.local);
       if (audioModeRef.current === 'mp3') {
-        await mp3Player().say(txt, signal);
+        await falarMp3(txt, signal);
         return;
       }
       if (!ctxRef.current) return;
@@ -332,7 +342,7 @@ export default function PainelTV() {
     preparingRef.current = true; setPreparandoAudio(true);
     try {
       if (mode === 'mp3') {
-        await mp3Player().activate(controller.signal);
+        await mp3Player().activate(controller.signal, !!neuralActorRef.current);
       } else {
       const Ctx = window.AudioContext || (window as any).webkitAudioContext;
       if (!Ctx || !window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined') throw new Error('Áudio não suportado');
@@ -345,7 +355,7 @@ export default function PainelTV() {
       if (controller.signal.aborted || audioScope.current !== scope || audioModeRef.current !== mode) return false;
       audioRef.current = true; startedRef.current = true;
       setAudioOn(true); setIniciou(true); setAudioError('');
-      if (mode === 'mp3') setAudioMessage('MP3 pronto. Use Testar voz para conferir o som nesta TV.');
+      if (mode === 'mp3') setAudioMessage('Reprodutor MP3 ativado. Use Testar voz para conferir a voz disponível nesta TV.');
       if (!testandoRef.current) queueRef.current?.resume();
       return true;
     } catch {
@@ -368,7 +378,7 @@ export default function PainelTV() {
     try {
       if (!audioRef.current && !(await ativarAudio())) return;
       queueRef.current?.pause(); audioWork.current = controller;
-      if (audioModeRef.current === 'mp3') await mp3Player().say(PAINEL_VOICE_TEST, controller.signal);
+      if (audioModeRef.current === 'mp3') await falarMp3(PAINEL_VOICE_TEST, controller.signal);
       else {
         if (ctxRef.current) await tocarSino(ctxRef.current, controller.signal);
         await falar(PAINEL_VOICE_TEST, controller.signal);
@@ -428,7 +438,7 @@ export default function PainelTV() {
       </header>
       <div role="status" className="flex flex-wrap justify-between gap-2 px-10 py-2 text-sm border-b border-primary-foreground/20">
         <span>{status === 'SUBSCRIBED' ? 'Painel conectado' : 'Painel desconectado — tentando reconectar. Novas chamadas podem não chegar.'}</span>
-        <span>{preparandoAudio ? 'Preparando áudio…' : audioOn ? 'Som ativado' : 'Som inativo'} · {audioMode === 'mp3' ? 'MP3 local' : 'Voz do navegador'} · {pendentes} chamada(s) aguardando</span>
+        <span>{preparandoAudio ? 'Preparando áudio…' : audioOn ? 'Som ativado' : 'Som inativo'} · {audioMode === 'mp3' ? (mp3Source==='neural'?'MP3 Neural':mp3Source==='navegador'?'MP3 · voz do navegador (reserva)':neuralActor&&mp3Source===null?'MP3 · aguardando teste':'MP3 local') : 'Voz do navegador'} · {pendentes} chamada(s) aguardando</span>
       </div>
       {audioError && <p role="alert" className="px-10 py-2 bg-amber-100 text-amber-950">{audioError}</p>}
       {audioMessage && <p role="status" className="px-4 sm:px-10 py-2 text-sm">{audioMessage}</p>}
@@ -470,7 +480,7 @@ export default function PainelTV() {
       {debug && (
         <div className="fixed bottom-2 left-2 max-w-md rounded-lg bg-foreground/80 text-background text-xs p-3 font-mono space-y-0.5">
           <div>unidade: {unidade} | canal: {status} | som: {audioOn ? "on" : "off"} | fila: {pendentes}</div>
-          <div>voz: {audioMode === 'mp3' ? 'MP3 local · português' : escolherVozPainel(window.speechSynthesis?.getVoices() || [])?.name || "nenhuma pt-BR"}</div>
+          <div>voz: {audioMode === 'mp3' ? (mp3Source==='neural'?'MP3 Neural · português brasileiro':mp3Source==='navegador'?'Voz do navegador (reserva)':neuralActor&&mp3Source===null?'MP3 · aguardando teste':'MP3 local · português') : escolherVozPainel(window.speechSynthesis?.getVoices() || [])?.name || "nenhuma pt-BR"}</div>
           {logs.map((l, i) => <div key={i}>{l}</div>)}
         </div>
       )}

@@ -13,3 +13,7 @@ verify_jwt = false
 # never accepts passwords or a caller-controlled destination.
 [functions.patient-first-access]
 verify_jwt = false
+
+# Protected staff-only TTS; opt-in secrets are configured only in the runtime.
+[functions.painel-voice-tts]
+verify_jwt = true
