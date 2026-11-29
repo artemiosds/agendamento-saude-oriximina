@@ -1286,12 +1286,12 @@ const FilaEspera: React.FC = () => {
 
 
   return (
-    <div className="operational-compact space-y-2 min-w-0">
-      <header className="rounded-lg border bg-card p-3 flex flex-wrap items-center gap-2">
-        <span className="h-8 w-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0" aria-hidden="true"><Users className="w-5 h-5" /></span>
+    <div className="clinical-hub operational-compact space-y-2 min-w-0">
+      <header className="clinical-hub-hero flex flex-wrap items-center gap-2">
+        <span className="clinical-patient-avatar flex items-center justify-center shrink-0" aria-hidden="true"><Users className="w-5 h-5" /></span>
         <div className="flex-1 min-w-[9rem]">
-          <h1 className="text-lg font-bold font-display text-foreground">Fila de Espera</h1>
-          <p className="text-muted-foreground text-xs">Demanda, oferta de vagas e acompanhamento da fila.</p>
+          <h1 className="clinical-hub-name text-xl font-bold font-display">Fila de Espera</h1>
+          <p className="clinical-patient-sub text-xs">Demanda, oferta de vagas e acompanhamento da fila.</p>
         </div>
         <div className="flex gap-1.5 flex-wrap sm:justify-end">
           {canManage && (
@@ -1299,7 +1299,7 @@ const FilaEspera: React.FC = () => {
               <Button
                 type="button"
                 variant="outline"
-                className="h-8 text-xs text-foreground"
+                className="clinical-hub-new h-8 text-xs"
                 onClick={() => {
                   setImportForm({
                     nome: "",
@@ -1333,7 +1333,7 @@ const FilaEspera: React.FC = () => {
               <Button
                 type="button"
                 variant="outline"
-                className="h-8 text-xs text-foreground"
+                className="clinical-hub-new h-8 text-xs"
                 onClick={() => {
                   setManualSlot({ data: "", hora: "", profissionalId: "", unidadeId: "" });
                   setManualCallDialog(true);
@@ -1342,7 +1342,7 @@ const FilaEspera: React.FC = () => {
                 <ArrowRight className="w-4 h-4 mr-2" />
                 Ofertar próxima vaga
               </Button>
-              <Button type="button" onClick={openNew} className="h-8 text-xs font-semibold">
+              <Button type="button" onClick={openNew} className="clinical-hub-new h-8 text-xs font-semibold">
                 <UserPlus className="w-4 h-4 mr-2" />
                 Adicionar à Fila
               </Button>
@@ -1351,7 +1351,7 @@ const FilaEspera: React.FC = () => {
         </div>
       </header>
 
-      <section aria-label="Indicadores da fila" className="flex flex-wrap items-center gap-1 rounded-lg border bg-card p-1">
+      <section aria-label="Indicadores da fila" className="clinical-premium flex flex-wrap items-center gap-1 p-1">
         {[
           { status: "all", label: "Todos", count: scopedFila.length },
           { status: "aguardando", label: "Aguardando", count: statusCounts.aguardando || 0 },
@@ -1368,7 +1368,7 @@ const FilaEspera: React.FC = () => {
         ))}
       </section>
 
-      <section aria-label="Filtros da fila" className="rounded-lg border bg-card p-2 space-y-2">
+      <section aria-label="Filtros da fila" className="clinical-premium p-2 space-y-2">
       <div className="relative">
         <Search className="absolute z-10 pointer-events-none left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" aria-hidden="true" />
         <Input

@@ -125,7 +125,7 @@ const FilaEsperaItemRowBase: React.FC<FilaEsperaItemRowProps> = ({
   ].filter(Boolean).join(" · ");
   const hasDetails = !!(f.observacoes || f.descricaoClinica || f.cid || f.dataSolicitacaoOriginal || absenceInfo);
   return (
-    <Card className={cn("min-w-0 rounded-lg border bg-card shadow-none backdrop-blur-none transition-none hover:shadow-none", isChamado && "ring-1 ring-primary/40")}
+    <Card className={cn("clinical-premium min-w-0 backdrop-blur-none transition-none hover:shadow-[var(--cp-shadow)]", isChamado && "ring-1 ring-primary/40")}
       style={{ borderLeft: manchesterRisco ? `4px solid ${manchesterRisco.color}`
         : isActive && (f.status !== "aguardando" || reservaTime) ? "4px solid hsl(var(--primary))"
         : f.prioridade === "urgente" ? "4px solid hsl(var(--destructive))"
@@ -174,13 +174,13 @@ const FilaEsperaItemRowBase: React.FC<FilaEsperaItemRowProps> = ({
           </div>}
           {canManage && <>
             {isChamado && reservaTime?.slot && <div className="flex flex-col gap-1.5">
-              <Button type="button" size="sm" className="h-8 bg-success text-success-foreground hover:bg-success/90" disabled={!!reservaTime.expired} onClick={()=>onConfirmarEncaixe(f,reservaTime.slot)} title="Confirmar Encaixe"><CheckCircle className="w-3.5 h-3.5 mr-1"/>Confirmar Encaixe</Button>
+              <Button type="button" size="sm" className="clinical-record-action clinical-action-main h-8" disabled={!!reservaTime.expired} onClick={()=>onConfirmarEncaixe(f,reservaTime.slot)} title="Confirmar Encaixe"><CheckCircle className="w-3.5 h-3.5 mr-1"/>Confirmar Encaixe</Button>
             </div>}
-            {!isChamado && f.status === "aguardando" && !reservaTime?.slot && <Button type="button" size="sm" variant="outline" className="h-8 border-primary/50 text-primary hover:bg-primary/10" onClick={()=>onReagendar(f)}><CalendarClock className="w-3.5 h-3.5 mr-1"/>Encaixar / Agendar</Button>}
+            {!isChamado && f.status === "aguardando" && !reservaTime?.slot && <Button type="button" size="sm" variant="outline" className="clinical-record-action clinical-action-main h-8" onClick={()=>onReagendar(f)}><CalendarClock className="w-3.5 h-3.5 mr-1"/>Encaixar / Agendar</Button>}
             <div className="flex items-center gap-1.5 md:justify-end">
-              {isChamado && reservaTime?.slot && <Button type="button" size="sm" variant="outline" className="h-8 flex-1" onClick={()=>onExpirarReserva(f,reservaTime.slot)} title="Expirar Reserva / Chamar Próximo"><ArrowRight className="w-3.5 h-3.5 mr-1"/>Próximo</Button>}
-              {!isChamado && f.status === "aguardando" && <Button type="button" size="sm" variant="outline" className="h-8 flex-1" onClick={()=>onChamar(f)} title="Registrar chamada e notificar paciente"><Bell className="w-3.5 h-3.5 mr-1"/>Chamar</Button>}
-              <DropdownMenu><DropdownMenuTrigger asChild><Button type="button" variant="outline" size="icon" className="h-8 w-8 shrink-0" aria-label="Mais ações do paciente" title="Mais ações"><MoreVertical className="w-4 h-4"/></Button></DropdownMenuTrigger>
+              {isChamado && reservaTime?.slot && <Button type="button" size="sm" variant="outline" className="clinical-record-action h-8 flex-1" onClick={()=>onExpirarReserva(f,reservaTime.slot)} title="Expirar Reserva / Chamar Próximo"><ArrowRight className="w-3.5 h-3.5 mr-1"/>Próximo</Button>}
+              {!isChamado && f.status === "aguardando" && <Button type="button" size="sm" variant="outline" className="clinical-record-action h-8 flex-1" onClick={()=>onChamar(f)} title="Registrar chamada e notificar paciente"><Bell className="w-3.5 h-3.5 mr-1"/>Chamar</Button>}
+              <DropdownMenu><DropdownMenuTrigger asChild><Button type="button" variant="outline" size="icon" className="clinical-record-action h-8 w-8 shrink-0" aria-label="Mais ações do paciente" title="Mais ações"><MoreVertical className="w-4 h-4"/></Button></DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-56">
                   {legacyActions && <>
                     <DropdownMenuItem onSelect={()=>onIniciar(f)}><Play className="w-4 h-4 mr-2"/>Iniciar na fila</DropdownMenuItem>
