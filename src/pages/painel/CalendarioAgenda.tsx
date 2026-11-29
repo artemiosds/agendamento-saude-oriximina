@@ -87,30 +87,12 @@ export const CalendarioAgenda: React.FC<CalendarioAgendaProps> = ({
     setCurrentDate(dateStrToUtcDate(selectedDate));
   }, [selectedDate]);
 
-  useEffect(() => {
-    if (!onVisibleRangeChange) return;
-    if (view === "month") {
-      const start = startOfWeek(startOfMonth(currentDate));
-      const end = endOfWeek(endOfMonth(currentDate));
-      onVisibleRangeChange(localDateStr(start), localDateStr(end));
-      return;
-    }
-    if (view === "week") {
-      onVisibleRangeChange(localDateStr(startOfWeek(currentDate)), localDateStr(endOfWeek(currentDate)));
-      return;
-    }
-    const day = localDateStr(currentDate);
-    onVisibleRangeChange(day, day);
-  }, [currentDate, view, onVisibleRangeChange]);
-
+  const today = todayLocalStr();
   const profsFiltrados = useMemo(() => effectiveProfFilter !== "all" ? profissionais.filter(p => p.id === effectiveProfFilter) : profissionais.filter(p => filterUnit === "all" || p.unidadeId === filterUnit), [effectiveProfFilter, filterUnit, profissionais]);
 
   // Um único percurso calcula todos os totais por data já com os filtros atuais.
   const dayAppointmentSummaries = useMemo(() => {
-    const todayStrCal = (() => {
-      const d = new Date();
-      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    })();
+    const todayStrCal = today;
     const summaries = new Map<string, { agendamentosCount: number; counts: DayCounts }>();
     for (const ag of agendamentos) {
       if (effectiveProfFilter !== "all" && ag.profissionalId !== effectiveProfFilter) continue;
@@ -134,7 +116,7 @@ export const CalendarioAgenda: React.FC<CalendarioAgendaProps> = ({
       if (status === "pendente") summary.counts.pendentes += 1;
     }
     return summaries;
-  }, [agendamentos, effectiveProfFilter, filterUnit]);
+  }, [agendamentos, effectiveProfFilter, filterUnit, today]);
 
   // Disponibilidades têm identidade exata profissional/unidade. A ordem dentro
   // de cada grupo é preservada para manter a regra atual de "primeiro registro".
@@ -154,30 +136,27 @@ export const CalendarioAgenda: React.FC<CalendarioAgendaProps> = ({
     [bloqueios],
   );
 
-  const visibleDateStrings = useMemo(() => {
-    if (view === "month") {
-      return eachDayOfInterval({
-        start: startOfWeek(startOfMonth(currentDate)),
-        end: endOfWeek(endOfMonth(currentDate)),
-      }).map(localDateStr);
-    }
-    if (view === "week") {
-      return eachDayOfInterval({
-        start: startOfWeek(currentDate),
-        end: endOfWeek(currentDate),
-      }).map(localDateStr);
-    }
-    return [selectedDate];
-  }, [currentDate, selectedDate, view]);
+  // Primitive range keys stay stable when selecting another day in the same month/week.
+  const rangeStart = format(view === "month" ? startOfWeek(startOfMonth(currentDate))
+    : view === "week" ? startOfWeek(currentDate) : dateStrToUtcDate(selectedDate), "yyyy-MM-dd");
+  const rangeEnd = format(view === "month" ? endOfWeek(endOfMonth(currentDate))
+    : view === "week" ? endOfWeek(currentDate) : dateStrToUtcDate(selectedDate), "yyyy-MM-dd");
+  useEffect(() => {
+    onVisibleRangeChange?.(rangeStart, rangeEnd);
+  }, [rangeStart, rangeEnd, onVisibleRangeChange]);
+  const visibleDates = useMemo(() => eachDayOfInterval({
+    start: dateStrToUtcDate(rangeStart), end: dateStrToUtcDate(rangeEnd),
+  }).map(day => dateStrToUtcDate(format(day, "yyyy-MM-dd"))), [rangeStart, rangeEnd]);
+  const visibleDateStrings = useMemo(() => visibleDates.map(localDateStr), [visibleDates]);
 
   const getDayStatus = useCallback((dateStr: string, profs: any[]): DiaInfo => {
     const date = dateStrToUtcDate(dateStr);
     const dayOfWeek = date.getUTCDay();
-    const isToday = dateStr === todayLocalStr();
-    const isPast = dateStr < todayLocalStr();
+    const isToday = dateStr === today;
+    const isPast = dateStr < today;
     if (completeDates && !completeDates.has(dateStr)) {
       return { date: dateStr, dayNumber: date.getUTCDate(), isToday,
-        isSelected: dateStr === selectedDate, status: 'empty', agendamentosCount: 0,
+        isSelected: false, status: 'empty', agendamentosCount: 0,
         totalVagas: 0, counts: emptyCounts() };
     }
 
@@ -215,16 +194,20 @@ export const CalendarioAgenda: React.FC<CalendarioAgendaProps> = ({
       else status = "available";
     } else if (hasDisponibilidade) status = "full";
 
-    return { date: dateStr, dayNumber: date.getUTCDate(), isToday, isSelected: dateStr === selectedDate, status, agendamentosCount, totalVagas, counts };
-  }, [bloqueiosDiaInteiro, dayAppointmentSummaries, disponibilidadesByProfUnit, filterUnit, selectedDate, completeDates]);
+    return { date: dateStr, dayNumber: date.getUTCDate(), isToday, isSelected: false, status, agendamentosCount, totalVagas, counts };
+  }, [bloqueiosDiaInteiro, dayAppointmentSummaries, disponibilidadesByProfUnit, filterUnit, completeDates, today]);
 
-  const dayInfoByDate = useMemo(() => {
+  const occupancyByDate = useMemo(() => {
     const index = new Map<string, DiaInfo>();
     for (const dateStr of visibleDateStrings) {
       index.set(dateStr, getDayStatus(dateStr, profsFiltrados));
     }
     return index;
   }, [getDayStatus, profsFiltrados, visibleDateStrings]);
+
+  const dayInfoByDate = useMemo(() => new Map(
+    Array.from(occupancyByDate, ([date, info]) => [date, { ...info, isSelected: date === selectedDate }]),
+  ), [occupancyByDate, selectedDate]);
 
   const navDate = (delta: number) => {
     const next = new Date(currentDate);
@@ -235,9 +218,7 @@ export const CalendarioAgenda: React.FC<CalendarioAgendaProps> = ({
   };
 
   const renderMonth = () => {
-    const start = startOfMonth(currentDate);
-    const end = endOfMonth(currentDate);
-    const days = eachDayOfInterval({ start: startOfWeek(start), end: endOfWeek(end) });
+    const days = visibleDates;
 
     return (
       <div className="grid grid-cols-7 gap-1">
@@ -257,7 +238,7 @@ export const CalendarioAgenda: React.FC<CalendarioAgendaProps> = ({
                 <button 
                   onClick={() => onDateChange(ds)} 
                   className={cn(
-                    "group relative h-16 sm:h-20 p-1.5 rounded-lg border transition-all text-left flex flex-col justify-between overflow-hidden",
+                    "group relative h-16 sm:h-20 p-1.5 rounded-lg border transition-colors text-left flex flex-col justify-between overflow-hidden",
                     info.isSelected ? "border-primary bg-primary/5 shadow-sm z-10" : "border-border hover:border-primary/40 bg-card",
                     !isCurrMonth && "opacity-30",
                     info.status === "blocked" && "bg-muted/30 cursor-not-allowed opacity-50",
@@ -326,7 +307,7 @@ export const CalendarioAgenda: React.FC<CalendarioAgendaProps> = ({
   };
 
   const renderWeek = () => {
-    const days = eachDayOfInterval({ start: startOfWeek(currentDate), end: endOfWeek(currentDate) });
+    const days = visibleDates;
     return (
       <div className="grid grid-cols-7 gap-2">
         {days.map(d => {
@@ -337,7 +318,7 @@ export const CalendarioAgenda: React.FC<CalendarioAgendaProps> = ({
               key={ds} 
               onClick={() => onDateChange(ds)} 
               className={cn(
-                "p-3 rounded-lg border cursor-pointer transition-all flex flex-col items-center gap-1", 
+                "p-3 rounded-lg border cursor-pointer transition-colors flex flex-col items-center gap-1",
                 info.isSelected ? "border-primary bg-primary/5 shadow-sm" : "border-border hover:border-primary/40 bg-card"
               )}
             >

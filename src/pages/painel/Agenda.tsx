@@ -2833,7 +2833,7 @@ const Agenda: React.FC = () => {
 
 
   return (
-    <div className="space-y-4 animate-fade-in">
+    <div className="clinical-performance space-y-4 animate-fade-in">
       <TriageReconciliationPanel />
       {!isProfissional && selectedDate === todayLocalStr() && (
         <RadarBalcaoBar agendamentos={filtered as any} agora={relogioBalcao}
@@ -2847,7 +2847,7 @@ const Agenda: React.FC = () => {
         setDialogOpen(true);
       }} />
 
-      <section className="rounded-2xl border border-primary/20 bg-card/80 p-3 shadow-sm backdrop-blur-xl sm:p-4">
+      <section className="rounded-2xl border border-primary/20 bg-card p-3 shadow-sm sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-primary"><Zap className="h-5 w-5" /></span>
@@ -3792,6 +3792,8 @@ const Agenda: React.FC = () => {
                 const displayStatus = getDisplayStatus(ag, todayLocalStr());
                 return (
                   <AgendaItemCard
+                    currentDate={todayLocalStr()}
+                    clockMinute={isMaster && ag.status === "em_atendimento" ? nowMinutes : undefined}
                     onOverlayChange={onOverlayChange}
                     ag={ag}
                     showMorningDivider={activeQueueMode==="all"&&idx === idxPendentesManha}

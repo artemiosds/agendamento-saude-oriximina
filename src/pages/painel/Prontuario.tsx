@@ -1,5 +1,6 @@
 import { startClinicalAttendance } from '@/services/clinicalAttendance';
 import { examesAgendados } from '@/lib/agendamentoSigtap';
+import { useProgressiveResults } from "@/hooks/useProgressiveResults";
 import ProcedureCidPicker from "@/components/prontuario/ProcedureCidPicker";
 import { loadProcedureCidOptions, partitionProcedureCids, normalizeProcedureCid, resolveManualProcedureCid } from "@/lib/procedureCidSelection";
 import AutosaveBadge, { createAutosaveIndicator } from '@/components/prontuario/AutosaveBadge';
@@ -667,6 +668,10 @@ const ProntuarioPage: React.FC = () => {
   }>({ procedimentos: [], cids: [] });
   const [unifiedLoading, setUnifiedLoading] = useState(false);
   const [unifiedOpen, setUnifiedOpen] = useState(false);
+  const unifiedPage = useProgressiveResults(unifiedResults, unifiedQuery);
+  const visibleUnifiedProcedures = unifiedResults.procedimentos.slice(0, unifiedPage.limit);
+  const visibleUnifiedCids = unifiedResults.cids.slice(0, Math.max(0, unifiedPage.limit - visibleUnifiedProcedures.length));
+  const unifiedResultCount = unifiedResults.procedimentos.length + unifiedResults.cids.length;
   const unifiedDebounceRef = useRef<number | null>(null);
   const unifiedRequestRef = useRef(0);
   const selectedProcIdsRef = useRef(selectedProcIds);
@@ -4160,7 +4165,7 @@ const ProntuarioPage: React.FC = () => {
 
 
   return (
-    <div className="space-y-4 animate-fade-in">
+    <div className="clinical-performance space-y-4 animate-fade-in">
       {queryPacienteId ? (
         <ClinicalPatientHubHeader
           name={currentPacienteNome(queryPacienteId,queryPacienteNome||"Paciente")}
@@ -4356,7 +4361,7 @@ const ProntuarioPage: React.FC = () => {
           void closeEditor();
         }}
       >
-        <DialogContent reducedEffects className="w-screen max-w-none h-screen sm:rounded-none p-0 flex flex-col overflow-hidden gap-0" onPointerDownOutside={(e) => e.preventDefault()} onInteractOutside={(e) => e.preventDefault()}>
+        <DialogContent reducedEffects className="clinical-performance w-screen max-w-none h-screen sm:rounded-none p-0 flex flex-col overflow-hidden gap-0" onPointerDownOutside={(e) => e.preventDefault()} onInteractOutside={(e) => e.preventDefault()}>
           <DialogHeader className="pl-6 pr-14 py-3 border-b border-border shrink-0">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <DialogTitle className="font-display">{editId ? "Editar" : "Novo"} Prontuário</DialogTitle>
@@ -5424,7 +5429,7 @@ const ProntuarioPage: React.FC = () => {
                           <div className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide bg-blue-500/10 text-blue-700 dark:text-blue-300 border-b">
                             🔵 Procedimentos SIGTAP ({unifiedResults.procedimentos.length})
                           </div>
-                          {unifiedResults.procedimentos.map((p) => {
+                          {visibleUnifiedProcedures.map((p) => {
                             const already = selectedProcIds.some((id) => sigtapCodeKey(id) === sigtapCodeKey(p.codigo));
                             const viaCid = p.matched_by === 'cid';
                             return (
@@ -5450,12 +5455,12 @@ const ProntuarioPage: React.FC = () => {
                           })}
                         </div>
                       )}
-                      {unifiedResults.cids.length > 0 && (
+                      {visibleUnifiedCids.length > 0 && (
                         <div>
                           <div className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-b">
                             🟢 CID-10 ({unifiedResults.cids.length})
                           </div>
-                          {unifiedResults.cids.map((c) => (
+                          {visibleUnifiedCids.map((c) => (
                             <button
                               key={`c-${c.codigo}`}
                               type="button"
@@ -5468,6 +5473,13 @@ const ProntuarioPage: React.FC = () => {
                             </button>
                           ))}
                         </div>
+                      )}
+                      {unifiedResultCount > unifiedPage.limit && (
+                        <button type="button" onMouseDown={(event) => event.preventDefault()}
+                          onClick={unifiedPage.showMore}
+                          className="w-full border-t px-3 py-2 text-xs font-semibold text-primary hover:bg-accent">
+                          Ver mais resultados ({Math.min(unifiedPage.limit, unifiedResultCount)} de {unifiedResultCount})
+                        </button>
                       )}
                     </div>
                   )}

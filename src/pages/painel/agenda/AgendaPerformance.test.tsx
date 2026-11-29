@@ -80,3 +80,28 @@ it("exibe as posições estimadas separadas e não inventa posição quando não
  view.rerender(<AgendaItemCard {...p}/>);
  expect(screen.queryByText("5º de 12 presentes")).not.toBeInTheDocument();
 });
+
+it('ignora novas identidades só de exibição, mas atualiza permissões, ações, risco e relógio clínico', () => {
+  const p = { ...props('p1'), currentDate: '2026-01-01',
+    tipoInfo: { label: 'Consulta', class: '', icon: '' },
+    queuePosition: { present: 1, presentTotal: 2, ready: 1, readyTotal: 2, partial: false },
+    queueViewInfo: { waiting: true, known: true, patientKnown: true,
+      patient: { dataNascimento: '1990-01-01', isPne: false }, risk: 'verde', arrival: '08:00' },
+  };
+  const view = render(<AgendaItemCard {...p} />);
+  view.rerender(<AgendaItemCard {...p} tipoInfo={{...p.tipoInfo}} queuePosition={{...p.queuePosition}}
+    queueViewInfo={{...p.queueViewInfo, patient: {...p.queueViewInfo.patient}}} />);
+  expect(renderProbe).toHaveBeenCalledTimes(1);
+  view.rerender(<AgendaItemCard {...p} canDelete={false} />);
+  expect(screen.queryByTitle('Excluir')).not.toBeInTheDocument();
+  const onDeleteInit = vi.fn();
+  view.rerender(<AgendaItemCard {...p} onDeleteInit={onDeleteInit} />);
+  fireEvent.click(screen.getByTitle('Excluir'));
+  expect(onDeleteInit).toHaveBeenCalledWith(p.ag);
+  const calls = renderProbe.mock.calls.length;
+  view.rerender(<AgendaItemCard {...p} queueViewInfo={{...p.queueViewInfo, risk: 'vermelho'}} />);
+  expect(renderProbe).toHaveBeenCalledTimes(calls + 1);
+  view.rerender(<AgendaItemCard {...p} clockMinute={10} />);
+  view.rerender(<AgendaItemCard {...p} clockMinute={11} />);
+  expect(renderProbe).toHaveBeenCalledTimes(calls + 3);
+});

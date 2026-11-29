@@ -747,3 +747,16 @@ select:focus-visible,
 .triage-vital-grid input { font-variant-numeric:tabular-nums; background:hsl(var(--background)); }
 .triage-action-footer button { height:auto; min-height:2.5rem; white-space:normal; }
 @media(max-width:380px){.triage-card-layout{grid-template-columns:3.8rem minmax(0,1fr)}.triage-position{font-size:1.25rem}.triage-hero-metric{padding:.4rem}}
+
+/* Opt-in surfaces for dense Agenda/Prontuario screens, including the editor portal.
+   Keep focus rings and existing geometry; other pages/dialogs retain their effects. */
+.clinical-performance :is(.backdrop-blur-sm, .backdrop-blur-xl) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.clinical-performance .transition-all {
+  transition-property: color, background-color, border-color;
+}
+.clinical-performance input {
+  background-color: hsl(var(--background));
+}

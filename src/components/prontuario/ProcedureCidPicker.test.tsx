@@ -77,3 +77,22 @@ describe('campo manual condicionado ao catálogo', () => {
   expect(screen.getByRole('textbox')).toHaveValue('Z999');
  });
 });
+
+it('monta 15 CIDs por lote, permite os demais e preserva seleções fora do lote', () => {
+  const many = Array.from({length: 40}, (_, i) => ({codigo: `A${String(i).padStart(3, '0')}`, descricao: `Diagnóstico ${i}`}));
+  const change = vi.fn();
+  const view = render(<ProcedureCidPicker options={many} selected={['A039']} onChange={change} />);
+  expect(screen.getAllByRole('button', {pressed: false})).toHaveLength(15);
+  expect(screen.getByText(/CIDs registrados:/)).toHaveTextContent('A039');
+  expect(change).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', {name: /Ver mais CIDs/}));
+  expect(screen.getAllByRole('button', {pressed: false})).toHaveLength(30);
+  fireEvent.change(screen.getByRole('textbox'), {target: {value: 'A039'}});
+  fireEvent.click(screen.getByRole('button', {name: /A039/, pressed: true}));
+  expect(change).toHaveBeenCalledWith([]);
+  fireEvent.change(screen.getByRole('textbox'), {target: {value: ''}});
+  expect(screen.getAllByRole('button', {pressed: false})).toHaveLength(15);
+  view.rerender(<ProcedureCidPicker options={many.slice(0, 20)} selected={['A039']} onChange={change} />);
+  expect(screen.getAllByRole('button', {pressed: false})).toHaveLength(15);
+  expect(screen.getByRole('note')).toHaveTextContent('A039');
+});

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useMemo, useState } from 'react';
+import { useProgressiveResults } from "@/hooks/useProgressiveResults";
 import { Input } from '@/components/ui/input';
 import { CheckCircle, Search, X } from 'lucide-react';
 import { normalizeProcedureCid, partitionProcedureCids, type ProcedureCidOption } from '@/lib/procedureCidSelection';
@@ -14,6 +15,7 @@ interface Props {
 /** Search is local to this procedure; it never queries the general CID catalog. */
 export default React.memo(function ProcedureCidPicker({ options, selected, error, onChange, onAddManual }: Props) {
   const [query, setQuery] = useState('');
+  const page = useProgressiveResults(options, query);
   const [adding, setAdding] = useState(false);
   const [manualError, setManualError] = useState('');
   const requestRef = useRef(0);
@@ -44,7 +46,7 @@ export default React.memo(function ProcedureCidPicker({ options, selected, error
     {error ? <p role="alert" className="text-xs font-medium text-amber-900 dark:text-amber-200">Não foi possível conferir os CIDs: {error} Feche e abra os detalhes para tentar novamente. Os CIDs já salvos foram preservados.</p>
       : !options ? <p className="text-xs text-foreground">Conferindo CIDs da competência...</p>
       : filtered.length === 0 ? <p className="text-xs text-foreground">{options.length ? 'Nenhum CID relacionado a este procedimento corresponde à busca.' : 'O catálogo desta competência não informa uma lista restritiva de CIDs para este procedimento. Os diagnósticos já registrados serão preservados.'}</p>
-      : <div className="flex flex-wrap gap-1.5">{filtered.map(item => {
+      : <div className="flex flex-wrap gap-1.5">{filtered.slice(0, page.limit).map(item => {
         const checked = selectedSet.has(item.codigo);
         return <button type="button" key={item.codigo} aria-pressed={checked} title={item.descricao || item.codigo}
           onClick={() => checked ? remove(item.codigo) : onChange([...selected, item.codigo])}
@@ -55,6 +57,11 @@ export default React.memo(function ProcedureCidPicker({ options, selected, error
           {item.descricao && <span>· {item.descricao}</span>}
         </button>;
       })}</div>}
+    {!error && options && filtered.length > page.limit && <button type="button" onClick={page.showMore}
+      className="rounded-md border px-3 py-1.5 text-xs font-semibold text-primary hover:bg-accent">
+      Ver mais CIDs ({page.limit} de {filtered.length})
+    </button>}
+    {options && options.length > 0 && selected.length > 0 && <p className="text-xs text-foreground">CIDs registrados: {selected.join(', ')}.</p>}
     {manualAllowed && <div className="space-y-1">
       <p className="text-xs text-foreground">Sem lista restritiva no SIGTAP desta competência. Você pode informar um CID do catálogo CID-10, conforme o diagnóstico clínico.</p>
       <button type="button" disabled={adding || !query.trim()} onClick={() => void addManual()} className="rounded-md border border-sky-900 bg-sky-800 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60">{adding ? 'Conferindo CID...' : 'Adicionar CID informado'}</button>

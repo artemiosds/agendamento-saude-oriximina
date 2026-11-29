@@ -52,6 +52,8 @@ export interface AgendaItemCardProps {
   queueViewPosition?:number;
   queuePosition?:AgendaQueuePosition;
   onOverlayChange?: (id: string, open: boolean) => void;
+  currentDate?: string;
+  clockMinute?: number;
   ag: any;
   showMorningDivider: boolean;
   paciente: any | undefined;
@@ -100,10 +102,8 @@ export interface AgendaItemCardProps {
   onImprimirComprovante?: (ag: any) => void;
 }
 
-const isSameDay = (a: Date, b: Date) =>
-  a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-
 const AgendaItemCardBase: React.FC<AgendaItemCardProps> = ({
+  currentDate,
   ag,
   showMorningDivider,
   paciente,
@@ -149,8 +149,8 @@ const AgendaItemCardBase: React.FC<AgendaItemCardProps> = ({
   const diagnosticRow = { tipo: ag.tipo, status: ag.status, custom_data: ag.customData };
   const diagnosticStatus = isDiagnosticAppointment(diagnosticRow) ? getEffectiveDiagnosticStatus(diagnosticRow) : null;
   const badge = tipoInfo || { label: ag.tipo, class: "bg-muted text-muted-foreground", icon: "⚪" };
-  const today = todayLocalStr();
-  const ehHoje = isSameDay(new Date(`${ag.data}T12:00:00`), new Date());
+  const today = currentDate ?? todayLocalStr();
+  const ehHoje = ag.data === today;
   const isFuture = ag.data > today;
   // "confirmado_chegada" só existe quando a Triagem de Enfermagem está habilitada
   // (sem triagem, a chegada já grava "apto_atendimento"). Por isso não libera o início.
@@ -182,7 +182,7 @@ const AgendaItemCardBase: React.FC<AgendaItemCardProps> = ({
       )}
       <Card
         className={cn(
-          "shadow-card border-0 border-l-4",
+          "shadow-card border-0 border-l-4 backdrop-blur-none transition-none hover:shadow-card",
           typeColorBar[ag.tipo] || "border-l-muted",
           isEmAtendimento && "ring-2 ring-primary/50",
           ehPendenteOnline && "ring-1 ring-warning/40",
@@ -371,7 +371,7 @@ const AgendaItemCardBase: React.FC<AgendaItemCardProps> = ({
           >
             <Eye className="w-3.5 h-3.5" />
           </Button>
-          {ag.data === todayLocalStr() && !["cancelado", "concluido", "falta", "paciente_faltou"].includes(ag.status) && (
+          {ag.data === today && !["cancelado", "concluido", "falta", "paciente_faltou"].includes(ag.status) && (
             <ChamarPacienteButton
               unidadeId={ag.unidadeId}
               pacienteNome={pacienteNomeResolved || ag.pacienteNome}
@@ -691,5 +691,33 @@ const AgendaItemCardBase: React.FC<AgendaItemCardProps> = ({
   );
 };
 
-export const AgendaItemCard = React.memo(AgendaItemCardBase);
+function shallowEqual(a: object | null | undefined, b: object | null | undefined): boolean {
+  if (Object.is(a, b)) return true;
+  if (!a || !b) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every(key =>
+    Object.prototype.hasOwnProperty.call(b, key) && Object.is(a[key], b[key]));
+}
+
+/** Compare every prop: permissions and callback changes must never be skipped.
+ * Only small, derived display records tolerate new object identities. Clinical
+ * source records (ag, paciente, user, lastAppt) retain React's identity comparison. */
+function areAgendaItemCardPropsEqual(previous: AgendaItemCardProps, next: AgendaItemCardProps): boolean {
+  const keys = Object.keys(previous) as (keyof AgendaItemCardProps)[];
+  if (keys.length !== Object.keys(next).length) return false;
+  return keys.every(key => {
+    if (!Object.prototype.hasOwnProperty.call(next, key)) return false;
+    const a = previous[key], b = next[key];
+    if (Object.is(a, b)) return true;
+    if (key === "tipoInfo" || key === "queuePosition") return shallowEqual(previous[key], next[key]);
+    if (key === "queueViewInfo") {
+      const left = previous.queueViewInfo, right = next.queueViewInfo;
+      if (!left || !right || !shallowEqual(left.patient, right.patient)) return false;
+      return shallowEqual({ ...left, patient: undefined }, { ...right, patient: undefined });
+    }
+    return false;
+  });
+}
+
+export const AgendaItemCard = React.memo(AgendaItemCardBase, areAgendaItemCardPropsEqual);
 export default AgendaItemCard;
