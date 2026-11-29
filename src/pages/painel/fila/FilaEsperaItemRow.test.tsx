@@ -12,7 +12,7 @@ describe('cartão compacto da fila preserva ações e contexto',()=>{
  it('destaca agendamento e chamada sem executar nenhuma ação durante renderização',()=>{
   const p=props();render(<FilaEsperaItemRow {...p}/>);
   expect(screen.getByLabelText('Posição 1')).toHaveTextContent('#1');
-  expect(screen.getByText('Aguardando há 35min')).toBeInTheDocument();
+  expect(screen.getByLabelText('Aguardando há 35min')).toBeInTheDocument();
   expect(p.onReagendar).not.toHaveBeenCalled();expect(p.onChamar).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button',{name:'Encaixar / Agendar'}));expect(p.onReagendar).toHaveBeenCalledWith(p.f);
   fireEvent.click(screen.getByRole('button',{name:'Chamar'}));expect(p.onChamar).toHaveBeenCalledWith(p.f);

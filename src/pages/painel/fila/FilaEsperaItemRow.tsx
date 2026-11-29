@@ -2,7 +2,7 @@ import React from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -26,7 +26,6 @@ import {
   FileUp,
   Eye,
   CalendarClock,
-  TriangleAlert,
 } from "lucide-react";
 import { CONDICOES_PACIENTE, hasCondicao } from "@/lib/condicoesPaciente";
 import ContactActionButton from "@/components/ContactActionButton";
@@ -122,7 +121,7 @@ const FilaEsperaItemRowBase: React.FC<FilaEsperaItemRowProps> = ({
   const mobilityLabels: Record<string, string> = { cadeira_rodas: "Cadeirante", acamado: "Acamado", muleta_andador: "Muleta / Andador" };
   const conditionText = [
     mobilityLabels[pacienteCondicao?.mobilidade || ""],
-    ...CONDICOES_PACIENTE.filter(condition => condition.value !== "tea" && hasCondicao(pacienteCondicao?.tipoCondicao, condition.value)).map(condition => `Deficiência ${condition.label.toLowerCase()}`),
+    ...CONDICOES_PACIENTE.filter(condition => condition.value !== "tea" && !(condition.value === "fisica" && mobilityLabels[pacienteCondicao?.mobilidade || ""]) && hasCondicao(pacienteCondicao?.tipoCondicao, condition.value)).map(condition => `Deficiência ${condition.label.toLowerCase()}`),
   ].filter(Boolean).join(" · ");
   const hasDetails = !!(f.observacoes || f.descricaoClinica || f.cid || f.dataSolicitacaoOriginal || absenceInfo);
   return (
@@ -132,16 +131,18 @@ const FilaEsperaItemRowBase: React.FC<FilaEsperaItemRowProps> = ({
         : f.prioridade === "urgente" ? "4px solid hsl(var(--destructive))"
         : isActive && waitMin >= 30 ? "4px solid hsl(var(--warning))"
         : isActive ? "4px solid hsl(var(--success))" : undefined }}>
-      <CardContent className="p-2.5 grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(9rem,.55fr)_13rem] gap-2.5 items-center">
+      <CardContent className="p-2 grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(9rem,.55fr)_13rem] gap-2.5 items-center">
         <div className="flex items-start gap-2 min-w-0">
           <span className={cn("w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs shrink-0", isActive ? `${waitBgClass} ${waitTextClass}` : "bg-muted text-muted-foreground")} aria-label={`Posição ${numero}`}>#{numero}</span>
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1 min-w-0">
               <p className="flex-1 min-w-0 text-sm font-semibold leading-tight text-foreground break-words">{pacienteNomeResolved}</p>
-              <TooltipProvider><ContactActionButton phone={pacienteTelefone} patientName={f.pacienteNome} unitName={unidadeNome} size="icon" className="shrink-0"/></TooltipProvider>
+              <TooltipProvider><ContactActionButton phone={pacienteTelefone} patientName={f.pacienteNome} unitName={unidadeNome} size="icon" className="shrink-0 [&_button]:h-6 [&_button]:w-6 [&_button]:p-0"/></TooltipProvider>
             </div>
-            <p className="text-xs text-muted-foreground truncate" title={unidadeNome || f.setor}>{unidadeNome || f.setor}</p>
-            <p className="text-xs text-muted-foreground truncate" title={profLabel}>{profLabel}</p>
+            <p className="flex items-center gap-1.5 text-[11px] leading-4 text-muted-foreground min-w-0">
+              <span className="min-w-0 flex-1 truncate" title={unidadeNome || f.setor}>{unidadeNome || f.setor}</span>
+              <span aria-hidden="true">·</span><span className="min-w-0 flex-1 truncate" title={profLabel}>{profLabel}</span>
+            </p>
             {hasDetails && <details className="mt-1 text-xs">
               <summary className="cursor-pointer text-muted-foreground">Observações e histórico{absenceInfo ? " · Falta anterior" : ""}</summary>
               <div className="pt-1 space-y-1 text-muted-foreground break-words">
@@ -159,7 +160,7 @@ const FilaEsperaItemRowBase: React.FC<FilaEsperaItemRowProps> = ({
             {manchesterRisco && <span aria-hidden="true" className="h-2 w-2 rounded-full shrink-0 mr-1" style={{backgroundColor:manchesterRisco.color}}/>}{priorityText}
           </Badge>
           <p className={cn("text-[11px] font-medium", statusLabelClass, "bg-transparent p-0")}>{statusLabelText}</p>
-          {isActive && <p className="flex items-center gap-1 text-muted-foreground" title={`Entrada: ${f.horaChegada} · Tempo de espera não equivale a risco clínico`}><Clock className="w-3 h-3 shrink-0"/>Aguardando há {waitLabel}</p>}
+          {isActive && <p className="flex items-center gap-1 text-[11px] leading-4 text-muted-foreground" aria-label={`Aguardando há ${waitLabel}`} title={`Aguardando há ${waitLabel} · Entrada: ${f.horaChegada} · Tempo de espera não equivale a risco clínico`}><Clock className="w-3 h-3 shrink-0"/><span>{waitLabel}</span></p>}
           {conditionText && <p className="text-[11px] text-foreground">{conditionText}</p>}
           <div className="flex flex-wrap items-center gap-1">
             {passportProfessionalId && f.pacienteId && <PassaporteClinico patientId={f.pacienteId} professionalId={passportProfessionalId} profession={passportProfession || ""} enabled/>}
