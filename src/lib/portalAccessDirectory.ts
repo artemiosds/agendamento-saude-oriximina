@@ -3,7 +3,7 @@ export type PortalFilter = typeof PORTAL_FILTERS[number];
 export const PORTAL_PAGE_SIZES = [25, 50, 100] as const;
 export type PortalPageSize = typeof PORTAL_PAGE_SIZES[number];
 export type PortalCounts = Record<PortalFilter, number | null>;
-export const isPortalId = (id: unknown): id is string => typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+export { isPortalPatientId as isPortalId } from '../../supabase/functions/_shared/portal-credentials';
 
 /** Escape the LIKE pattern first, then the quoted PostgREST filter value. */
 export function portalSearchExpression(raw: string): string | null {
