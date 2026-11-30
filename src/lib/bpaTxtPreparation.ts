@@ -149,14 +149,25 @@ export function prepareBpaTxtRecord(input: BpaTxtPreparationInput) {
   const rawCid = input.cidOriginal ?? record.cid;
   const codes = extractBpaCidCodes(rawCid);
   const originalPresent = String(rawCid ?? "").trim().length > 0;
+  // ECG é o nome abreviado do exame, não um diagnóstico. A exceção é
+  // restrita ao eletrocardiograma vigente sem relação restritiva de CID.
+  // Nunca libera outro texto inválido, outro SIGTAP ou um CID real incompatível.
+  const isLegacyEcgLabel = (value: unknown) =>
+    digits(record.procedimento) === "0211020036" &&
+    reference === competence && procedure != null && procedure.cids.size === 0 &&
+    String(value ?? "").trim().toUpperCase() === "ECG";
+  let ignoredEcgLabel = isLegacyEcgLabel(rawCid);
   for (const explicit of input.explicitProcedureCids || []) {
-    if (String(explicit ?? "").trim() && !extractBpaCidCodes(explicit).length) {
+    if (isLegacyEcgLabel(explicit)) {
+      ignoredEcgLabel = true;
+    } else if (String(explicit ?? "").trim() && !extractBpaCidCodes(explicit).length) {
       errors.push(`CID inválido informado no procedimento (${String(explicit)}); corrija o código antes de exportar.`);
     }
   }
-  if (originalPresent && !/^[A-Z][0-9]{2}[A-Z0-9]?$/.test(String(rawCid).trim().toUpperCase().replace(/\./g, ""))) {
+  if (originalPresent && !isLegacyEcgLabel(rawCid) && !/^[A-Z][0-9]{2}[A-Z0-9]?$/.test(String(rawCid).trim().toUpperCase().replace(/\./g, ""))) {
     errors.push(`CID inválido (${String(rawCid)}); nenhum diagnóstico foi presumido.`);
   }
+  if (ignoredEcgLabel) adjustments.push("Rótulo ECG ignorado no campo CID do eletrocardiograma; nenhum diagnóstico foi presumido.");
   const cid = codes[0] || "";
   record.cid = cid;
   if (cid && hasBpaCidDictionary(input.catalog)) {
