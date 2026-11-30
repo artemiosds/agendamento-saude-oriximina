@@ -40,18 +40,87 @@ export function readPersistentClinicalDraft<T extends ContextualClinicalDraft>(r
   } } as T;
 }
 
-/** A paginated history may omit an older open visit. Resolve its exact identity before creating. */
+function hasClinicalValue(value: unknown): boolean {
+  if (typeof value === 'string') {
+    const text = value.trim();
+    if (!text) return false;
+    if (/^[{[]/.test(text)) {
+      try { return hasClinicalValue(JSON.parse(text)); } catch { /* free clinical text */ }
+    }
+    return true;
+  }
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (typeof value === 'boolean') return value;
+  return !!value && typeof value === 'object' && Object.values(value).some(hasClinicalValue);
+}
+
+/** Ignore empty JSON wrappers: their labels do not mean that a clinical form is filled. */
+function clinicalContentLevel(record: unknown): number {
+  if (!record || typeof record !== 'object') return 0;
+  const row = record as Record<string, any>;
+  const fields = ['soap_subjetivo', 'soap_objetivo', 'soap_avaliacao', 'soap_plano',
+    'queixa_principal', 'anamnese', 'sinais_sintomas', 'exame_fisico', 'hipotese',
+    'conduta', 'evolucao', 'resultado_exame',
+    'prescricao', 'solicitacao_exames', 'observacoes'];
+  if (fields.some(field => hasClinicalValue(row[field]))) return 2;
+  const custom = withoutPersistentClinicalDraft(row.custom_data);
+  if (Object.entries(custom).some(([key, value]) =>
+    (key.startsWith('esp_') || ['clinical_metrics', 'visita_domiciliar', 'dynamic_fields'].includes(key)) && hasClinicalValue(value))) return 2;
+  // Scheduled procedure labels can be prefilled on an otherwise empty duplicate.
+  return ['procedimentos_texto', 'outro_procedimento'].some(field => hasClinicalValue(row[field])) ? 1 : 0;
+}
+
+export function hasClinicalRecordContent(record: unknown): boolean {
+  return clinicalContentLevel(record) > 0;
+}
+
+/** An empty legacy tab backup without a record ID must not hide a filled server record. */
+export function shouldRecoverLocalClinicalDraft<T extends ContextualClinicalDraft>(draft: T, record: {
+  id: string; paciente_id: string; agendamento_id?: string | null; [key: string]: any;
+}): boolean {
+  if (!matchesClinicalDraftContext(draft, {
+    patientId: record.paciente_id, appointmentId: record.agendamento_id || '', recordId: record.id,
+  })) return false;
+  if (draft.editId === record.id || clinicalContentLevel(draft.form) === 2) return true;
+  const extra = draft as ContextualClinicalDraft & Record<string, any>;
+  if (['listaExames', 'listaPrescricao', 'especialidadeFields', 'customFields'].some(key => hasClinicalValue(extra[key]))) return true;
+  return clinicalContentLevel(record) < 2 && (hasClinicalRecordContent(draft.form)
+    || hasClinicalValue(extra.selectedProcIds) || !hasClinicalRecordContent(record));
+}
+
+/** Only candidates of the SAME visit reach here. Never merge notes from historical visits. */
+export function selectClinicalAppointmentRecord(records: any[]): any | null {
+  const level = (row: any) => readPersistentClinicalDraft(row) ? 2 : clinicalContentLevel(row);
+  const bestLevel = Math.max(0, ...records.map(level));
+  const candidates = records.filter(row => level(row) === bestLevel);
+  const time = (row: any) => Date.parse(row.atualizado_em || row.criado_em || '') || 0;
+  return [...candidates].sort((a, b) => time(b) - time(a)
+    || String(b.criado_em || '').localeCompare(String(a.criado_em || ''))
+    || String(b.id).localeCompare(String(a.id)))[0] || null;
+}
+
+/** Resolve older populated duplicates without changing/deleting any historical row. */
 export async function loadClinicalAppointmentRecord(client: any, scope: {
   appointmentId: string; patientId: string; professionalId?: string; unitId?: string;
 }): Promise<any | null> {
-  let query = client.from('prontuarios').select('*')
-    .eq('agendamento_id', scope.appointmentId).eq('paciente_id', scope.patientId);
-  if (scope.professionalId) query = query.eq('profissional_id', scope.professionalId);
-  if (scope.unitId) query = query.eq('unidade_id', scope.unitId);
-  const { data, error } = await query.order('criado_em', { ascending: false }).limit(1).maybeSingle();
-  if (error) throw error;
-  if (data && (data.agendamento_id !== scope.appointmentId || data.paciente_id !== scope.patientId
-    || (scope.professionalId && data.profissional_id !== scope.professionalId)
-    || (scope.unitId && data.unidade_id !== scope.unitId))) throw new Error('O prontuário retornado diverge do atendimento solicitado.');
-  return data || null;
+  const records = new Map<string, any>();
+  const batchSize = 50;
+  for (let from = 0; ; from += batchSize) {
+    let query = client.from('prontuarios').select('*')
+      .eq('agendamento_id', scope.appointmentId).eq('paciente_id', scope.patientId);
+    if (scope.professionalId) query = query.eq('profissional_id', scope.professionalId);
+    if (scope.unitId) query = query.eq('unidade_id', scope.unitId);
+    const { data, error } = await query.order('id', { ascending: true }).range(from, from + batchSize - 1);
+    if (error) throw error;
+    const rows = data || [];
+    const before = records.size;
+    for (const row of rows) {
+      if (!row?.id || row.agendamento_id !== scope.appointmentId || row.paciente_id !== scope.patientId
+        || (scope.professionalId && row.profissional_id !== scope.professionalId)
+        || (scope.unitId && row.unidade_id !== scope.unitId)) throw new Error('O prontuário retornado diverge do atendimento solicitado.');
+      records.set(row.id, row);
+    }
+    if (rows.length < batchSize) return selectClinicalAppointmentRecord([...records.values()]);
+    if (records.size === before) throw new Error('A consulta dos registros do atendimento não avançou.');
+  }
 }

@@ -6,7 +6,7 @@ import { loadProcedureCidOptions, partitionProcedureCids, normalizeProcedureCid,
 import AutosaveBadge, { createAutosaveIndicator } from '@/components/prontuario/AutosaveBadge';
 import { useBufferedClinicalText } from '@/hooks/useBufferedClinicalText';
 import { canCloseClinicalDraft, clinicalDraftKey, clinicalDraftContextId, attachClinicalDraftRecord, matchesClinicalDraftContext, findClinicalDraft, listClinicalDraftKeys, storeClinicalDraft, readClinicalDraft, clearClinicalDraft } from '@/lib/clinicalDraftRecovery';
-import { withPersistentClinicalDraft, withoutPersistentClinicalDraft, readPersistentClinicalDraft, loadClinicalAppointmentRecord } from '@/lib/clinicalPersistentDraft';
+import { withPersistentClinicalDraft, withoutPersistentClinicalDraft, readPersistentClinicalDraft, loadClinicalAppointmentRecord, shouldRecoverLocalClinicalDraft } from '@/lib/clinicalPersistentDraft';
 import { instrumentoBadge } from '@/lib/sigtapInstruments';
 import { usePreviousProcedures } from "@/hooks/usePreviousProcedures";
 import { createTreatmentSessionOperations, type TreatmentOperationRpcClient } from "@/services/treatmentSessionOperations";
@@ -1651,9 +1651,9 @@ const ProntuarioPage: React.FC = () => {
     });
   }, [queryClient]);
 
-  const loadFullProntuario = useCallback(async (id: string): Promise<ProntuarioDB> => {
+  const loadFullProntuario = useCallback(async (id: string, fresh = false): Promise<ProntuarioDB> => {
     const cached = queryClient.getQueryData<ProntuarioDB>(['prontuario', id]);
-    if (cached && (cached as any).soap_subjetivo !== undefined) return cached;
+    if (!fresh && cached && (cached as any).soap_subjetivo !== undefined) return cached;
 
     const { data, error } = await (supabase as any)
       .from("prontuarios")
@@ -2081,7 +2081,7 @@ const ProntuarioPage: React.FC = () => {
     beginEditorContext();
     const opening = editorOpeningRef.current;
     let p:ProntuarioDB;
-    try{p=await loadFullProntuario(item.id);}catch{toast.error("Não foi possível carregar o prontuário para edição.");return;}
+    try{p=await loadFullProntuario(item.id, true);}catch{toast.error("Não foi possível carregar o prontuário para edição.");return;}
     if (opening !== editorOpeningRef.current) return;
     if(isProfissional&&p.profissional_id!==user?.id){toast.error("Prontuário de outro profissional: somente leitura.");return;}
 
@@ -2109,7 +2109,7 @@ const ProntuarioPage: React.FC = () => {
     });
 
     const recovery = findRecoveryDraft({ ...emptyForm, paciente_id: p.paciente_id, agendamento_id: p.agendamento_id || "" }, p.id);
-    if (recovery && restoreClosedDraft(recovery.key, p)) return;
+    if (recovery && shouldRecoverLocalClinicalDraft(recovery.draft, p) && restoreClosedDraft(recovery.key, p)) return;
     const persistentDraft = readPersistentClinicalDraft<RecoveryDraft>(p);
     if (persistentDraft && restoreClosedDraft(null, p, persistentDraft)) return;
     recordStatusRef.current = p.status || null;
