@@ -155,15 +155,15 @@ const SoapFieldsAdaptive: React.FC<SoapFieldsAdaptiveProps> = ({
   return (
     <div
       ref={soapRef}
-      className={`space-y-3 rounded-lg p-4 border transition-all duration-500 ${
+      className={`clinical-editor-soap space-y-3 rounded-lg p-3 sm:p-4 border ${
         highlightSOAP
-          ? 'border-primary ring-2 ring-primary/30 animate-pulse'
+          ? 'border-primary ring-2 ring-primary/30'
           : soapEnabled
             ? 'bg-primary/5 border-primary/20'
             : 'bg-muted/30 border-border'
       }`}
     >
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 className="font-semibold text-sm text-primary flex items-center gap-2">
           <FileText className="w-4 h-4" />
           Evolução SOAP
@@ -204,7 +204,7 @@ const SoapFieldsAdaptive: React.FC<SoapFieldsAdaptiveProps> = ({
             const customWithIds = customOptionsWithId?.(field.soapKey) || [];
 
             return (
-              <div key={field.key} className="space-y-1.5">
+              <div key={field.key} className="clinical-editor-soap-field space-y-2">
                 <Label>
                   {field.label}
                   {!isMedicoMode && soapEnabled && (

@@ -4574,8 +4574,8 @@ const ProntuarioPage: React.FC = () => {
           void closeEditor();
         }}
       >
-        <DialogContent reducedEffects className="clinical-performance w-screen max-w-none h-screen sm:rounded-none p-0 flex flex-col overflow-hidden gap-0" onPointerDownOutside={(e) => e.preventDefault()} onInteractOutside={(e) => e.preventDefault()}>
-          <DialogHeader className="pl-6 pr-14 py-3 border-b border-border shrink-0">
+        <DialogContent reducedEffects className="clinical-performance clinical-editor w-screen max-w-none h-[100dvh] sm:rounded-none p-0 flex flex-col overflow-hidden gap-0" onPointerDownOutside={(e) => e.preventDefault()} onInteractOutside={(e) => e.preventDefault()}>
+          <DialogHeader className="clinical-editor-header pl-4 sm:pl-6 pr-14 py-3 border-b border-border shrink-0">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <DialogTitle className="font-display">{editId ? "Editar" : "Novo"} Prontuário</DialogTitle>
               {user?.role === "profissional" && can("prontuario", "can_view") && form.paciente_id && <PassaporteClinico patientId={form.paciente_id} professionalId={user.id} profession={user.profissao || ""} enabled={dialogOpen} />}
@@ -4584,9 +4584,9 @@ const ProntuarioPage: React.FC = () => {
           </DialogHeader>
           {user?.role === "profissional" && <CockpitTurno professionalId={user.id} unitId={user.unidadeId || ""} enabled={dialogOpen} paused={!!form.paciente_id} />}
 
-          <div className="flex-1 grid grid-cols-1 lg:grid-cols-[65%_35%] min-h-0 overflow-hidden">
+          <div className="flex-1 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,21rem)] min-h-0 overflow-hidden">
           <div className="flex flex-col min-h-0 overflow-hidden">
-          <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4" aria-busy={structureLoading || professionalConfigLoading}>
+          <div className="clinical-editor-body flex-1 min-w-0 overflow-y-auto px-3 sm:px-6 py-4 space-y-4" aria-busy={structureLoading || professionalConfigLoading}>
           {(structureLoading || professionalConfigLoading) && <p role="status" className="text-sm text-muted-foreground">Carregando campos do prontuário…</p>}
           <div className={structureLoading || professionalConfigLoading ? "invisible pointer-events-none" : "contents"}>
 
@@ -4944,9 +4944,9 @@ const ProntuarioPage: React.FC = () => {
             {form.tipo_registro === 'avaliacao_inicial' && (
 
               <div className="space-y-4">
-                <div className="bg-green-500/5 border border-green-500/20 rounded-lg p-4">
+                <div className="clinical-editor-section rounded-lg border border-border bg-card p-3 sm:p-4">
                   <h4 className="text-sm font-semibold text-foreground mb-4 flex items-center gap-2">
-                    <div className="w-2 h-2 rounded-full bg-green-500" />
+                    <div className="w-1 h-4 rounded-full bg-primary" />
                     Avaliação Inicial
                   </h4>
                   <DynamicProntuarioFields
@@ -4991,9 +4991,9 @@ const ProntuarioPage: React.FC = () => {
             {/* 🔵 PRONTUÁRIO 2 — RETORNO */}
             {form.tipo_registro === 'retorno' && (
               <div className="space-y-4">
-                <div className="bg-blue-500/5 border border-blue-500/20 rounded-lg p-4">
+                <div className="clinical-editor-section rounded-lg border border-border bg-card p-3 sm:p-4">
                   <h4 className="text-sm font-semibold text-foreground mb-4 flex items-center gap-2">
-                    <div className="w-2 h-2 rounded-full bg-blue-500" />
+                    <div className="w-1 h-4 rounded-full bg-primary" />
                     Retorno
                   </h4>
                   <div className="space-y-4">
@@ -5438,7 +5438,7 @@ const ProntuarioPage: React.FC = () => {
                     </div>
 
                     {/* 3-5. Sessão fields */}
-                    <div className="bg-amber-500/5 border border-amber-500/20 rounded-lg p-3">
+                    <div className="clinical-editor-section rounded-lg border border-border bg-card p-3">
                       <h4 className="text-sm font-semibold text-foreground mb-3">🟡 Sessão</h4>
                       {currentSessionForRegistration && sessaoHighlightSOAP && (
                         <div className="bg-primary/10 border border-primary/30 rounded-md p-2 mb-3 text-sm text-primary font-medium">
@@ -5448,9 +5448,9 @@ const ProntuarioPage: React.FC = () => {
                       {/* Campos dinâmicos da configuração agora são a fonte única de verdade */}
                     </div>
                     {/* Specific fields for Session */}
-                    <div className="bg-yellow-500/5 border border-yellow-500/20 rounded-lg p-4">
+                    <div className="clinical-editor-section rounded-lg border border-border bg-card p-3 sm:p-4">
                       <h4 className="text-sm font-semibold text-foreground mb-4 flex items-center gap-2">
-                        <div className="w-2 h-2 rounded-full bg-yellow-500" />
+                        <div className="w-1 h-4 rounded-full bg-primary" />
                         Registro de Sessão
                       </h4>
                       <DynamicProntuarioFields
@@ -5516,9 +5516,9 @@ const ProntuarioPage: React.FC = () => {
             {/* 🟣 PRONTUÁRIO 5 — PROCEDIMENTO */}
             {form.tipo_registro === 'procedimento' && (
               <div className="space-y-4">
-                <div className="bg-purple-500/5 border border-purple-500/20 rounded-lg p-4">
+                <div className="clinical-editor-section rounded-lg border border-border bg-card p-3 sm:p-4">
                   <h4 className="text-sm font-semibold text-foreground mb-4 flex items-center gap-2">
-                    <div className="w-2 h-2 rounded-full bg-purple-500" />
+                    <div className="w-1 h-4 rounded-full bg-primary" />
                     Registro de Procedimento
                   </h4>
                   <DynamicProntuarioFields
@@ -6131,11 +6131,11 @@ const ProntuarioPage: React.FC = () => {
           /></React.Suspense></SecondaryPanelBoundary>
           </div>{/* end grid split */}
 
-            <div className="flex items-center justify-between gap-2 flex-wrap shrink-0 border-t border-border py-3 px-6 bg-background">
+            <div className="clinical-editor-footer flex items-center justify-between gap-2 flex-wrap shrink-0 border-t border-border py-3 px-3 sm:px-6 bg-card">
               <div className="flex items-center gap-2">
                 <Button type="button" variant="outline" onClick={() => { void closeEditor(); }}><X className="w-4 h-4 mr-2" />Sair</Button>
                 {canFinalize && (
-                  <Button onClick={() => { void handleSave(); }} disabled={loadingScheduledExams || saving} variant="ghost" size="sm" className="text-muted-foreground">
+                  <Button onClick={() => { void handleSave(); }} disabled={loadingScheduledExams || saving} variant="outline" size="sm" className="border-primary/40 text-foreground hover:bg-accent">
                     {saving && <Loader2 className="w-4 h-4 animate-spin mr-2" />}Salvar Rascunho
                   </Button>
                 )}
@@ -6150,7 +6150,7 @@ const ProntuarioPage: React.FC = () => {
                     defaultLocal={callRoomName || undefined}
                     priorizarSalaPadrao={!!callRoomName}
                     buttonLabel="Chamar Paciente"
-                    className="border border-[#2A6F97] bg-[#EAF3F8] text-[#1B4D6B] hover:bg-[#D8EAF4] hover:text-[#153F58] focus-visible:ring-[#2A6F97]"
+                    className="border border-primary/40 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary focus-visible:ring-ring"
                   />
                 )}
                 {form.tipo_registro === 'sessao' && currentSessionForRegistration && sessaoCycle && (
@@ -6182,7 +6182,7 @@ const ProntuarioPage: React.FC = () => {
                       type="button"
                       onClick={() => { void handleFinalizarAtendimento(true); }}
                       disabled={loadingScheduledExams || saving || finalizing}
-                      className="bg-sky-600 hover:bg-sky-700 text-white min-w-[220px]"
+                      className="bg-primary hover:bg-primary/90 text-primary-foreground min-w-[220px]"
                     >
                       {finalizing ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Megaphone className="w-4 h-4 mr-2" />}
                       Finalizar e Chamar Próximo

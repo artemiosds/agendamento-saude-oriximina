@@ -771,3 +771,22 @@ select:focus-visible,
 .operational-metrics > button { padding: .5rem; gap: .5rem; border-radius: .5rem; box-shadow: none; }
 .operational-metrics .clinical-dock-icon { display: none; }
 .operational-metrics strong { font-size: 1rem; line-height: 1.3; }
+
+/* Clinical editor only: static surfaces follow both system themes. */
+.clinical-editor { background:hsl(var(--background)); color:hsl(var(--foreground)); }
+.clinical-editor-header { background:hsl(var(--card)); border-top:3px solid hsl(var(--primary)); }
+.clinical-editor-body { background:hsl(var(--muted)/.18); scrollbar-gutter:stable; }
+.clinical-editor-section { box-shadow:none; }
+.clinical-editor-section > h4 { font-size:.8rem; margin-bottom:.75rem; }
+.clinical-editor .clinical-editor-soap { background:hsl(var(--card)); border-color:hsl(var(--primary)/.35); box-shadow:none; }
+.clinical-editor-soap-field { min-width:0; padding:.75rem; border:1px solid hsl(var(--border)); border-radius:.5rem; background:hsl(var(--muted)/.25); }
+.clinical-editor-soap-field > label { font-weight:700; color:hsl(var(--foreground)); }
+.clinical-editor .clinical-editor-soap-field textarea { min-height:6rem; background:hsl(var(--background)); color:hsl(var(--foreground)); }
+.clinical-editor-soap-field button { max-width:100%; text-align:left; overflow-wrap:anywhere; }
+.clinical-editor-footer button { min-height:2.5rem; height:auto; white-space:normal; }
+@media(max-width:639px) {
+  .clinical-editor-footer { max-height:34dvh; overflow-y:auto; }
+  .clinical-editor-footer > div { width:100%; flex-wrap:wrap; }
+  .clinical-editor-footer button { flex:1 1 auto; min-width:0; }
+  .clinical-editor-soap-field { padding:.625rem; }
+}
