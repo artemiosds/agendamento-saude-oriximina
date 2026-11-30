@@ -184,3 +184,32 @@ it('não mostra atalho nem favoritos durante revalidação de permissões',()=>{
  account.global=false;account.role='profissional';account.allowed=new Set(['agenda','bpa_exportar']);account.loading=true;
  const menu=mount('/painel');expect(menu.queryByRole('region',{name:'Atalho principal'})).toBeNull();expect(menu.queryByRole('region',{name:'Acesso rápido'})).toBeNull();expect(menu.queryByRole('link',{name:'Agenda Diária'})).toBeNull();
 });
+
+it('Meu Prontuário é configuração em Administração, mantém acesso individual e Prontuários clínico',()=>{
+ account.global=false;account.role='profissional';account.allowed=new Set(['prontuario']);
+ const menu=mount('/painel/meu-prontuario');
+ expect(menu.getByRole('button',{name:'Administração e Estrutura'})).toHaveAttribute('aria-expanded','true');
+ const admin=within(document.getElementById('menu-grupo-administracao')!);
+ expect(admin.getByRole('link',{name:'Meu Prontuário'})).toHaveAttribute('href','/painel/meu-prontuario');
+ expect(admin.getByRole('link',{name:'Meu Prontuário'})).toHaveAttribute('aria-current','page');
+ expect(admin.queryByRole('link',{name:'Configurações do Sistema'})).toBeNull();
+ fireEvent.click(menu.getByRole('button',{name:'Atendimento Clínico'}));
+ const clinical=within(document.getElementById('menu-grupo-clinica')!);
+ expect(clinical.getByRole('link',{name:'Prontuários'})).toHaveAttribute('href','/painel/prontuario');
+ expect(clinical.queryByRole('link',{name:'Meu Prontuário'})).toBeNull();
+ expect(within(menu.getByRole('region',{name:'Acesso rápido'})).queryByRole('link',{name:'Meu Prontuário'})).toBeNull();
+});
+it('preserva favorito explícito de Meu Prontuário e busca na nova seção',()=>{
+ account.global=false;account.role='profissional';account.allowed=new Set(['prontuario']);
+ localStorage.setItem('sidebar-quick-access-v1',JSON.stringify({[JSON.stringify(['staff-1','profissional','cer',false])]:['/painel/meu-prontuario']}));
+ const menu=mount('/painel');
+ expect(within(menu.getByRole('region',{name:'Acesso rápido'})).getByRole('link',{name:'Meu Prontuário'})).toHaveAttribute('href','/painel/meu-prontuario');
+ fireEvent.change(menu.getByRole('searchbox'),{target:{value:'personalização prontuário'}});
+ expect(within(document.getElementById('menu-grupo-administracao')!).getByRole('link',{name:'Meu Prontuário'})).toHaveAttribute('href','/painel/meu-prontuario');
+});
+it.each(['master','profissional'])('não amplia visibilidade de Meu Prontuário para %s sem acesso aplicável',(role)=>{
+ account.role=role;account.global=role==='master';account.allowed=new Set();
+ const menu=mount('/painel');
+ fireEvent.change(menu.getByRole('searchbox'),{target:{value:'Meu Prontuário'}});
+ expect(menu.queryByRole('link',{name:'Meu Prontuário'})).toBeNull();
+});

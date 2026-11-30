@@ -2,7 +2,7 @@
 export const sidebarRole=(role:string)=>({gestão:'gestao',gestor:'gestao',coordenacao:'coordenador',recepção:'recepcao',triagem:'tecnico'} as Record<string,string>)[role]||role;
 const paths=(...names:string[])=>names.map(n=>'/painel/'+n);
 const primary:Record<string,string[]> = {
- profissional:paths('agenda','meu-prontuario','prontuario','atendimentos','tratamentos'),
+ profissional:paths('agenda','prontuario','atendimentos','tratamentos'),
  recepcao:paths('agenda','fila','pacientes'),
  tecnico:paths('triagem','historico-triagem','pacientes','agenda'),
  tecnico_enfermagem:paths('enfermagem','triagem','agenda'),
@@ -12,7 +12,7 @@ const primary:Record<string,string[]> = {
  coordenador:paths('cockpit-ao-vivo','disponibilidade','agenda'),
 };
 const suggested:Record<string,string[]> = {
- profissional:paths('meu-prontuario','tratamentos','prontuario','atendimentos','agenda','fila'),
+ profissional:paths('tratamentos','prontuario','atendimentos','agenda','fila'),
  recepcao:paths('fila','pacientes','agenda','exames'),
  tecnico:paths('historico-triagem','pacientes','triagem','agenda'),
  tecnico_enfermagem:paths('triagem','historico-triagem','pacientes','enfermagem'),
@@ -40,12 +40,13 @@ export function primarySidebarItem<T extends {to:string}>(items:readonly T[],rol
 }
 export function suggestSidebarFavorites<T extends {to:string;search?:string}>(items:readonly T[],fallback:readonly T[],role:string):string[]{
  const prefs=suggested[sidebarRole(role)];
- if(!prefs)return fallback.slice(0,3).map(i=>i.to+(i.search||''));
- return [...new Set([...prefs.flatMap(path=>items.filter(i=>i.to===path).map(i=>i.to+(i.search||''))),...fallback.map(i=>i.to+(i.search||''))])].slice(0,3);
+ const workflowFallback=fallback.filter(i=>i.to!=='/painel/meu-prontuario');
+ if(!prefs)return workflowFallback.slice(0,3).map(i=>i.to+(i.search||''));
+ return [...new Set([...prefs.flatMap(path=>items.filter(i=>i.to===path).map(i=>i.to+(i.search||''))),...workflowFallback.map(i=>i.to+(i.search||''))])].slice(0,3);
 }
 const aliases:Record<string,string>={
  '/painel/agenda':'minha agenda do dia aptos consultas agendamento',
- '/painel/meu-prontuario':'meu atendimento ficha clínica evolução SOAP',
+ '/painel/meu-prontuario':'configuração personalização modelo estrutura blocos impressão carimbo assinatura prontuário',
  '/painel/prontuario':'ficha clínica prontuário eletrônico evolução SOAP',
  '/painel/triagem':'acolhimento classificação de risco Manchester',
  '/painel/enfermagem':'avaliação enfermagem enfermeiro',

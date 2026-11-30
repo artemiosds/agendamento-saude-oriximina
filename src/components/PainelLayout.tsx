@@ -79,7 +79,6 @@ const menuGroups: MenuGroup[] = [
       { to: '/painel/pts', label: 'PTS', icon: ClipboardListIcon, modulo: 'pts' },
       { to: '/painel/multiprofissional', label: 'Avaliação Multiprofissional', icon: BookOpen, modulo: 'avaliacao_multi' },
       { to: '/painel/alta', label: 'Relatório de Alta', icon: FileText, modulo: 'relatorio_alta' },
-      { to: '/painel/meu-prontuario', label: 'Meu Prontuário', icon: Stethoscope, modulo: 'prontuario', hide_from_master: true },
     ],
   },
   {
@@ -107,6 +106,7 @@ const menuGroups: MenuGroup[] = [
     title: 'Administração e Estrutura',
     icon: Building2,
     items: [
+      { to: '/painel/meu-prontuario', label: 'Meu Prontuário', icon: Settings, modulo: 'prontuario', hide_from_master: true },
       { to: '/painel/funcionarios', label: 'Funcionários e CBO', icon: UserCog, modulo: 'usuarios' },
       { to: '/painel/unidades', label: 'Unidades e Salas', icon: Building2, modulo: 'unidades_salas' },
       { to: '/painel/portal-acessos', label: 'Acessos ao Portal', icon: ShieldCheck, modulo: 'usuarios', roles_master_only: true },
