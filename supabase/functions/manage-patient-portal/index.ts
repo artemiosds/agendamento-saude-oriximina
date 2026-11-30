@@ -1,6 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { canManagePortalPatient, portalEmail, portalAccountExclusive, portalCreationFailure } from "../_shared/portal-credentials.ts";
+import { canManagePortalPatient, portalEmail, portalAccountExclusive, portalCreationFailure, isPortalPatientId, portalCpfDigits, portalCpfIdentityEmail, portalAccountEmailMatches, portalPasswordValid, portalCanInvite, PORTAL_CPF_LOGIN_DOMAIN } from "../_shared/portal-credentials.ts";
 import { parsePortalChange, readPortalConfig, applyPortalChange, persistPortalChange } from "../_shared/portal-admin-config.ts";
 import { portalAccountDiagnosis, projectPortalHistory, PORTAL_HISTORY_ACTIONS } from "../_shared/portal-patient-detail.ts";
 
@@ -105,7 +105,7 @@ serve(async (req) => {
     }
 
     if (action === "read_patient_detail") {
-      if (typeof pacienteId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(pacienteId)) return json({ error: "Paciente inválido." }, 400);
+      if (!isPortalPatientId(pacienteId)) return json({ error: "Paciente inválido." }, 400);
       const global = actor.usuario === "admin.sms";
       if (!global && !actor.unidade_id) return json({ error: "Unidade não autorizada." }, 403);
       let patientQuery = admin.from("pacientes").select("id,nome,cpf,email,auth_user_id,unidade_id").eq("id", pacienteId);
@@ -144,25 +144,34 @@ serve(async (req) => {
       // Revalidate scope and identity fields after privileged reads; discard a changed snapshot.
       const { data: latest, error: latestError } = await admin.from("pacientes").select("id,nome,cpf,email,auth_user_id,unidade_id").eq("id", pacienteId).maybeSingle();
       if (latestError || !latest || !canManagePortalPatient(actor, latest) || latest.unidade_id !== patient.unidade_id ||
-          latest.auth_user_id !== patient.auth_user_id || latest.email !== patient.email)
+          latest.auth_user_id !== patient.auth_user_id || latest.email !== patient.email || latest.cpf !== patient.cpf)
         return json({ error: "Cadastro alterado durante a consulta. Atualize e tente novamente." }, 409);
       return json({ success: true, patient: latest, diagnosis, history });
     }
 
-    if (typeof pacienteId !== "string" || !pacienteId) return json({ error: "Paciente não informado." }, 400);
+    if (!isPortalPatientId(pacienteId)) return json({ error: "Paciente não informado." }, 400);
     if (typeof motivo !== "string" || motivo.trim().length < 3 || motivo.trim().length > 500) return json({ error: "Informe o motivo da alteração." }, 400);
     if (!["reset_password", "create_access"].includes(action)) return json({ error: "Ação inválida." }, 400);
     if (typeof novaSenha !== "string" || novaSenha.length < 8 || novaSenha.length > 100) {
       return json({ error: "A senha deve ter entre 8 e 100 caracteres." }, 400);
     }
 
-    const { data: pac, error: patientError } = await admin.from("pacientes").select("id,nome,email,auth_user_id,unidade_id").eq("id", pacienteId).maybeSingle();
+    const { data: pac, error: patientError } = await admin.from("pacientes").select("id,nome,cpf,email,auth_user_id,unidade_id").eq("id", pacienteId).maybeSingle();
     if (patientError) return json({ error: "Não foi possível verificar o cadastro." }, 503);
     if (!pac) return json({ error: "Paciente não encontrado." }, 404);
     if (!canManagePortalPatient(actor, pac)) {
       return json({ error: "Paciente de outra unidade." }, 403);
     }
 
+    const cpfIdentity = portalCpfIdentityEmail(pac.cpf);
+    const verifyCpfUnique = async () => {
+      const digits = portalCpfDigits(pac.cpf);
+      if (!digits) return false;
+      const formatted = digits.slice(0,3) + "." + digits.slice(3,6) + "." + digits.slice(6,9) + "-" + digits.slice(9);
+      const { data, error } = await admin.from("pacientes").select("id").in("cpf", [digits, formatted]).limit(2);
+      if (error) throw Error("portal_cpf_lookup_unavailable");
+      return data?.length === 1 && data[0].id === pacienteId;
+    };
     let authUserId = pac.auth_user_id as string | null;
     if (action === "reset_password") {
       if (!authUserId) return json({ error: "Paciente ainda não possui acesso. Use 'Criar acesso'." });
@@ -177,24 +186,39 @@ serve(async (req) => {
         return json({ error: "Não foi possível confirmar a titularidade da conta." }, 503);
       }
       if (!portalAccountExclusive(patients.data.map(p => p.id), pac.id, staff.count, external.count) ||
-          !portalEmail(pac.email) || portalEmail(pac.email) !== portalEmail(account.data.user.email)) {
+          !portalAccountEmailMatches(pac, account.data.user.email)) {
         return json({ error: "Vínculo de conta divergente. Solicite conferência administrativa antes de redefinir a senha." }, 409);
+      }
+      if (portalEmail(account.data.user.email)?.endsWith("@" + PORTAL_CPF_LOGIN_DOMAIN)) {
+        if (!await verifyCpfUnique()) return json({ error: "CPF não exclusivo. Confira a titularidade antes de redefinir a senha." }, 409);
+        if (!portalPasswordValid(novaSenha)) return json({ error: "Use 8 a 72 caracteres, com letras e números." }, 400);
       }
       const { error } = await admin.auth.admin.updateUserById(authUserId, {
         password: novaSenha, user_metadata: { tipo: "paciente", senha_temporaria: true },
       });
       if (error) return json({ error: "Não foi possível alterar a senha." }, 503);
     } else {
-      const email = portalEmail(pac.email);
-      if (!email) return json({ error: "Paciente sem e-mail válido cadastrado. Atualize o cadastro primeiro." });
       if (authUserId) return json({ error: "Paciente já possui acesso." }, 409);
-      const escapedEmail = email.replace(/[\\%_]/g, value => "\\" + value);
-      const { data: duplicates, error: duplicateError } = await admin.from("pacientes").select("id").ilike("email", escapedEmail).neq("id", pac.id).limit(1);
-      if (duplicateError) return json({ error: "Não foi possível conferir o e-mail cadastrado." }, 503);
-      if (duplicates?.length) return json({ error: "E-mail compartilhado entre fichas. Confira a titularidade antes de criar o acesso." }, 409);
+      const { data: cfg, error: configError } = await admin.from("system_config").select("configuracoes").eq("id", "default").maybeSingle();
+      if (configError || !cfg) return json({ error: "Não foi possível confirmar as regras do portal." }, 503);
+      if (!portalCanInvite(cfg.configuracoes?.portalPaciente, pac.id)) return json({ error: "Portal desativado ou acesso bloqueado para este cadastro." }, 403);
+      const contactEmail = portalEmail(pac.email);
+      const useCpf = !contactEmail && !!cpfIdentity;
+      const email = contactEmail || cpfIdentity;
+      if (!email) return json({ error: "Informe CPF válido ou e-mail próprio na ficha existente." }, 400);
+      if (useCpf) {
+        if (!await verifyCpfUnique()) return json({ error: "CPF não exclusivo. Confira a titularidade antes de criar acesso." }, 409);
+        if (!portalPasswordValid(novaSenha)) return json({ error: "Use 8 a 72 caracteres, com letras e números." }, 400);
+      } else {
+        if (email.endsWith("@" + PORTAL_CPF_LOGIN_DOMAIN)) return json({ error: "O e-mail de contato deve ser real e próprio." }, 400);
+        const escapedEmail = email.replace(/[\\%_]/g, value => "\\" + value);
+        const { data: duplicates, error: duplicateError } = await admin.from("pacientes").select("id").ilike("email", escapedEmail).neq("id", pac.id).limit(1);
+        if (duplicateError) return json({ error: "Não foi possível conferir o e-mail cadastrado." }, 503);
+        if (duplicates?.length) return json({ error: "E-mail compartilhado entre fichas. Confira a titularidade antes de criar o acesso." }, 409);
+      }
       const { data: created, error } = await admin.auth.admin.createUser({
         email, password: novaSenha, email_confirm: true,
-        user_metadata: { tipo: "paciente", senha_temporaria: true },
+        user_metadata: { tipo: "paciente", senha_temporaria: true, ...(useCpf ? { login: "cpf" } : {}) },
       });
       if (error || !created?.user?.id) {
         // Never adopt an existing authentication account or reset its password on an email collision.
@@ -205,7 +229,9 @@ serve(async (req) => {
       }
       authUserId = created.user.id;
       let update = admin.from("pacientes").update({ auth_user_id: authUserId })
-        .eq("id", pacienteId).is("auth_user_id", null).eq("email", pac.email);
+        .eq("id", pacienteId).is("auth_user_id", null);
+      update = pac.email === null ? update.is("email", null) : update.eq("email", pac.email);
+      update = pac.cpf === null ? update.is("cpf", null) : update.eq("cpf", pac.cpf);
       if (actor.usuario !== "admin.sms") update = update.eq("unidade_id", actor.unidade_id);
       const { data: linked, error: linkError } = await update.select("id").maybeSingle();
       if (linkError || linked?.id !== pacienteId) {
