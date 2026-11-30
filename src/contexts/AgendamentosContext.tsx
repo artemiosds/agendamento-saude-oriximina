@@ -52,6 +52,8 @@ interface AgendamentosContextType {
   activateAgendaMode: () => void;
   loadAgendaRange: (startDate: string, endDate: string, options?: { force?: boolean; visible?: boolean }) => Promise<void>;
   completeAgendaDates: ReadonlySet<string>;
+  /** Identity certificate for the read-only sidebar count; no additional fetch. */
+  completeAgendaDatesScope: string;
   setAgendaSelectedDate: (date: string) => void;
   loadAgendaExceptions: (kind: 'online' | 'historical') => Promise<Agendamento[]>;
   agendaRevision: number;
@@ -143,6 +145,7 @@ export const AgendamentosSliceProvider: React.FC<{ children: React.ReactNode }> 
   const agendaModeRef = useRef(false);
   const agendaDatesRef = useRef(new Set<string>());
   const [completeAgendaDates, setCompleteAgendaDatesState] = useState<ReadonlySet<string>>(new Set());
+  const [completeAgendaDatesScope,setCompleteAgendaDatesScope]=useState("");
   const agendaVisibleRef = useRef<[string, string] | null>(null);
   const agendaSelectedRef = useRef<string | null>(null);
   const agendaVisibleAbortRef = useRef<AbortController | null>(null);
@@ -163,6 +166,7 @@ export const AgendamentosSliceProvider: React.FC<{ children: React.ReactNode }> 
     const dates = new Set(agendaDatesRef.current);
     setCompleteAgendaDates(dates);
     setCompleteAgendaDatesState(dates);
+    setCompleteAgendaDatesScope(scopeKeyRef.current);
   }, []);
 
   const activateAgendaMode = useCallback(() => {
@@ -990,6 +994,7 @@ export const AgendamentosSliceProvider: React.FC<{ children: React.ReactNode }> 
       activateAgendaMode,
       loadAgendaRange,
       completeAgendaDates,
+      completeAgendaDatesScope,
       setAgendaSelectedDate,
       loadAgendaExceptions,
       agendaRevision,
@@ -1015,6 +1020,7 @@ export const AgendamentosSliceProvider: React.FC<{ children: React.ReactNode }> 
       activateAgendaMode,
       loadAgendaRange,
       completeAgendaDates,
+      completeAgendaDatesScope,
       setAgendaSelectedDate,
       loadAgendaExceptions,
       agendaRevision,

@@ -5,6 +5,10 @@ import PainelLayout from './PainelLayout';
 
 const account = vi.hoisted(() => ({
   role: 'master',
+  loading:false,
+  appointments:[] as any[],
+  dates:new Set<string>(),
+  snapshotScope:'',
   global: true,
   allowed: new Set<string>(),
   licenses: {} as Record<string, boolean>,
@@ -12,7 +16,7 @@ const account = vi.hoisted(() => ({
 
 vi.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({
-    user: { id: 'staff-1', nome: 'Conta de teste', role: account.role, unidadeId: 'cer' },
+    user: { id: 'staff-1', nome: 'Conta de teste', role: account.role, unidadeId: 'cer',ativo:true,profissao:'Profissão teste',tipoConselho:'CRM',numeroConselho:'123',ufConselho:'PA' },
     logout: () => {},
     isGlobalAdmin: account.global,
   }),
@@ -21,8 +25,9 @@ vi.mock('@/contexts/OperacionalContext', () => ({
   useOperacional: () => ({ unidades: [{ id: 'cer', nome: 'CER II' }] }),
 }));
 vi.mock('@/contexts/PermissionsContext', () => ({
-  usePermissions: () => ({ loading: false, can: (module: string) => account.allowed.has(module) }),
+  usePermissions: () => ({ loading: account.loading, can: (module: string) => account.allowed.has(module) }),
 }));
+vi.mock('@/contexts/AgendamentosContext',()=>({useAgendamentos:()=>({agendamentos:account.appointments,completeAgendaDates:account.dates,completeAgendaDatesScope:account.snapshotScope})}));
 vi.mock('@/hooks/useBrand', () => ({
   useBrand: () => ({ logoUrl: '/logo.png', titulo: 'SMS Oriximiná', subtitulo: 'Secretaria Municipal de Saúde' }),
 }));
@@ -52,6 +57,7 @@ beforeEach(() => {
   account.global = true;
   account.allowed = new Set();
   account.licenses = {};
+  account.loading=false;account.appointments=[];account.dates=new Set();account.snapshotScope='';
 });
 afterEach(cleanup);
 
@@ -138,4 +144,43 @@ it('preserva auditoria delegada sem conceder permissões ou configurações de m
  expect(within(document.getElementById('menu-grupo-administracao')!).getByRole('link',{name:'Auditoria'})).toHaveAttribute('href','/painel/auditoria');
  expect(menu.queryByRole('link',{name:'Permissões & Auditoria'})).toBeNull();
  expect(menu.queryByRole('link',{name:'Configurações do Sistema'})).toBeNull();
+});
+
+it('profissional prioriza agenda e mantém módulos administrativos individualmente liberados',()=>{
+ account.global=false;account.role='profissional';account.allowed=new Set(['agenda','prontuario','bpa_exportar','logs_auditoria','usuarios']);
+ const menu=mount('/painel');
+ const hero=within(menu.getByRole('region',{name:'Atalho principal'}));
+ expect(hero.getByRole('link',{name:/Minha Agenda do Dia/})).toHaveAttribute('href','/painel/agenda');
+ expect(menu.getByRole('button',{name:'Faturamento e Produção SUS'})).toBeInTheDocument();
+ fireEvent.click(menu.getByRole('button',{name:'Administração e Estrutura'}));
+ expect(menu.getByRole('link',{name:'Auditoria'})).toBeInTheDocument();
+ expect(menu.getByRole('link',{name:'Funcionários e CBO'})).toBeInTheDocument();
+ expect(menu.queryByRole('link',{name:'Acessos ao Portal'})).toBeNull();
+ expect(menu.queryByRole('link',{name:'Permissões & Auditoria'})).toBeNull();
+ expect(menu.getByRole('link',{name:'Avaliação Multiprofissional'})).toBeInTheDocument();
+ expect(screen.getByText('CRM 123 PA')).toBeInTheDocument();
+ expect(screen.getByRole('button',{name:'Sair do sistema'})).toBeInTheDocument();
+});
+it('não sugere atalho sem acesso ou licença e busca apenas páginas liberadas',()=>{
+ account.global=false;account.role='recepcao';account.allowed=new Set(['pacientes','logs_auditoria']);
+ const menu=mount('/painel');expect(within(menu.getByRole('region',{name:'Atalho principal'})).getByRole('link',{name:/Pacientes/})).toHaveAttribute('href','/painel/pacientes');
+ fireEvent.change(menu.getByRole('searchbox'),{target:{value:'minha agenda'}});
+ expect(menu.queryByRole('link',{name:/Agenda/})).toBeNull();
+ expect(menu.getByText(/Nenhum módulo encontrado/)).toBeInTheDocument();
+ fireEvent.change(menu.getByRole('searchbox'),{target:{value:'auditoria'}});
+ expect(menu.getByRole('link',{name:'Auditoria'})).toHaveAttribute('href','/painel/auditoria');
+});
+it('modo compacto é reversível, por identidade, e não altera a rota selecionada',()=>{
+ account.global=false;account.role='profissional';account.allowed=new Set(['agenda']);
+ const menu=mount('/painel/agenda');
+ fireEvent.click(screen.getByRole('button',{name:'Recolher menu lateral'}));
+ expect(document.getElementById('painel-sidebar')).toHaveAttribute('data-compact','true');
+ expect(JSON.parse(localStorage.getItem('sidebar-compact-v1')||'{}')[JSON.stringify(['staff-1','profissional','cer',false])]).toBe(true);
+ fireEvent.click(screen.getByRole('button',{name:'Expandir menu lateral'}));
+ expect(document.getElementById('painel-sidebar')).toHaveAttribute('data-compact','false');
+ expect(within(menu.getByRole('region',{name:'Atalho principal'})).getByRole('link',{name:/Minha Agenda do Dia/})).toHaveAttribute('aria-current','page');
+});
+it('não mostra atalho nem favoritos durante revalidação de permissões',()=>{
+ account.global=false;account.role='profissional';account.allowed=new Set(['agenda','bpa_exportar']);account.loading=true;
+ const menu=mount('/painel');expect(menu.queryByRole('region',{name:'Atalho principal'})).toBeNull();expect(menu.queryByRole('region',{name:'Acesso rápido'})).toBeNull();expect(menu.queryByRole('link',{name:'Agenda Diária'})).toBeNull();
 });

@@ -7,7 +7,7 @@ import {
   LayoutDashboard, Calendar, Users, ClipboardList, FileText,
   Settings, Building2, UserCog, ListOrdered, LogOut, Menu,
   Activity, CalendarClock, CalendarOff, Stethoscope, ShieldCheck, HeartPulse,
-  ClipboardList as ClipboardListIcon, BookOpen, Lock, History, Send, ChevronDown, Database, Search, Star, X
+  ClipboardList as ClipboardListIcon, BookOpen, Lock, History, Send, ChevronDown, Database, Search, Star, X, PanelLeftClose, PanelLeftOpen, ChevronRight
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ThemeToggle } from '@/components/ThemeToggle';
@@ -19,6 +19,8 @@ import { useLicense } from '@/hooks/useLicense';
 import { isPathLicensed } from '@/lib/licenseModules';
 import { operationalAccess, OPERATIONAL_DATA_PATH, LEGACY_MONITORING_PATH } from '@/lib/operationalNavigation';
 import QuickSearch from '@/components/QuickSearch';
+import { orderSidebarGroups,primarySidebarItem,suggestSidebarFavorites,sidebarMatches,sidebarRole,readSidebarPreferences } from '@/lib/sidebarWorkflow';
+import SidebarAgendaCount from '@/components/SidebarAgendaCount';
 import WhatsappPausedBanner from '@/components/WhatsappPausedBanner';
 
 // Mapeamento: cada item do menu exige um módulo + ação do PermissionsContext
@@ -107,7 +109,7 @@ const menuGroups: MenuGroup[] = [
     items: [
       { to: '/painel/funcionarios', label: 'Funcionários e CBO', icon: UserCog, modulo: 'usuarios' },
       { to: '/painel/unidades', label: 'Unidades e Salas', icon: Building2, modulo: 'unidades_salas' },
-      { to: '/painel/portal-acessos', label: 'Acessos ao Portal', icon: ShieldCheck, modulo: 'usuarios' },
+      { to: '/painel/portal-acessos', label: 'Acessos ao Portal', icon: ShieldCheck, modulo: 'usuarios', roles_master_only: true },
       { to: '/painel/configuracoes', label: 'Configurações do Sistema', icon: Settings, modulo: null, roles_master_only: true },
       { to: '/painel/permissoes', label: 'Permissões & Auditoria', icon: Lock, modulo: null, roles_master_only: true },
       { to: '/painel/auditoria', label: 'Auditoria', icon: ShieldCheck, modulo: 'logs_auditoria' },
@@ -118,6 +120,7 @@ const menuGroups: MenuGroup[] = [
 
 const SIDEBAR_GROUPS_STORAGE_KEY = 'sidebar-workflow-groups-v1';
 const SIDEBAR_FAVORITES_STORAGE_KEY = 'sidebar-quick-access-v1';
+const SIDEBAR_COMPACT_KEY='sidebar-compact-v1';
 const itemDestination = (item: MenuItem) => item.to + (item.search || '');
 
 // Unifica SOMENTE após aplicar permissões e licenciamento de cada rota.
@@ -183,9 +186,14 @@ const PainelLayout: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [moduleSearch, setModuleSearch] = useState('');
   const [savedFavorites, setSavedFavorites] = useState(readSidebarFavorites);
+  const [compactPreferences,setCompactPreferences]=useState(()=>readSidebarPreferences(SIDEBAR_COMPACT_KEY,(v):v is boolean=>typeof v==='boolean'));
 
   const role = user?.role?.toLowerCase().trim() || '';
   const isMaster = role === 'master';
+  const visualRole=sidebarRole(role);
+  const compactKey=JSON.stringify([user?.id||'',role,user?.unidadeId||'',isGlobalAdmin]);
+  const compact=!!user?.id&&compactPreferences[compactKey]===true;
+  const toggleCompact=()=>{if(!user?.id)return;const next={...compactPreferences,[compactKey]:!compact};setCompactPreferences(next);try{localStorage.setItem(SIDEBAR_COMPACT_KEY,JSON.stringify(next));}catch{/* preferência opcional */}};
 
   // Resolve display name for the current user's unit
   const unitDisplayName = useMemo(() => {
@@ -205,7 +213,8 @@ const PainelLayout: React.FC = () => {
   };
 
   const isItemVisible = (item: MenuItem): boolean => {
-    if (licenseLoading || !isPathLicensed(item.to, license)) return false;
+    if (!user?.id || licenseLoading || !isPathLicensed(item.to, license)) return false;
+    if (permLoading && !isMaster && item.modulo !== null) return false;
     if (item.to === OPERATIONAL_DATA_PATH) {
       const access=operationalAccess(user,!permLoading&&can("monitoramento_sistema","can_view"));
       return access.monitoramento||access.dados;
@@ -216,19 +225,21 @@ const PainelLayout: React.FC = () => {
     if (item.hide_from_master && isMaster) return false;
     if (isMaster) return true;
     if (item.modulo === null) return true;
+    // Match the existing ModuleRoute exception; this does not change route authorization.
+    if(item.modulo==='avaliacao_multi' && user?.ativo && ['profissional','enfermagem'].includes(user.role)) return true;
     return can(item.modulo, 'can_view');
   };
 
   const filteredGroups = useMemo(
     () =>
-      menuGroups
+      orderSidebarGroups(menuGroups,role)
         .map(g => {
           const authorized = g.items.filter(isItemVisible);
           return { ...g, items: g.id === 'producao' ? combineProductionItems(authorized) : g.id === 'administracao' ? combineAdministrationItems(authorized) : authorized };
         })
         .filter(g => g.items.length > 0),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [isMaster, isGlobalAdmin, can, permLoading, license, licenseLoading, user?.id, user?.ativo, user?.role]
+    [isMaster, isGlobalAdmin, can, permLoading, license, licenseLoading, user?.id, user?.ativo, user?.role, user?.unidadeId, user?.usuario, role]
   );
 
   const searchPaths = new Set(filteredGroups.flatMap(group => group.items.flatMap(item => [item.to, ...(item.alternateTo || [])])));
@@ -239,16 +250,10 @@ const PainelLayout: React.FC = () => {
   const currentGroup = filteredGroups.find(group => group.items.some(matchesItem));
   const activeGroup = currentGroup?.title ? currentGroup.id : undefined;
   const currentItem = currentGroup?.items.find(matchesItem);
-  const defaultGroup = filteredGroups.find(group => group.id === defaultGroupByRole[role])
+  const defaultGroup = filteredGroups.find(group => group.id === defaultGroupByRole[visualRole])
     ?? filteredGroups.find(group => group.title);
 
-  const [savedGroups, setSavedGroups] = useState<Record<string, Record<string, boolean>>>(() => {
-    try {
-      return JSON.parse(localStorage.getItem(SIDEBAR_GROUPS_STORAGE_KEY) || '{}') || {};
-    } catch {
-      return {};
-    }
-  });
+  const [savedGroups, setSavedGroups] = useState(()=>readSidebarPreferences(SIDEBAR_GROUPS_STORAGE_KEY,(v):v is Record<string,boolean>=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.values(v).every(x=>typeof x==='boolean')));
   const [collapsedLocation, setCollapsedLocation] = useState<string>();
   const preferenceKey = (user?.id || 'anon') + ':' + role;
   const currentLocationKey = preferenceKey + ':' + location.key;
@@ -260,7 +265,10 @@ const PainelLayout: React.FC = () => {
   // O atalho antigo da escala é tratado como favorito da mesma página de Disponibilidade.
   const visibleItems = filteredGroups.flatMap(group => group.items);
   const visibleByDestination = new Map(visibleItems.map(item => [itemDestination(item), item]));
-  const suggestedFavorites = (defaultGroup?.items || []).slice(0, 3).map(itemDestination);
+  const suggestedFavorites = suggestSidebarFavorites(visibleItems,defaultGroup?.items||[],role);
+  const primaryItem=permLoading||licenseLoading?undefined:primarySidebarItem(visibleItems,role);
+  const council=[user?.tipoConselho,user?.numeroConselho,user?.ufConselho].filter(Boolean).join(' ');
+  const initials=(user?.nome||'').trim().split(/\s+/).filter(Boolean).map(n=>n[0]).filter(Boolean).slice(0,2).join('').toUpperCase()||'U';
   // Reaproveita a estrela antiga de SIGTAP no atalho unificado, sem duplicar favoritos.
   const favoriteAliases = new Map(visibleItems.flatMap(item => (item.alternateTo || []).map(path => [path, itemDestination(item)] as const)));
   if (visibleByDestination.has('/painel/disponibilidade')) favoriteAliases.set('/painel/disponibilidade?aba=escala', '/painel/disponibilidade');
@@ -275,10 +283,7 @@ const PainelLayout: React.FC = () => {
     ? filteredGroups.map(group => ({
         ...group,
         items: group.items.filter(item =>
-          normalizeModuleSearch(item.label).includes(searchTerm) ||
-          (item.to === '/painel/disponibilidade' && normalizeModuleSearch('Escala dos Profissionais Grade de atendimento').includes(searchTerm)) ||
-          (item.to === OPERATIONAL_DATA_PATH && normalizeModuleSearch('Monitoramento do Sistema Banco de Dados Storage Desempenho').includes(searchTerm)) ||
-          normalizeModuleSearch(group.title || '').includes(searchTerm)),
+          sidebarMatches(item,group.title||'',searchTerm)),
       })).filter(group => group.items.length > 0)
     : filteredGroups;
 
@@ -319,13 +324,13 @@ const PainelLayout: React.FC = () => {
           aria-current={isActive ? 'page' : undefined}
           onClick={() => { setSidebarOpen(false); setModuleSearch(''); }}
           className={cn(
-            "relative flex min-h-10 flex-1 min-w-0 items-center gap-2 rounded-lg px-2.5 py-2 text-sm font-medium leading-tight transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-primary",
+            "relative flex min-h-11 flex-1 min-w-0 items-center gap-2 rounded-lg border-l-[3px] border-transparent px-2.5 py-2 text-sm font-medium leading-tight transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-primary",
             isActive
-              ? "bg-sidebar-primary/20 font-semibold text-sidebar-foreground ring-1 ring-inset ring-sidebar-primary/50"
-              : "text-sidebar-foreground/75 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+              ? "border-l-sidebar-primary bg-sidebar-primary/15 font-semibold text-sidebar-foreground ring-1 ring-inset ring-sidebar-primary/40"
+              : "text-sidebar-foreground/90 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
           )}
         >
-          <item.icon className="h-4 w-4 shrink-0" strokeWidth={1.6} aria-hidden="true" />
+          <item.icon className="h-[18px] w-[18px] shrink-0" strokeWidth={1.8} aria-hidden="true" />
           <span className="min-w-0 break-words">{item.label}</span>
         </Link>
         {!permLoading && !licenseLoading && user?.id && (
@@ -336,7 +341,7 @@ const PainelLayout: React.FC = () => {
             title={isFavorite ? 'Remover do acesso rápido' : 'Fixar no acesso rápido'}
             onClick={() => toggleFavorite(item)}
             className={cn(
-              "flex h-9 w-8 shrink-0 items-center justify-center rounded-md transition-colors outline-none focus-visible:ring-2 focus-visible:ring-sidebar-primary hover:bg-sidebar-accent",
+              "flex h-11 w-9 shrink-0 items-center justify-center rounded-md transition-colors outline-none focus-visible:ring-2 focus-visible:ring-sidebar-primary hover:bg-sidebar-accent",
               isFavorite ? "text-sidebar-primary" : "text-sidebar-foreground/55 hover:text-sidebar-foreground"
             )}
           >
@@ -360,16 +365,19 @@ const PainelLayout: React.FC = () => {
       </AnimatePresence>
 
       {/* Sidebar */}
-      <aside id="painel-sidebar" className={cn(
-        "fixed inset-y-0 left-0 z-50 h-dvh w-72 sm:w-64 max-w-[85vw] bg-sidebar flex flex-col transition-transform duration-300 shadow-2xl lg:sticky lg:top-0 lg:self-start lg:shadow-none",
+      <aside id="painel-sidebar" data-compact={compact} className={cn(
+        "fixed inset-y-0 left-0 z-50 h-dvh w-72 sm:w-72 max-w-[85vw] bg-sidebar flex flex-col shrink-0 transition-transform duration-300 motion-reduce:transition-none shadow-2xl lg:sticky lg:top-0 lg:self-start lg:shadow-none lg:border-r lg:border-sidebar-border",
+        compact && "lg:hidden",
         sidebarOpen ? "visible translate-x-0" : "invisible -translate-x-full lg:visible lg:translate-x-0"
       )}>
-        <div className="p-5 border-b border-sidebar-border flex shrink-0 items-center gap-3">
+        <div className="p-3 border-b border-sidebar-border flex shrink-0 items-center gap-2.5">
           <img src={brand.logoUrl} alt={brand.titulo} className="w-12 h-12 shrink-0 rounded-xl bg-white p-0.5 object-contain ring-2 ring-sidebar-primary/20" onError={(e) => { (e.currentTarget as HTMLImageElement).src = logoSms; }} />
           <div className="min-w-0 flex-1">
-            <h2 className="text-lg font-bold font-display text-sidebar-foreground leading-tight truncate max-w-[160px]">{unitDisplayName}</h2>
-            <p className="text-xs text-sidebar-foreground/60 truncate max-w-[160px]">{isGlobalAdmin ? brand.subtitulo : brand.titulo}</p>
+            <h2 className="text-lg font-bold font-display text-sidebar-foreground leading-tight break-words">{unitDisplayName}</h2>
+            <p className="text-xs text-sidebar-foreground/75 break-words">{isGlobalAdmin ? brand.subtitulo : brand.titulo}</p>
           </div>
+          <Button variant="ghost" size="icon" className="hidden lg:inline-flex h-10 w-10 shrink-0 text-sidebar-foreground" onClick={toggleCompact} aria-label="Recolher menu lateral" title="Recolher menu lateral"><PanelLeftClose className="h-5 w-5"/></Button>
+          <Button variant="ghost" size="icon" className="lg:hidden h-10 w-10 shrink-0 text-sidebar-foreground" onClick={()=>setSidebarOpen(false)} aria-label="Fechar menu"><X className="h-5 w-5"/></Button>
         </div>
 
         {/* Loading de permissões */}
@@ -392,13 +400,26 @@ const PainelLayout: React.FC = () => {
                   onKeyDown={event => { if (event.key === 'Escape') setModuleSearch(''); }}
                   placeholder="Localizar módulo..."
                   aria-label="Localizar módulo"
-                  className="h-9 w-full rounded-lg border border-sidebar-border bg-sidebar-accent/50 pl-8 pr-8 text-xs text-sidebar-foreground placeholder:text-sidebar-foreground/60 outline-none focus-visible:ring-2 focus-visible:ring-sidebar-primary [&::-webkit-search-cancel-button]:hidden"
+                  className="h-11 w-full rounded-lg border border-sidebar-border bg-sidebar-accent/50 pl-8 pr-8 text-xs text-sidebar-foreground placeholder:text-sidebar-foreground/60 outline-none focus-visible:ring-2 focus-visible:ring-sidebar-primary [&::-webkit-search-cancel-button]:hidden"
                 />
                 {moduleSearch && <button type="button" aria-label="Limpar busca de módulos" title="Limpar busca" onClick={() => setModuleSearch('')} className="absolute right-1 top-1/2 -translate-y-1/2 flex h-7 w-7 items-center justify-center rounded-md text-sidebar-foreground/70 hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-primary"><X className="h-3.5 w-3.5" /></button>}
               </div>
+              {!searching && primaryItem && (
+                <section aria-label="Atalho principal" className="rounded-xl bg-[#2A6F97] text-white p-0.5">
+                  <Link to={itemDestination(primaryItem)} onClick={()=>{setSidebarOpen(false);setModuleSearch('');}} aria-current={primaryItem===currentItem?'page':undefined}
+                    className="flex min-h-[64px] items-center gap-2.5 rounded-lg p-2.5 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white hover:bg-white/10">
+                    <primaryItem.icon aria-hidden="true" className="h-6 w-6 shrink-0"/>
+                    <span className="min-w-0 flex-1"><span className="block font-semibold text-sm leading-tight">{role==='profissional'&&primaryItem.to==='/painel/agenda'?'Minha Agenda do Dia':primaryItem.label}</span>
+                    {role==='profissional'&&primaryItem.to==='/painel/agenda'&&location.pathname==='/painel/agenda'&&user?.id&&user.unidadeId
+                      ? <SidebarAgendaCount userId={user.id} unit={user.unidadeId} scope={`${user.id}|${user.role}|${isGlobalAdmin?'all':user.unidadeId}`}/>
+                      : <span className="block text-xs text-white/95 leading-snug">{role==='profissional'&&primaryItem.to==='/painel/agenda'?'Consultar pacientes aptos':'Acesso direto'}</span>}</span>
+                    <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0"/>
+                  </Link>
+                </section>
+              )}
               {!searching && (
                 <section aria-label="Acesso rápido" className="space-y-0.5">
-                  <div className="flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-sidebar-foreground/60">
+                  <div className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold uppercase tracking-wide text-sidebar-foreground/80">
                     <Star className="h-3 w-3" aria-hidden="true" /> Acesso rápido
                   </div>
                   {favorites.length ? favorites.map(renderMenuItem) : <p className="px-2.5 pb-1 text-xs leading-tight text-sidebar-foreground/60">Use a estrela ao lado de um módulo para fixá-lo aqui.</p>}
@@ -422,13 +443,13 @@ const PainelLayout: React.FC = () => {
                     aria-expanded={expanded}
                     aria-controls={groupRegionId}
                     className={cn(
-                      "flex min-h-11 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm font-semibold leading-tight transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-primary",
+                      "flex min-h-11 w-full items-center gap-2 rounded-lg border border-sidebar-border/70 px-2.5 py-2 text-left text-sm font-semibold leading-tight transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-primary",
                       containsCurrent
                         ? "bg-sidebar-primary/15 text-sidebar-foreground"
-                        : "text-sidebar-foreground/85 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                        : "bg-sidebar-accent/40 text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                     )}
                   >
-                    {group.icon && <group.icon className="h-4 w-4 shrink-0" aria-hidden="true" />}
+                    {group.icon && <group.icon className={cn("h-[18px] w-[18px] shrink-0",containsCurrent?"text-sidebar-primary":"text-sidebar-foreground/80")} aria-hidden="true" />}
                     <span className="min-w-0 flex-1">{group.title}</span>
                     <ChevronDown
                       className={cn("h-4 w-4 shrink-0 opacity-80 transition-transform motion-reduce:transition-none", !expanded && "-rotate-90")}
@@ -445,24 +466,27 @@ const PainelLayout: React.FC = () => {
           })}
         </nav>
 
-        <div className="shrink-0 p-4 border-t border-sidebar-border">
-          <div className="mb-3">
-            <p className="text-sm font-medium text-sidebar-foreground truncate">{user?.nome}</p>
-            <p className="text-xs text-sidebar-foreground/50">
+        <div className="shrink-0 p-3 border-t border-sidebar-border bg-sidebar">
+          <div className="flex gap-2.5 items-start mb-2">
+            <div aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sidebar-primary/15 text-sidebar-foreground font-semibold">{initials}</div>
+            <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-sidebar-foreground break-words line-clamp-2" title={user?.nome}>{user?.nome}</p>
+            <p className="text-xs text-sidebar-foreground/80">
               {isMaster ? (isGlobalAdmin ? 'Master Global' : 'Master de unidade') : roleLabels[role] || user?.role}
             </p>
-            {user?.cargo && (
-              <p className="text-xs text-sidebar-foreground/40 truncate">{user.cargo}</p>
-            )}
+            {(user?.profissao||user?.cargo) && <p className="text-xs text-sidebar-foreground/85 break-words line-clamp-2">{user.profissao||user.cargo}</p>}
+            {council&&<p className="text-xs text-sidebar-foreground/85 break-words">{council}</p>}
+            <p className="flex items-center gap-1 text-xs text-sidebar-foreground/80"><Building2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0"/><span className="min-w-0 break-words line-clamp-2">{unitDisplayName}</span></p>
+            </div>
           </div>
           <Button
             variant="ghost"
             size="sm"
             onClick={handleLogout}
-            className="w-full justify-start text-sidebar-foreground/70 hover:text-sidebar-foreground hover:bg-sidebar-accent"
+            className="w-full min-h-11 justify-start border border-destructive/30 text-sidebar-foreground hover:bg-destructive/10 focus-visible:ring-destructive"
           >
             <LogOut className="w-4 h-4 mr-2" />
-            Sair
+            Sair do sistema
           </Button>
         </div>
       </aside>
@@ -481,13 +505,14 @@ const PainelLayout: React.FC = () => {
           >
             <Menu className="w-5 h-5" />
           </Button>
+          {compact&&<Button variant="ghost" size="icon" className="hidden lg:inline-flex mr-2 h-11 w-11" onClick={toggleCompact} aria-label="Expandir menu lateral" aria-controls="painel-sidebar" aria-expanded={false} title="Expandir menu lateral"><PanelLeftOpen className="h-5 w-5"/></Button>}
           {/* Título dinâmico da página atual (mobile) */}
           <div className="flex-1 min-w-0 lg:hidden">
             <p className="text-sm font-semibold text-foreground truncate">
               {currentItem?.label || (location.pathname === '/painel' ? 'Dashboard' : '')}
             </p>
           </div>
-          <div className="hidden lg:block flex-1" />
+          <div className="hidden lg:block flex-1 min-w-0">{compact&&<p className="text-sm font-semibold truncate">{currentItem?.label||"Painel"}</p>}</div>
           {!permLoading && <QuickSearch
             directory={searchPaths.has('/painel/pacientes')}
             agenda={searchPaths.has('/painel/agenda')}
