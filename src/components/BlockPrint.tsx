@@ -5,7 +5,7 @@ import {blockCalendarMonth} from '@/lib/blockCalendar';
 
 const esc=(v:unknown)=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]||c));
 const fmt=(v:string)=>validBlockDate(v)?v.split('-').reverse().join('/'): 'A conferir';
-const labels:Record<string,string>={feriado:'Feriado',ferias:'Recesso / Férias',reuniao:'Reunião',indisponibilidade:'Indisponibilidade',vigente:'Vigente',futuro:'Futuro',encerrado:'Encerrado',invalido:'A conferir'};
+const labels:Record<string,string>={feriado:'Feriado',ponto_facultativo:'Ponto facultativo',ferias:'Recesso / Férias',reuniao:'Reunião',indisponibilidade:'Indisponibilidade',vigente:'Vigente',futuro:'Futuro',encerrado:'Encerrado',invalido:'A conferir'};
 export default function BlockPrint({entries,filter,today,limited,scopeLabel,month}:{entries:readonly BlockEntry[];filter:BlockFilter;today:string;limited:boolean;scopeLabel:string;month?:string}){
  const print=()=>{
   const w=window.open('','_blank','width=1000,height=800');
