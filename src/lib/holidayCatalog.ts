@@ -41,5 +41,5 @@ export function holidayEligibility(candidate:HolidayCandidate,existing:readonly 
  return 'disponivel' as const;
 }
 export function holidayPayload(candidate:HolidayCandidate,actor:string){
- return {titulo:candidate.title,tipo:candidate.kind==='facultativo'?'ferias':'feriado',data_inicio:candidate.date,data_fim:candidate.date,dia_inteiro:candidate.fullDay,hora_inicio:candidate.start,hora_fim:candidate.end,unidade_id:'',profissional_id:'',criado_por:actor};
+ return {titulo:candidate.title,tipo:candidate.kind==='facultativo'?'ponto_facultativo':'feriado',data_inicio:candidate.date,data_fim:candidate.date,dia_inteiro:candidate.fullDay,hora_inicio:candidate.start,hora_fim:candidate.end,unidade_id:'',profissional_id:'',criado_por:actor};
 }
