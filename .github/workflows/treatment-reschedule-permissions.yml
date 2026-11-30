@@ -1,0 +1,35 @@
+name: Treatment reschedule with read-only availability
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/migrations/**'
+      - 'supabase/tests/run_treatment_reschedule_readonly_availability.mjs'
+      - 'supabase/tests/treatment_session_reschedule_permission.test.sql'
+      - 'supabase/tests/fixtures/**'
+      - 'tests/sql/external_quota_schema.sql'
+      - '.github/workflows/treatment-reschedule-permissions.yml'
+  pull_request:
+    paths:
+      - 'supabase/migrations/**'
+      - 'supabase/tests/run_treatment_reschedule_readonly_availability.mjs'
+      - 'supabase/tests/treatment_session_reschedule_permission.test.sql'
+      - 'supabase/tests/fixtures/**'
+      - 'tests/sql/external_quota_schema.sql'
+      - '.github/workflows/treatment-reschedule-permissions.yml'
+permissions:
+  contents: read
+jobs:
+  isolated-postgres:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install disposable PostgreSQL
+        run: npm install --prefix "$RUNNER_TEMP/treatment-pg" --no-audit --no-fund @electric-sql/pglite@0.5.15
+      - name: Reproduce 42501 and verify scoped professional rescheduling
+        env:
+          PGLITE_MODULE: ${{ runner.temp }}/treatment-pg/node_modules/@electric-sql/pglite/dist/index.js
+        run: node supabase/tests/run_treatment_reschedule_readonly_availability.mjs
