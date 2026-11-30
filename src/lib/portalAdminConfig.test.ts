@@ -13,6 +13,13 @@ describe('integridade das configurações administrativas do portal', () => {
     expect(original.portalPaciente.pacientesBloqueados).toEqual([a]);
     expect(applyPortalChange(next.config, block(a,false)).config).toEqual({ ...original, portalPaciente: { ...original.portalPaciente, pacientesBloqueados: [b] } });
   });
+  it('permite bloquear e desbloquear IDs legados sem mudar as outras regras', () => {
+    const legacy = 'p1770000000000';
+    expect(parsePortalChange(block(legacy))).toEqual(block(legacy));
+    const next = applyPortalChange({portalPaciente:{pacientesBloqueados:[a]}}, block(legacy));
+    expect(readPortalConfig(next.config).blocked).toEqual([a,legacy]);
+    expect(readPortalConfig(applyPortalChange(next.config,block(legacy,false)).config).blocked).toEqual([a]);
+  });
   it('altera apenas uma permissão ou o estado institucional', () => {
     const c = { portalPaciente: { pacientesBloqueados: [a], permissoes: { cancelar: false, futura: 1 } }, externo: true };
     const p = applyPortalChange(c, {kind:'permission',key:'verFila',value:false});
