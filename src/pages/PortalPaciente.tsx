@@ -369,6 +369,14 @@ const PortalPaciente: React.FC = () => {
 
   const [faSenha, setFaSenha] = useState('');
   const [faSenha2, setFaSenha2] = useState('');
+  const [showFaSenha, setShowFaSenha] = useState(false);
+  const [showFaSenha2, setShowFaSenha2] = useState(false);
+  useEffect(() => {
+    if (faStep !== 'cpf') {
+      setShowFaSenha(false);
+      setShowFaSenha2(false);
+    }
+  }, [faStep]);
   const applyCpfSession = async (session: { access_token: string; refresh_token: string } | null | undefined) => {
     if (!session) return false;
     const { data, error } = await supabase.auth.setSession(session);
@@ -476,8 +484,24 @@ const PortalPaciente: React.FC = () => {
                     <div className="flex gap-3 items-start"><KeyRound className="w-6 h-6 text-primary shrink-0" /><div><h2 className="font-semibold">Ativar com CPF</h2><p className="text-sm text-muted-foreground">Informe os dados da sua ficha na unidade e crie uma senha.</p></div></div>
                     <div><Label htmlFor="portal-cpf-cpf">CPF</Label><Input id="portal-cpf-cpf" value={faCpf} onChange={e => setFaCpf(e.target.value.replace(/\D/g, "").slice(0, 11))} placeholder="Somente números" inputMode="numeric" maxLength={11} disabled={faLoading} autoComplete="off" /></div>
                     <div><Label htmlFor="portal-cpf-birth">Data de nascimento</Label><Input id="portal-cpf-birth" type="date" value={faNasc} onChange={e => setFaNasc(e.target.value)} disabled={faLoading} autoComplete="bday" /></div>
-                    <div><Label htmlFor="portal-cpf-pass">Crie uma senha</Label><Input id="portal-cpf-pass" type="password" value={faSenha} onChange={e => setFaSenha(e.target.value)} placeholder="Mínimo 8, com letras e números" disabled={faLoading} autoComplete="new-password" /></div>
-                    <div><Label htmlFor="portal-cpf-pass2">Repita a senha</Label><Input id="portal-cpf-pass2" type="password" value={faSenha2} onChange={e => setFaSenha2(e.target.value)} disabled={faLoading} autoComplete="new-password" onKeyDown={e => e.key === 'Enter' && handleActivateCpf()} /></div>
+                    <div>
+                      <Label htmlFor="portal-cpf-pass">Crie uma senha</Label>
+                      <div className="relative">
+                        <Input id="portal-cpf-pass" type={showFaSenha ? 'text' : 'password'} value={faSenha} onChange={e => setFaSenha(e.target.value)} placeholder="Mínimo 8, com letras e números" disabled={faLoading} autoComplete="new-password" className="pr-12" />
+                        <button type="button" aria-label={showFaSenha ? 'Ocultar senha' : 'Mostrar senha'} aria-controls="portal-cpf-pass" aria-pressed={showFaSenha} disabled={faLoading} onClick={() => setShowFaSenha(v => !v)} className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
+                          {showFaSenha ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+                        </button>
+                      </div>
+                    </div>
+                    <div>
+                      <Label htmlFor="portal-cpf-pass2">Repita a senha</Label>
+                      <div className="relative">
+                        <Input id="portal-cpf-pass2" type={showFaSenha2 ? 'text' : 'password'} value={faSenha2} onChange={e => setFaSenha2(e.target.value)} disabled={faLoading} autoComplete="new-password" onKeyDown={e => e.key === 'Enter' && handleActivateCpf()} className="pr-12" />
+                        <button type="button" aria-label={showFaSenha2 ? 'Ocultar confirmação da senha' : 'Mostrar confirmação da senha'} aria-controls="portal-cpf-pass2" aria-pressed={showFaSenha2} disabled={faLoading} onClick={() => setShowFaSenha2(v => !v)} className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
+                          {showFaSenha2 ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+                        </button>
+                      </div>
+                    </div>
                     {faErro && <p role="alert" className="text-sm text-destructive text-center">{faErro}</p>}
                     <Button onClick={handleActivateCpf} className="w-full gradient-primary text-primary-foreground" disabled={faLoading}>
                       {faLoading && <Loader2 className="w-4 h-4 animate-spin mr-2" />} Ativar e entrar
