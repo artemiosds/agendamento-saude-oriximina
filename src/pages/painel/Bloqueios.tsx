@@ -31,6 +31,7 @@ const statusLabels:Record<BlockStatus,string>={vigente:'Vigente',futuro:'Futuro'
 const months=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 const tipoOptions = [
   { value: 'feriado',          label: '🏛️ Feriado',              badge: 'bg-destructive/10 text-destructive' },
+  { value: 'ponto_facultativo', label: '📆 Ponto facultativo',     badge: 'bg-warning/10 text-warning' },
   { value: 'ferias',           label: '📅 Recesso / Férias',      badge: 'bg-info/10 text-info' },
   { value: 'reuniao',          label: '📋 Reunião',               badge: 'bg-warning/10 text-warning' },
   { value: 'indisponibilidade',label: '👤 Indisponibilidade',     badge: 'bg-muted text-muted-foreground' },
@@ -72,7 +73,7 @@ const Bloqueios: React.FC = () => {
 
   const [form, setForm] = useState({
     titulo:        '',
-    tipo:          'feriado' as 'feriado' | 'ferias' | 'reuniao' | 'indisponibilidade',
+    tipo:          'feriado' as 'feriado' | 'ponto_facultativo' | 'ferias' | 'reuniao' | 'indisponibilidade',
     dataInicio:    '',
     dataFim:       '',
     diaInteiro:    true,
@@ -393,7 +394,7 @@ const Bloqueios: React.FC = () => {
                     <Input
                       value={form.titulo}
                       onChange={e => setForm(p => ({ ...p, titulo: e.target.value }))}
-                      placeholder="Ex: Natal, Férias Dra. Jéssica, Reunião"
+                      placeholder="Ex: Natal, Ponto facultativo, Férias, Reunião"
                     />
                   </div>
 
