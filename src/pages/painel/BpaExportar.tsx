@@ -1,7 +1,7 @@
 import { isInstrumentRejection, instrumentoRotulo } from '@/lib/sigtapInstruments';
 import BpaBlockMultiSelect from "@/components/bpa/BpaBlockMultiSelect";
 import { filterBpaAttendanceBlocks, UNKNOWN_BPA_BLOCK, describeBpaBlock, bpaAvailabilityOnDate, createBpaAttendanceBlockResolver, type BpaAvailability } from "@/lib/bpaAttendanceBlock";
-import { buildBpaConferenceGroups, BPA_CONFERENCE_CSS } from "@/lib/bpaConferencePrint";
+import { buildBpaConferenceGroups, buildBpaConferenceAudit, type BpaConferenceRow, BPA_CONFERENCE_CSS } from "@/lib/bpaConferencePrint";
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -958,6 +958,7 @@ const BpaExportar: React.FC = () => {
     item: null,
   });
   const resultsRef = useRef<HTMLDivElement | null>(null);
+  const conferenceCandidatesRef = useRef<BpaConferenceRow[]>([]);
   // Apenas para a Conferência impressa: procedimentos do prontuário que não
   // entraram no TXT por CID × procedimento. Não interfere no TXT nem contadores.
   type RejCidExtra = {
@@ -1221,6 +1222,7 @@ const BpaExportar: React.FC = () => {
   };
 
   const handleGerar = async () => {
+    conferenceCandidatesRef.current = [];
     setResults(null);
     setSelectedCategory(null);
     if (formData.blocos.length > 0 && (blocksLoading || blockData.scope !== blockScope || blocksError)) {
@@ -1330,68 +1332,82 @@ const BpaExportar: React.FC = () => {
       const endDate =
         formData.data_especifica ||
         new Date(parseInt(ano), parseInt(mes), 0).toISOString().split("T")[0];
-      // Sem metadados oficiais desta competência, não há como atestar BPA-I/CBO.
-      // Se a competência ainda não foi publicada, usa a mais recente disponível.
-      const catalogoOficial = await loadBpaSigtapCatalog(competencia);
+      // Start independent sources together; paging within each source stays bounded.
+      const PAGE = 1000;
+      const loadProntuarios = async () => {
+        const prontuariosOriginais: any[] = [];
+        for (let offset = 0; ; offset += PAGE) {
+          let query = (supabase as any)
+            .from("prontuarios")
+            .select("*")
+            .gte("data_atendimento", startDate)
+            .lte("data_atendimento", endDate)
+            .eq("status", "finalizado")
+            .order("id", { ascending: true })
+            .range(offset, offset + PAGE - 1);
+
+          if (formData.unidade_id !== "all") {
+            query = query.eq("unidade_id", formData.unidade_id);
+          }
+          if (formData.profissional_id !== "all") {
+            query = query.eq("profissional_id", formData.profissional_id);
+          }
+
+          const { data: pageRows, error: pError } = await query;
+          if (pError) throw pError;
+          prontuariosOriginais.push(...(pageRows || []));
+          if (!pageRows || pageRows.length < PAGE) break;
+        }
+
+        return prontuariosOriginais;
+      };
+      const loadBpaConfiguration = async () => {
+        let triagemSigtapDefault = "";
+        let bpaConfigValue: any = {};
+        let systemConfigValue: any = {};
+        try {
+          const [{ data: cfgRowTr }, { data: systemCfgRow }] = await Promise.all([
+            (supabase as any)
+              .from("system_config")
+              .select("configuracoes")
+              .eq("id", "bpa_config")
+              .maybeSingle(),
+            (supabase as any)
+              .from("system_config")
+              .select("configuracoes")
+              .eq("id", "default")
+              .maybeSingle(),
+          ]);
+          bpaConfigValue = cfgRowTr?.configuracoes || {};
+          systemConfigValue = systemCfgRow?.configuracoes || {};
+          triagemSigtapDefault = String(bpaConfigValue.bpa_triagem_sigtap || "").replace(/\D/g, "");
+        } catch {
+          /* sem config → cai no procedimento padrão da exportação */
+        }
+
+        return {triagemSigtapDefault,bpaConfigValue,systemConfigValue};
+      };
+      const loadTriagensPeriodo = () => fetchAllRowsBpa<any>(() => {
+        let q = (supabase as any)
+          .from("triage_records")
+          .select("id, agendamento_id, tecnico_id, criado_em")
+          .gte("criado_em", `${startDate}T00:00:00`)
+          .lte("criado_em", `${endDate}T23:59:59`)
+          .not("tecnico_id", "is", null)
+          .order("id", { ascending: true });
+        if (formData.profissional_id !== "all") {
+          q = q.eq("tecnico_id", formData.profissional_id);
+        }
+        return q;
+      });
+      const [catalogoOficial,prontuariosOriginais,{triagemSigtapDefault,bpaConfigValue,systemConfigValue},triagensPeriodo] = await Promise.all([
+        loadBpaSigtapCatalog(competencia),loadProntuarios(),loadBpaConfiguration(),loadTriagensPeriodo(),
+      ]);
       const competenciaRefSigtap = getCompetenciaReferenciaCatalogo(catalogoOficial);
       if (competenciaRefSigtap && competenciaRefSigtap !== competencia) {
         toast.info(
           `Tabela SIGTAP ${competencia} ainda não publicada pelo DATASUS. Conferência feita com a referência oficial mais recente (${competenciaRefSigtap}).`,
         );
-      }
-
-      const prontuariosOriginais: any[] = [];
-      const PAGE = 1000;
-      for (let offset = 0; ; offset += PAGE) {
-        let query = (supabase as any)
-          .from("prontuarios")
-          .select("*")
-          .gte("data_atendimento", startDate)
-          .lte("data_atendimento", endDate)
-          .eq("status", "finalizado")
-          .order("id", { ascending: true })
-          .range(offset, offset + PAGE - 1);
-
-        if (formData.unidade_id !== "all") {
-          query = query.eq("unidade_id", formData.unidade_id);
-        }
-        if (formData.profissional_id !== "all") {
-          query = query.eq("profissional_id", formData.profissional_id);
-        }
-
-        const { data: pageRows, error: pError } = await query;
-        if (pError) throw pError;
-        prontuariosOriginais.push(...(pageRows || []));
-        if (!pageRows || pageRows.length < PAGE) break;
-      }
-
-      // === Inclusão dos Técnicos de Enfermagem (CBO 322205) ===
-      // Triagens não geram prontuário. Para que técnicos apareçam na exportação
-      // BPA-I, carregamos triage_records do período e convertemos em registros
-      // sintéticos compatíveis com o pipeline existente (mesma estrutura usada
-      // por prontuarios). O SIGTAP padrão de triagem vem de system_config.
-      // (e) Leitura única de system_config.bpa_config — antes era chamado 2x.
-      let triagemSigtapDefault = "";
-      let bpaConfigValue: any = {};
-      let systemConfigValue: any = {};
-      try {
-        const [{ data: cfgRowTr }, { data: systemCfgRow }] = await Promise.all([
-          (supabase as any)
-            .from("system_config")
-            .select("configuracoes")
-            .eq("id", "bpa_config")
-            .maybeSingle(),
-          (supabase as any)
-            .from("system_config")
-            .select("configuracoes")
-            .eq("id", "default")
-            .maybeSingle(),
-        ]);
-        bpaConfigValue = cfgRowTr?.configuracoes || {};
-        systemConfigValue = systemCfgRow?.configuracoes || {};
-        triagemSigtapDefault = String(bpaConfigValue.bpa_triagem_sigtap || "").replace(/\D/g, "");
-      } catch {
-        /* sem config → cai no procedimento padrão da exportação */
       }
 
       // === Base da validação final BPA-I (SIGTAP × CBO × competência) ===
@@ -1407,19 +1423,6 @@ const BpaExportar: React.FC = () => {
 
 
 
-      const triagensPeriodo = await fetchAllRowsBpa<any>(() => {
-        let q = (supabase as any)
-          .from("triage_records")
-          .select("id, agendamento_id, tecnico_id, criado_em")
-          .gte("criado_em", `${startDate}T00:00:00`)
-          .lte("criado_em", `${endDate}T23:59:59`)
-          .not("tecnico_id", "is", null)
-          .order("id", { ascending: true });
-        if (formData.profissional_id !== "all") {
-          q = q.eq("tecnico_id", formData.profissional_id);
-        }
-        return q;
-      });
       const agIdsTriagem = [
         ...new Set(((triagensPeriodo as any[]) || []).map((t) => t.agendamento_id).filter(Boolean)),
       ] as string[];
@@ -1478,34 +1481,36 @@ const BpaExportar: React.FC = () => {
 
       // CIDs do PTS (pts_cid) por paciente — fallback quando o prontuário não tem CID.
       const ptsCidPorPaciente = new Map<string, Array<{ profissional: string; cid: string }>>();
-      try {
-        const pacIdsPts = Array.from(new Set(prontuarios.map((p: any) => String(p.paciente_id || "")).filter(Boolean)));
-        for (let i = 0; i < pacIdsPts.length; i += 300) {
-          const lote = pacIdsPts.slice(i, i + 300);
-          const ptsRows = await fetchAllRowsBpa<any>(() => (supabase as any)
-            .from("pts").select("id, patient_id, professional_id, status, updated_at").in("patient_id", lote).order("id"));
-          const ptsAtivos = ((ptsRows || []) as any[]).filter((r) => !/cancel|inativ|exclu/i.test(String(r.status || "")));
-          const ids = ptsAtivos.map((r) => r.id);
-          if (!ids.length) continue;
-          const cidRows: any[] = [];
-          for (let j = 0; j < ids.length; j += 300) {
-            cidRows.push(...await fetchAllRowsBpa<any>(() => (supabase as any).from("pts_cid")
-              .select("pts_id, cid_codigo").in("pts_id", ids.slice(j, j + 300)).order("pts_id").order("cid_codigo")));
+      const pacIdsPts = Array.from(new Set(prontuarios.map((p: any) => String(p.paciente_id || "")).filter(Boolean)));
+      const loadPtsCids = async () => {
+        try {
+          for (let i = 0; i < pacIdsPts.length; i += 300) {
+            const lote = pacIdsPts.slice(i, i + 300);
+            const ptsRows = await fetchAllRowsBpa<any>(() => (supabase as any)
+              .from("pts").select("id, patient_id, professional_id, status, updated_at").in("patient_id", lote).order("id"));
+            const ptsAtivos = ((ptsRows || []) as any[]).filter((r) => !/cancel|inativ|exclu/i.test(String(r.status || "")));
+            const ids = ptsAtivos.map((r) => r.id);
+            if (!ids.length) continue;
+            const cidRows: any[] = [];
+            for (let j = 0; j < ids.length; j += 300) {
+              cidRows.push(...await fetchAllRowsBpa<any>(() => (supabase as any).from("pts_cid")
+                .select("pts_id, cid_codigo").in("pts_id", ids.slice(j, j + 300)).order("pts_id").order("cid_codigo")));
+            }
+            const porPts = new Map<string, string[]>();
+            for (const c of (cidRows || []) as any[]) {
+              const l = porPts.get(c.pts_id) || []; l.push(String(c.cid_codigo || "")); porPts.set(c.pts_id, l);
+            }
+            ptsAtivos.sort((x, y) => String(y.updated_at || "").localeCompare(String(x.updated_at || "")));
+            for (const r of ptsAtivos) {
+              const cid = extrairCodigosCid(porPts.get(r.id) || []).join(" / ");
+              if (!cid) continue;
+              const l = ptsCidPorPaciente.get(String(r.patient_id)) || [];
+              l.push({ profissional: String(r.professional_id || ""), cid });
+              ptsCidPorPaciente.set(String(r.patient_id), l);
+            }
           }
-          const porPts = new Map<string, string[]>();
-          for (const c of (cidRows || []) as any[]) {
-            const l = porPts.get(c.pts_id) || []; l.push(String(c.cid_codigo || "")); porPts.set(c.pts_id, l);
-          }
-          ptsAtivos.sort((x, y) => String(y.updated_at || "").localeCompare(String(x.updated_at || "")));
-          for (const r of ptsAtivos) {
-            const cid = extrairCodigosCid(porPts.get(r.id) || []).join(" / ");
-            if (!cid) continue;
-            const l = ptsCidPorPaciente.get(String(r.patient_id)) || [];
-            l.push({ profissional: String(r.professional_id || ""), cid });
-            ptsCidPorPaciente.set(String(r.patient_id), l);
-          }
-        }
-      } catch (e) { throw new Error("Não foi possível consultar os CIDs do PTS. Tente gerar novamente."); }
+        } catch (e) { throw new Error("Não foi possível consultar os CIDs do PTS. Tente gerar novamente."); }
+      };
       const cidPtsDoAtendimento = (pront: any): string => {
         const l = ptsCidPorPaciente.get(String(pront?.paciente_id || "")) || [];
         return (l.find((x) => x.profissional === String(pront?.profissional_id || "")) || l[0])?.cid || "";
@@ -1539,7 +1544,7 @@ const BpaExportar: React.FC = () => {
         const statusConsulta = presumirJessica
           ? [...STATUS_PRESENCA, ...STATUS_PRESUMIDOS]
           : STATUS_PRESENCA;
-        const agsRowsRaw = await fetchAllRowsBpa<any>(() => {
+        const loadAgendaRows = () => fetchAllRowsBpa<any>(() => {
           let q = (supabase as any)
             .from("agendamentos")
             .select("id, paciente_id, paciente_nome, profissional_id, profissional_nome, unidade_id, data, hora, custom_data, status")
@@ -1552,17 +1557,9 @@ const BpaExportar: React.FC = () => {
           return q;
         });
 
-        // Status presumidos valem exclusivamente para o profissional autorizado.
-        const agsRows = ((agsRowsRaw as any[]) || []).filter(
-          (a) =>
-            !STATUS_PRESUMIDOS.includes(String(a?.status)) ||
-            a?.profissional_id === PROF_PRESENCA_PRESUMIDA,
-        );
-
-
         // Fase 6: exames diagnósticos com laudo liberado e SIGTAP cadastrado.
         // O status geral do agendamento continua "confirmado"; o laudo vive em custom_data.
-        const diagRowsRaw = await fetchAllRowsBpa<any>(() => {
+        const loadDiagnosticRows = () => fetchAllRowsBpa<any>(() => {
           let q = (supabase as any)
             .from("agendamentos")
             .select("id, paciente_id, paciente_nome, profissional_id, profissional_nome, unidade_id, data, hora, custom_data, status, tipo")
@@ -1575,6 +1572,15 @@ const BpaExportar: React.FC = () => {
           if (formData.profissional_id !== "all") q = q.eq("profissional_id", formData.profissional_id);
           return q;
         }).catch(() => []);
+        const [agsRowsRaw,diagRowsRaw] = await Promise.all([loadAgendaRows(),loadDiagnosticRows()]);
+        // Status presumidos valem exclusivamente para o profissional autorizado.
+        const agsRows = ((agsRowsRaw as any[]) || []).filter(
+          (a) =>
+            !STATUS_PRESUMIDOS.includes(String(a?.status)) ||
+            a?.profissional_id === PROF_PRESENCA_PRESUMIDA,
+        );
+
+
         const agsIdsExistentes = new Set(agsRows.map((a: any) => a.id));
         const diagIds = new Set<string>();
         ((diagRowsRaw as any[]) || []).forEach((a) => {
@@ -1809,14 +1815,17 @@ const BpaExportar: React.FC = () => {
       // Fonte exclusiva de código + descrição do logradouro no Registro 03.
       // Sem mapa manual ou código inventado: uma falha mantém o texto e gera alerta.
       let dneCatalog: DneLogradouroEntry[] = [];
-      try {
-        dneCatalog = await fetchAllRowsBpa<DneLogradouroEntry>(() =>
-          supabase.from("logradouros_dne").select("codigo, descricao").order("descricao", { ascending: true }),
-        );
-      } catch (error) {
-        console.warn("[BPA-Exportar] catálogo DNE indisponível; nenhum código será inferido.", error);
-        warnings.push("Catálogo DNE indisponível: os códigos de logradouro não serão inventados e exigirão auditoria.");
-      }
+      const loadDneCatalog = async () => {
+        try {
+          dneCatalog = await fetchAllRowsBpa<DneLogradouroEntry>(() =>
+            supabase.from("logradouros_dne").select("codigo, descricao").order("descricao", { ascending: true }),
+          );
+        } catch (error) {
+          console.warn("[BPA-Exportar] catálogo DNE indisponível; nenhum código será inferido.", error);
+          warnings.push("Catálogo DNE indisponível: os códigos de logradouro não serão inventados e exigirão auditoria.");
+        }
+
+      };
 
       // === Procedimentos Aditivos por Competência ===
       // Lê pacientes.custom_data.bpa_aditivos[] e indexa por paciente_id,
@@ -1856,12 +1865,15 @@ const BpaExportar: React.FC = () => {
         if (c) cepsParaConsulta.push(c);
       });
       let cepInfoMap = new Map<string, CepInfo>();
-      try {
-        cepInfoMap = await fetchCepInfoMap(cepsParaConsulta);
-      } catch (e) {
-        console.warn("[BPA-Exportar] ViaCEP indisponível — município será resolvido pelo cadastro/padrão.", e);
-      }
+      const loadCepInfo = async () => {
+        try {
+          cepInfoMap = await fetchCepInfoMap(cepsParaConsulta);
+        } catch (e) {
+          console.warn("[BPA-Exportar] ViaCEP indisponível — município será resolvido pelo cadastro/padrão.", e);
+        }
 
+
+      };
 
       // === Carga de SIGTAP via prontuario_procedimentos (todas as profissões) ===
       // Alguns prontuários gravam o procedimento somente na tabela vinculada
@@ -1875,46 +1887,49 @@ const BpaExportar: React.FC = () => {
         .filter((id: string) => UUID_REGEX_BPA.test(id));
       const sigtapItensPorProntuario = new Map<string, Array<{ codigo: string; cid?: string }>>();
       const sigtapPorProntuario = new Map<string, string[]>();
-      if (prontIdsAll.length > 0) {
-        const ppRows: any[] = [];
-        for (let i = 0; i < prontIdsAll.length; i += 500) {
-          const batch = prontIdsAll.slice(i, i + 500);
-          for (let offset = 0; ; offset += PAGE) {
-            const { data: rows, error: ppErr } = await (supabase as any)
-              .from("prontuario_procedimentos")
-              .select("id, prontuario_id, procedimento_id, cids_selecionados")
-              .in("prontuario_id", batch)
-              .order("id", { ascending: true })
-              .range(offset, offset + PAGE - 1);
-            if (ppErr) throw ppErr;
-            ppRows.push(...(rows || []));
-            if (!rows || rows.length < PAGE) break;
+      const loadLinkedProcedures = async () => {
+        if (prontIdsAll.length > 0) {
+          const ppRows: any[] = [];
+          for (let i = 0; i < prontIdsAll.length; i += 500) {
+            const batch = prontIdsAll.slice(i, i + 500);
+            for (let offset = 0; ; offset += PAGE) {
+              const { data: rows, error: ppErr } = await (supabase as any)
+                .from("prontuario_procedimentos")
+                .select("id, prontuario_id, procedimento_id, cids_selecionados")
+                .in("prontuario_id", batch)
+                .order("id", { ascending: true })
+                .range(offset, offset + PAGE - 1);
+              if (ppErr) throw ppErr;
+              ppRows.push(...(rows || []));
+              if (!rows || rows.length < PAGE) break;
+            }
           }
+          const procIds = [...new Set((ppRows || []).map((r: any) => r.procedimento_id).filter(Boolean))] as string[];
+          const codigoPorProcId = await resolverCodigosSigtapPorProcedimentoId(procIds);
+          (ppRows || []).forEach((r: any) => {
+            const code = codigoPorProcId.get(String(r.procedimento_id));
+            if (!code) {
+              console.warn(
+                `[BPA-Exportar] procedimento_id ${r.procedimento_id || "vazio"} sem código SIGTAP resolvido ` +
+                  `(prontuario_id ${r.prontuario_id || "vazio"}).`,
+              );
+              return;
+            }
+            const cid = extrairCodigosCid(r.cids_selecionados).join(" / ");
+            const itens = sigtapItensPorProntuario.get(r.prontuario_id) || [];
+            if (!itens.some((item) => item.codigo === code && (item.cid || "") === cid)) {
+              itens.push({ codigo: code, cid });
+              sigtapItensPorProntuario.set(r.prontuario_id, itens);
+            }
+            const lista = sigtapPorProntuario.get(r.prontuario_id) || [];
+            if (!lista.includes(code)) {
+              lista.push(code);
+              sigtapPorProntuario.set(r.prontuario_id, lista);
+            }
+          });
         }
-        const procIds = [...new Set((ppRows || []).map((r: any) => r.procedimento_id).filter(Boolean))] as string[];
-        const codigoPorProcId = await resolverCodigosSigtapPorProcedimentoId(procIds);
-        (ppRows || []).forEach((r: any) => {
-          const code = codigoPorProcId.get(String(r.procedimento_id));
-          if (!code) {
-            console.warn(
-              `[BPA-Exportar] procedimento_id ${r.procedimento_id || "vazio"} sem código SIGTAP resolvido ` +
-                `(prontuario_id ${r.prontuario_id || "vazio"}).`,
-            );
-            return;
-          }
-          const cid = extrairCodigosCid(r.cids_selecionados).join(" / ");
-          const itens = sigtapItensPorProntuario.get(r.prontuario_id) || [];
-          if (!itens.some((item) => item.codigo === code && (item.cid || "") === cid)) {
-            itens.push({ codigo: code, cid });
-            sigtapItensPorProntuario.set(r.prontuario_id, itens);
-          }
-          const lista = sigtapPorProntuario.get(r.prontuario_id) || [];
-          if (!lista.includes(code)) {
-            lista.push(code);
-            sigtapPorProntuario.set(r.prontuario_id, lista);
-          }
-        });
-      }
+
+      };
 
       // === Fallback profundo via sessões/ciclos de tratamento ===
       // Mantém vínculo entre sessões do mesmo ciclo para recuperar CID ausente
@@ -1936,8 +1951,9 @@ const BpaExportar: React.FC = () => {
         const id = String(p?.agendamento_id || "");
         if (id && p?.id && !prontuarioPorAgendamento.has(id)) prontuarioPorAgendamento.set(id, p);
       });
-      let etapaConsultaSessoes = "preparação da consulta";
-      try {
+      const loadPeriodSessions = async () => {
+        let etapaConsultaSessoes = "preparação da consulta";
+        try {
         const sessoesRows: any[] = [];
         for (let i = 0; i < pacienteIds.length; i += BPA_CYCLE_QUERY_BATCH) {
           const batch = pacienteIds.slice(i, i + BPA_CYCLE_QUERY_BATCH);
@@ -1957,6 +1973,16 @@ const BpaExportar: React.FC = () => {
             return q;
           }));
         }
+        return sessoesRows;
+        } catch (error) {
+          throw new Error(`Falha ao consultar sessões realizadas para o BPA-I. Etapa: ${etapaConsultaSessoes}. ${formatBpaQueryError(error)}`);
+        }
+      };
+      const [sessoesRows] = await Promise.all([
+        loadPeriodSessions(),loadPtsCids(),loadLinkedProcedures(),loadCepInfo(),loadDneCatalog(),
+      ]);
+      let etapaConsultaSessoes = "preparação da consulta";
+      try {
         const sessoesDaCompetencia = (sessoesRows || []).filter((s: any) => s?.patient_id && s?.professional_id && s?.scheduled_date);
         const cycleIds = [...new Set(sessoesDaCompetencia.map((s: any) => s.cycle_id).filter(Boolean))] as string[];
         const cycleMap = new Map<string, any>();
@@ -3194,11 +3220,13 @@ const BpaExportar: React.FC = () => {
               });
 
               const rowConf = {
+                txt_exportado: false,
+                pendencias: [...txtPrepared.errors],
                 paciente_nome: String(registroFinal.nomePaciente || "").toUpperCase(),
                 paciente_cns: String(registroFinal.cnsPaciente || ""),
                 paciente_cpf: String(registroFinal.cpfPaciente || ""),
                 data_nascimento: formatarDataBR(String(registroFinal.dataNascimento || "")),
-                sexo: registroFinal.sexo,
+                sexo: String(registroFinal.sexo || ""),
                 tipo_logradouro: String(registroFinal.tipoLogradouro || ""),
                 logradouro: String(registroFinal.logradouro || ""),
                 numero: String(registroFinal.numero || ""),
@@ -3228,6 +3256,7 @@ const BpaExportar: React.FC = () => {
                 },
               };
 
+              conferenceCandidatesRef.current.push(rowConf);
               if (conferenceEligible) {
                 confRows.push(rowConf);
                 conferenceCount++;
@@ -3264,6 +3293,7 @@ const BpaExportar: React.FC = () => {
                 errosEstruturais.push({ ...issue, paciente: ident, data: data_atend, linha: exportedCount + 2, procedimento: proc });
               }
               linhasProducao.push(l);
+              rowConf.txt_exportado = true;
               itensControle.push({ procedimento: proc, quantidade });
               exportedCount++;
             }
@@ -3885,7 +3915,7 @@ const BpaExportar: React.FC = () => {
   };
 
   const handleImprimirConferencia = async () => {
-    if (!results || !results.confRows.length) {
+    if (!results || !(results.details.all.length || results.confRows.length)) {
       toast.error("Gere a exportação BPA-I antes de imprimir.");
       return;
     }
@@ -3910,39 +3940,23 @@ const BpaExportar: React.FC = () => {
         cids_adicionais: r.cidsAdicionais || [],
         _ctx: { paciente_id: r.pacienteId || "", pront_id: r.prontId || "", origem_sigtap: r.origem || "" },
       }));
-      // Registros totalmente fora do TXT (pendência cadastral/erro crítico, sem nenhuma
-      // linha exportada nem rejeição já listada) também entram na mesma tabela.
-      const idsListados = new Set<string>([
-        ...results.confRows.map((r: any) => String(r?._ctx?.pront_id || "")),
-        ...rejeitadosCidRef.current.map((r) => String(r.prontId || "")),
-      ].filter(Boolean));
-      const linhasPendentes = (results.pendRows || [])
-        .filter((r: any) => r?.id && !idsListados.has(String(r.id)))
-        .map((r: any) => ({
-          paciente_nome: String(r.paciente_nome || "").toUpperCase(),
-          paciente_cns: String(r.cns_paciente || ""),
-          paciente_cpf: String(r.paciente_cpf || ""),
-          data_nascimento: formatarDataBR(String(r.paciente_nascimento || "").slice(0, 10)),
-          sexo: String(r.sexo || "").charAt(0).toUpperCase(),
-          tipo_logradouro: "", logradouro: "", numero: "", bairro: "",
-          data_atendimento: formatarDataBR(String(r.data_atendimento || "").slice(0, 10)),
-          codigo_sigtap: sigtapCodigoExibicao(r.codigo_sigtap || r.procedimento) || String(r.codigo_sigtap || r.procedimento || ""),
-          cid_usado: "",
-          _ctx: { origem_sigtap: r.origem_sigtap || "" },
+      const rejectedKeys = new Set(linhasRejeitadas.map(row => JSON.stringify([row._ctx.pront_id,String(row.codigo_sigtap).replace(/\D/g,"")])));
+      const otherRejected = results.details.rejectedProc.filter((row:any) => row.codigo_sigtap &&
+        !rejectedKeys.has(JSON.stringify([String(row.id || ""),String(row.codigo_sigtap).replace(/\D/g,"")]))).map((row:any) => ({
+          paciente_nome:String(row.paciente_nome || "").toUpperCase(),paciente_cns:row.cns_paciente || "",paciente_cpf:row.paciente_cpf || "",
+          data_nascimento:formatarDataBR(String(row.paciente_nascimento || "").slice(0,10)),sexo:row.sexo || "",
+          data_atendimento:formatarDataBR(String(row.data_atendimento || "").slice(0,10)),codigo_sigtap:sigtapCodigoExibicao(row.codigo_sigtap),
+          pendencias:[row.motivo || row.pendencia || "Procedimento não exportado"],_ctx:{pront_id:String(row.id || ""),paciente_id:row.paciente_id || ""},
         }));
-      void linhasPendentes; // pendências cadastrais não entram na Conferência
-      const confSorted = [...results.confRows].sort(cmpAlfa);
+      const audit = buildBpaConferenceAudit({
+        candidates:conferenceCandidatesRef.current,
+        sources:results.details.all,
+        pending:[...results.pendRows,...["missingCns","missingSexo","invalidNascimento","missingMunicipio","missingCbo","missingSigtap","missingNacionalidade","missingLogradouro","critical","rejectedProc"].flatMap(key=>(results.details as any)[key] || [])],
+        rejected:[...linhasRejeitadas.map(row=>({...row,pendencias:["CID incompatível com o procedimento"]})),...otherRejected],
+        txtAvailable:!!results.blobUrl,
+      });
+      const confSorted = [...audit.rows].sort(cmpAlfa);
       const rowsHtml = buildBpaConferenceGroups(confSorted);
-
-      // Rejeitados ficam separados das linhas efetivamente emitidas no TXT.
-      const linhasRejeitadasSorted = [...linhasRejeitadas].sort(cmpAlfa);
-      const rejectedHtml = linhasRejeitadasSorted.length ? `<div class="bpa-rejected-section">
-        <div class="bpa-rejected-header">
-          <h3>Não exportados — NO TXT (${linhasRejeitadasSorted.length})</h3>
-          <p>Registros abaixo não enviados no arquivo magnético TXT por incompatibilidade de procedimento/CID perante a tabela SIGTAP/SIA-SUS. O registro clínico permanece preservado. Este bloco reúne as rejeições de CID capturadas nesta conferência; outras pendências devem ser consultadas no resumo da exportação.</p>
-        </div>
-        ${buildBpaConferenceGroups(linhasRejeitadasSorted, { startIndex: confSorted.length, variant: 'rejected', cidColumnHeader: 'CID no Prontuário' })}
-      </div>` : "";
 
       // Bloco visual com metadados — fica ENTRE o cabeçalho institucional e a tabela.
       // Não é position:fixed, portanto não sobrepõe o conteúdo.
@@ -3976,13 +3990,16 @@ const BpaExportar: React.FC = () => {
   <div><b>CNS:</b> ${esc(ctx.cns_prof || "—")}</div>
   <div><b>CBO:</b> ${esc(ctx.cbo || "—")}</div>
   <div class="full"><b>Bloco de atendimento:</b> ${esc(generatedBlockLabel.current)}</div>
-  <div><b>Total de registros:</b> ${confSorted.length}</div>
+  <div><b>Total de Atendimentos Realizados:</b> ${audit.totalAtendimentos}</div>
+  <div><b>Total de linhas na conferência:</b> ${audit.totalRegistros}</div>
+  <div><b>Aptos no Arquivo TXT:</b> ${audit.aptosNoTxt}</div>
+  <div><b>Com Pendências / Não exportados:</b> ${audit.comPendencias}</div>
   <div><b>Responsável pela geração:</b> ${respo}</div>
   <div class="full"><b>Gerado em:</b> ${new Date().toLocaleString("pt-BR")}</div>
 </div>
+<p class="bpa-print-legend">Cada atendimento pode conter mais de um procedimento. Linhas no TXT + linhas não exportadas = total de linhas da conferência. Pendências sinalizadas em linhas “No TXT” são advertências de registros aceitos pelas regras e opções atuais.</p>
 <p class="bpa-print-legend">* Adicionais: diagnósticos da fonte utilizada para o registro desta linha, não enviados no TXT. A observação não substitui a revisão do vínculo clínico. “Sem CID” indica ausência de CID na linha exportada.</p>
-${rowsHtml}
-${rejectedHtml}`;
+${rowsHtml}`;
 
       const config = await loadDocumentConfig();
       const title = `Conferência BPA-I — Competência ${ctx.competencia}`;
@@ -4826,6 +4843,20 @@ ${rejectedHtml}`;
             </Card>
           )}
 
+              {!results.blobUrl && (results.details.all.length > 0 || results.confRows.length > 0) && (
+                <div className="clinical-premium flex flex-wrap justify-center gap-2 p-3">
+                  <Button type="button" variant="outline" className="clinical-record-action min-h-11 h-auto whitespace-normal px-4" onClick={handleBaixarExcel} disabled={!results.confRows.length}>
+                    <FileSpreadsheet className="mr-2 h-5 w-5 text-emerald-600" />
+                    Baixar Excel
+                  </Button>
+                  <Button type="button" variant="outline" className="clinical-record-action min-h-11 h-auto whitespace-normal px-4" onClick={handleImprimirConferencia}>
+                    <Printer className="mr-2 h-5 w-5" />
+                    Imprimir Conferência (para revisar pendências)
+                  </Button>
+                </div>
+              )}
+
+
           {results.error ? (
             <Alert variant="destructive">
               <AlertCircle className="h-4 w-4" />
@@ -5106,19 +5137,6 @@ ${rejectedHtml}`;
                 </Card>
               )}
 
-              {!results.blobUrl && results.confRows?.length > 0 && (
-                <div className="clinical-premium flex flex-wrap justify-center gap-2 p-3">
-                  <Button type="button" variant="outline" className="clinical-record-action min-h-11 h-auto whitespace-normal px-4" onClick={handleBaixarExcel}>
-                    <FileSpreadsheet className="mr-2 h-5 w-5 text-emerald-600" />
-                    Baixar Excel
-                  </Button>
-                  <Button type="button" variant="outline" className="clinical-record-action min-h-11 h-auto whitespace-normal px-4" onClick={handleImprimirConferencia}>
-                    <Printer className="mr-2 h-5 w-5" />
-                    Imprimir Conferência (para revisar pendências)
-                  </Button>
-                </div>
-              )}
-
               {results.blobUrl && (
 
                 <div className="clinical-premium flex flex-wrap justify-center gap-2 p-3">
@@ -5145,7 +5163,7 @@ ${rejectedHtml}`;
                     variant="outline"
                     className="clinical-record-action min-h-11 h-auto whitespace-normal px-4"
                     onClick={handleImprimirConferencia}
-                    disabled={!results.confRows?.length}
+                    disabled={!(results.details.all.length || results.confRows.length)}
                   >
                     <Printer className="mr-2 h-5 w-5" />
                     Imprimir Conferência

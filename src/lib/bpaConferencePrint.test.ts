@@ -73,3 +73,43 @@ describe('conferência dos registros não exportados', () => {
   }
  });
 });
+
+import {buildBpaConferenceAudit} from './bpaConferencePrint';
+describe('conferência completa independente do TXT',()=>{
+ const sources=(n:number)=>Array.from({length:n},(_,i)=>({id:`pront-${i}`,paciente_id:`p-${i}`,paciente_nome:`PACIENTE ${i}`,data_atendimento:'2026-11-23'}));
+ const candidates=(n:number)=>sources(n).map(source=>({...row,paciente_nome:source.paciente_nome,txt_exportado:true,_ctx:{pront_id:source.id,paciente_id:source.paciente_id}}));
+ it.each([50,1008])('imprime todos os %s atendimentos, incluindo três pendentes, com sequência ininterrupta',n=>{
+  const input={candidates:candidates(n-3),sources:sources(n),pending:sources(n).slice(-3).map(source=>({...source,pendencias:['Paciente sem CNS']})),txtAvailable:true};
+  const snapshot=JSON.stringify(input);const audit=buildBpaConferenceAudit(input);
+  expect(audit).toMatchObject({totalAtendimentos:n,totalRegistros:n,aptosNoTxt:n-3,comPendencias:3});
+  const doc=new DOMParser().parseFromString(buildBpaConferenceGroups(audit.rows),'text/html');
+  expect([...doc.querySelectorAll('[data-bpa-record]')].map(el=>Number(el.getAttribute('data-bpa-record')))).toEqual(Array.from({length:n},(_,i)=>i+1));
+  expect(doc.querySelectorAll('.bpa-pending')).toHaveLength(3);
+  expect(doc.body.textContent).toContain('[PENDÊNCIA: Paciente sem CNS]');
+  expect(JSON.stringify(input)).toBe(snapshot);
+ });
+ it('permite imprimir quando todos estão pendentes e o TXT foi bloqueado',()=>{
+  const audit=buildBpaConferenceAudit({candidates:[],sources:sources(3),pending:sources(3).map(source=>({...source,pendencias:['CBO não informado']})),txtAvailable:false});
+  expect(audit).toMatchObject({totalRegistros:3,aptosNoTxt:0,comPendencias:3});
+  expect(audit.rows[0].pendencias).toContain('CBO não informado');
+ });
+ it('não soma novamente um registro no TXT com advertência cadastral nem oculta outro procedimento rejeitado',()=>{
+  const accepted=candidates(1);const source=sources(1);
+  const rejected={...accepted[0],codigo_sigtap:'0302060014',txt_exportado:false,cid_usado:'F82',pendencias:['CID incompatível']};
+  const audit=buildBpaConferenceAudit({candidates:accepted,sources:source,pending:[{...source[0],pendencias:['CNS ausente; CPF válido cadastrado']}],rejected:[rejected,rejected],txtAvailable:true});
+  expect(audit).toMatchObject({totalAtendimentos:1,totalRegistros:2,aptosNoTxt:1,comPendencias:1});
+  expect(audit.rows[0].txt_exportado).toBe(true);
+  expect(audit.rows[1].codigo_sigtap).toBe('0302060014');
+ });
+ it('a marcação de pendência não injeta HTML e registros fora da seleção não entram',()=>{
+  const audit=buildBpaConferenceAudit({candidates:candidates(1),sources:sources(1),pending:[{id:'pront-0',pendencias:['<script>ataque</script>']}],rejected:[{...row,_ctx:{pront_id:'fora-do-filtro'}}],txtAvailable:true});
+  expect(audit.rows).toHaveLength(1);
+  const doc=new DOMParser().parseFromString(buildBpaConferenceGroups(audit.rows),'text/html');expect(doc.querySelector('script')).toBeNull();
+  expect(doc.body.textContent).toContain('<script>ataque</script>');
+ });
+ it('numera pela ordem impressa mesmo quando a identificação agrupa entradas intercaladas',()=>{
+  const rows=[{...row,paciente_cpf:'1'},{...row,paciente_cpf:'2'},{...row,paciente_cpf:'1'}];
+  const doc=new DOMParser().parseFromString(buildBpaConferenceGroups(rows),'text/html');
+  expect([...doc.querySelectorAll('[data-bpa-record]')].map(el=>el.getAttribute('data-bpa-record'))).toEqual(['1','2','3']);
+ });
+});

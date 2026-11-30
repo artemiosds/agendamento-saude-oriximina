@@ -38,6 +38,85 @@ const cidDefinitionsByCatalog = new WeakMap<BpaSigtapCatalog, Map<string, string
 const competenciaUsadaPorCatalogo = new WeakMap<BpaSigtapCatalog, string>();
 const indigenousCpfExceptionCatalogs = new WeakSet<BpaSigtapCatalog>();
 
+// Only public SIGTAP metadata is persisted; no patient or unit data enters this DB.
+const CATALOG_CACHE_VERSION = 1;
+const CATALOG_CACHE_DB = "bpa-sigtap-catalog";
+const FALLBACK_CACHE_TTL = 6 * 60 * 60 * 1000;
+const EXACT_CACHE_TTL = 30 * 24 * 60 * 60 * 1000;
+const memoryExpires = new Map<string, number>();
+interface StoredCatalog {
+  version: number;
+  requested: string;
+  reference: string;
+  expires: number;
+  catalog: BpaSigtapCatalog;
+  cidDictionary?: Map<string, string>;
+  indigenousCns: boolean;
+}
+
+/** Bounded, best-effort IndexedDB access: private mode/quota/blocked upgrades
+ * never prevent a fresh download or change SIGTAP validation. */
+function catalogStorage(mode: IDBTransactionMode, key: string, value?: StoredCatalog): Promise<unknown> {
+  return new Promise(resolve => {
+    let db: IDBDatabase | undefined;
+    let transaction: IDBTransaction | undefined;
+    let done = false;
+    const finish = (result: unknown) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      db?.close();
+      resolve(result);
+    };
+    const timer = setTimeout(() => { try { transaction?.abort(); } catch { /* already finished */ } finish(null); }, 300);
+    try {
+      if (typeof indexedDB === "undefined") { finish(null); return; }
+      const request = indexedDB.open(CATALOG_CACHE_DB, CATALOG_CACHE_VERSION);
+      request.onupgradeneeded = () => {
+        if (!request.result.objectStoreNames.contains("competencias")) request.result.createObjectStore("competencias");
+      };
+      request.onerror = () => finish(null);
+      request.onblocked = () => finish(null);
+      request.onsuccess = () => {
+        db = request.result;
+        if (done) { db.close(); return; }
+        try {
+          transaction = db.transaction("competencias", mode);
+          const store = transaction.objectStore("competencias");
+          const operation = mode === "readonly" ? store.get(key) : store.put(value, key);
+          let result: unknown = null;
+          operation.onsuccess = () => { result = operation.result; };
+          operation.onerror = () => finish(null);
+          transaction.oncomplete = () => finish(result);
+          transaction.onerror = () => finish(null);
+          transaction.onabort = () => finish(null);
+        } catch { finish(null); }
+      };
+    } catch { finish(null); }
+  });
+}
+
+function restoreStoredCatalog(raw: unknown, requested: string): StoredCatalog | null {
+  if (!raw || typeof raw !== "object") return null;
+  const stored = raw as StoredCatalog;
+  if (stored.version !== CATALOG_CACHE_VERSION || stored.requested !== requested ||
+      !/^\d{6}$/.test(stored.reference) || stored.reference > requested ||
+      !Number.isFinite(stored.expires) || stored.expires <= Date.now() ||
+      !(stored.catalog instanceof Map) || !stored.catalog.size || typeof stored.indigenousCns !== "boolean") return null;
+  for (const [code, item] of stored.catalog) {
+    if (!/^\d{10}$/.test(code) || !item || typeof item.sexo !== "string" ||
+        ![item.instrumentos,item.cbos,item.servicosClassificacoes,item.cids].every(set => set instanceof Set && [...set].every(v => typeof v === "string")) ||
+        (item.detalhes !== undefined && !(item.detalhes instanceof Set)) ||
+        ![item.quantidadeMaxima,item.idadeMinimaMeses,item.idadeMaximaMeses].every(v => v === null || Number.isFinite(v))) return null;
+  }
+  if (stored.cidDictionary !== undefined && (!(stored.cidDictionary instanceof Map) ||
+      [...stored.cidDictionary].some(([code, description]) => typeof code !== "string" || typeof description !== "string"))) return null;
+  competenciaUsadaPorCatalogo.set(stored.catalog, stored.reference);
+  if (stored.cidDictionary) cidDefinitionsByCatalog.set(stored.catalog, stored.cidDictionary);
+  if (stored.indigenousCns) indigenousCpfExceptionCatalogs.add(stored.catalog);
+  return stored;
+}
+
 /** The exception is enabled only by the official 058 text of this competence. */
 export const allowsBpaIndigenousCnsIdentification = (catalog: BpaSigtapCatalog): boolean =>
   indigenousCpfExceptionCatalogs.has(catalog);
@@ -204,9 +283,16 @@ export const getCompetenciaReferenciaCatalogo = (catalog?: BpaSigtapCatalog | nu
 export function loadBpaSigtapCatalog(competencia: string): Promise<BpaSigtapCatalog> {
   if (!/^\d{6}$/.test(competencia)) throw new Error("Competência SIGTAP inválida");
   const cached = cache.get(competencia);
-  if (cached) return cached;
+  if (cached && (memoryExpires.get(competencia) ?? Infinity) > Date.now()) return cached;
+  cache.delete(competencia);
+  memoryExpires.delete(competencia);
 
   const pending = (async () => {
+    const stored = restoreStoredCatalog(await catalogStorage("readonly", competencia), competencia);
+    if (stored) {
+      memoryExpires.set(competencia, stored.expires);
+      return stored.catalog;
+    }
     const listingResponse = await fetch(GITHUB_TABLES);
     if (!listingResponse.ok) throw new Error(`Tabela SIGTAP indisponível (HTTP ${listingResponse.status})`);
     const listing: Array<{ name: string; download_url: string }> = await listingResponse.json();
@@ -276,11 +362,20 @@ export function loadBpaSigtapCatalog(competencia: string): Promise<BpaSigtapCata
       descricoesDetalhes,
     });
     competenciaUsadaPorCatalogo.set(catalog, competenciaUsada);
+    const expires = Date.now() + (competenciaUsada === competencia ? EXACT_CACHE_TTL : FALLBACK_CACHE_TTL);
+    memoryExpires.set(competencia, expires);
+    await catalogStorage("readwrite", competencia, {
+      version: CATALOG_CACHE_VERSION, requested: competencia, reference: competenciaUsada,
+      expires, catalog, cidDictionary: cidDefinitionsByCatalog.get(catalog),
+      indigenousCns: indigenousCpfExceptionCatalogs.has(catalog),
+    });
     return catalog;
   })();
 
   cache.set(competencia, pending);
-  pending.catch(() => cache.delete(competencia));
+  // A few recent competences suffice on modest computers.
+  while (cache.size > 3) { const oldest = cache.keys().next().value!; cache.delete(oldest); memoryExpires.delete(oldest); }
+  pending.catch(() => { if (cache.get(competencia) === pending) { cache.delete(competencia); memoryExpires.delete(competencia); } });
   return pending;
 }
 

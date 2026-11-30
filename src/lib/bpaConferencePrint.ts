@@ -4,9 +4,61 @@ export interface BpaConferenceRow {
   data_nascimento?: string; sexo?: string; tipo_logradouro?: string;
   logradouro?: string; numero?: string; bairro?: string;
   data_atendimento?: string; codigo_sigtap?: string; cid_usado?: string;
+  txt_exportado?: boolean; pendencias?: string[];
   cids_adicionais?: string[]; _ctx?: { paciente_id?: string; pront_id?: string; [key: string]: unknown };
 }
 const escape = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c]!);
+
+/** Independent presentation model. It never feeds TXT serialization or Excel. */
+export function buildBpaConferenceAudit(input: {
+  candidates: readonly BpaConferenceRow[];
+  sources: readonly Record<string, any>[];
+  pending: readonly Record<string, any>[];
+  rejected?: readonly BpaConferenceRow[];
+  txtAvailable: boolean;
+}) {
+  const sources = new Map(input.sources.filter(row => row.id).map(row => [String(row.id), row]));
+  const pending = new Map<string, string[]>();
+  for (const row of input.pending) {
+    if (!row.id || (sources.size && !sources.has(String(row.id)))) continue;
+    const reasons = pending.get(String(row.id)) || [];
+    for (const reason of [...(Array.isArray(row.pendencias) ? row.pendencias : []), row.motivo, row.pendencia]) {
+      if (reason && reason !== 'Sem pendência' && !reasons.includes(String(reason))) reasons.push(String(reason));
+    }
+    pending.set(String(row.id), reasons);
+  }
+  const rows: BpaConferenceRow[] = [];
+  const represented = new Set<string>();
+  const rowKeys = new Set<string>();
+  const key = (row: BpaConferenceRow) => JSON.stringify([row._ctx?.pront_id || row._ctx?.paciente_id || row.paciente_nome,row.data_atendimento,String(row.codigo_sigtap || "").replace(/\D/g,""),row.cid_usado || ""]);
+  const append = (row: BpaConferenceRow) => {
+    const id = String(row._ctx?.pront_id || '');
+    if (id && sources.size && !sources.has(id)) return;
+    if (id) represented.add(id);
+    const exported = input.txtAvailable && row.txt_exportado === true;
+    const reasons = [...new Set([...(row.pendencias || []), ...(pending.get(id) || []),
+      ...(!exported && !input.txtAvailable ? ['Arquivo TXT não gerado; consulte o resumo da exportação.'] : [])])];
+    rows.push({...row,txt_exportado:exported,pendencias:reasons});
+    rowKeys.add(key(row));
+  };
+  input.candidates.forEach(append);
+  for (const row of input.rejected || []) {
+    if (!rowKeys.has(key(row))) append({...row,txt_exportado:false});
+  }
+  const date = (value: unknown) => String(value || '').slice(0,10).replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3/$2/$1');
+  for (const [id, row] of sources) {
+    if (represented.has(id)) continue;
+    append({paciente_nome:String(row.paciente_nome || '').toUpperCase(),paciente_cns:row.cns_paciente || '',
+      paciente_cpf:row.paciente_cpf || '',data_nascimento:date(row.paciente_nascimento),sexo:row.sexo || '',
+      data_atendimento:date(row.data_atendimento),codigo_sigtap:String(row.codigo_sigtap || row.procedimento || ''),
+      txt_exportado:false,pendencias:pending.get(id)?.length ? pending.get(id) : ['Registro sem linha aprovada para o TXT; revisar produção.'],
+      _ctx:{pront_id:id,paciente_id:String(row.paciente_id || '')}});
+  }
+  // Counts of attendances and procedure lines are distinct when production is multiple.
+  const totalAtendimentos = sources.size || new Set(rows.map((row,i) => row._ctx?.pront_id || `row:${i}`)).size;
+  const aptosNoTxt = rows.filter(row => row.txt_exportado).length;
+  return {rows,totalAtendimentos,aptosNoTxt,comPendencias:rows.length-aptosNoTxt,totalRegistros:rows.length};
+}
 
 export interface BpaConferenceGroupOptions {
   /** Number of records preceding this section; the first row is startIndex + 1. */
@@ -28,6 +80,7 @@ export function buildBpaConferenceGroups(rows: readonly BpaConferenceRow[], opti
     if (!groups.has(key)) groups.set(key, { row, entries: [] });
     groups.get(key)!.entries.push({ row, index });
   });
+  let recordNumber = startIndex;
   return [...groups.values()].map(({ row, entries }) => `<table class="bpa-group-table${rejected ? ' bpa-rejected' : ''}">
     <colgroup><col style="width:5%"><col style="width:12%"><col style="width:17%"><col style="width:13%"><col style="width:43%"><col style="width:10%"></colgroup>
     <thead><tr><th colspan="6" class="bpa-patient">
@@ -35,7 +88,11 @@ export function buildBpaConferenceGroups(rows: readonly BpaConferenceRow[], opti
       <div>CNS: <span class="bpa-nowrap">${escape(row.paciente_cns)}</span> · CPF: <span class="bpa-nowrap">${escape(row.paciente_cpf)}</span></div>
       <div>Endereço: ${escape([row.tipo_logradouro, row.logradouro].filter(Boolean).join(' '))}, <span class="bpa-nowrap">${escape(row.numero || '—')}</span> · Bairro: ${escape(row.bairro)}</div>
     </th></tr><tr><th>Nº</th><th>Atendimento</th><th>SIGTAP</th><th>${escape(cidHeader)}</th><th>Adicionais deste registro*</th><th>Conferido</th></tr></thead>
-    <tbody>${entries.map(({ row: r, index }) => `<tr data-bpa-record="${startIndex + index + 1}"><td class="bpa-nowrap">${startIndex + index + 1}</td><td class="bpa-nowrap">${escape(r.data_atendimento)}</td><td class="bpa-nowrap bpa-code">${escape(r.codigo_sigtap || '—')}</td><td class="bpa-nowrap bpa-cid">${escape(r.cid_usado && r.cid_usado !== '—' ? r.cid_usado : 'Sem CID')}</td><td class="bpa-additional">${escape(r.cids_adicionais?.join(', ') || '—')}</td><td aria-label="Marcação de conferência"></td></tr>`).join('')}</tbody></table>`).join('');
+    <tbody>${entries.map(({ row: r }) => {
+      const number = ++recordNumber;
+      const observation = r.txt_exportado === undefined ? '' : `<div class="bpa-observation${r.pendencias?.length || !r.txt_exportado ? ' bpa-pending' : ''}">${r.txt_exportado ? 'No TXT' : 'Fora do TXT'}${r.pendencias?.length ? ' · [PENDÊNCIA: ' + escape(r.pendencias.join(' | ')) + ']' : ''}</div>`;
+      return `<tr data-bpa-record="${number}"><td class="bpa-nowrap">${number}</td><td class="bpa-nowrap">${escape(r.data_atendimento)}</td><td class="bpa-nowrap bpa-code">${escape(r.codigo_sigtap || '—')}</td><td class="bpa-nowrap bpa-cid">${escape(r.cid_usado && r.cid_usado !== '—' ? r.cid_usado : 'Sem CID')}</td><td class="bpa-additional">${escape(r.cids_adicionais?.join(', ') || '—')}${observation}</td><td aria-label="Marcação de conferência"></td></tr>`;
+    }).join('')}</tbody></table>`).join('');
 }
 
 export const BPA_CONFERENCE_CSS = `
@@ -60,5 +117,7 @@ export const BPA_CONFERENCE_CSS = `
   .bpa-rejected-header { border-top:2px solid #7f1d1d; padding-top:7px; break-after:avoid; page-break-after:avoid; color:#7f1d1d; font-family:Arial,sans-serif; }
   .bpa-rejected-header h3 { margin:0 0 4px; font-size:11pt; }
   .bpa-rejected-header p { margin:0 0 6px; font-size:8.5pt; line-height:1.3; }
+  .bpa-observation { font-size:8pt; margin-top:3px; }
+  .bpa-pending { color:#854d0e; border-left:2px solid #d6a64d; padding-left:4px; }
   .bpa-print-legend { font:8.5pt/1.3 Arial,sans-serif; color:#334155; margin:6px 0; }
 `;
