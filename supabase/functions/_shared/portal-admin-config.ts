@@ -6,10 +6,10 @@ export type PortalChange =
   | { kind: 'enabled'; value: boolean }
   | { kind: 'permission'; key: PortalKey; value: boolean };
 const object = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);
-const uuid = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+import { isPortalPatientId } from './portal-credentials.ts';
 export function parsePortalChange(v: unknown): PortalChange | null {
   if (!object(v) || typeof v.value !== 'boolean') return null;
-  if (v.kind === 'block' && uuid(v.patientId)) return { kind: 'block', patientId: v.patientId, value: v.value };
+  if (v.kind === 'block' && isPortalPatientId(v.patientId)) return { kind: 'block', patientId: v.patientId, value: v.value };
   if (v.kind === 'enabled') return { kind: 'enabled', value: v.value };
   if (v.kind === 'permission' && PORTAL_KEYS.includes(v.key as PortalKey)) return { kind: 'permission', key: v.key as PortalKey, value: v.value };
   return null;
@@ -20,7 +20,7 @@ export function readPortalConfig(config: unknown) {
   if (raw !== undefined && !object(raw)) throw Error('invalid portal');
   const portal: Obj = raw === undefined ? {} : raw as Obj;
   const blocks = portal.pacientesBloqueados;
-  if (blocks !== undefined && (!Array.isArray(blocks) || blocks.some(id => !uuid(id)))) throw Error('invalid blocks');
+  if (blocks !== undefined && (!Array.isArray(blocks) || blocks.some(id => !isPortalPatientId(id)))) throw Error('invalid blocks');
   if (portal.permitirPortal !== undefined && typeof portal.permitirPortal !== 'boolean') throw Error('invalid enabled');
   if (portal.permissoes !== undefined && !object(portal.permissoes)) throw Error('invalid permissions');
   const rawPerms = (portal.permissoes ?? {}) as Obj;
