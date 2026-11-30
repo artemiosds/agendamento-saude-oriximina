@@ -1,3 +1,6 @@
+import { clinicalTreatmentContextKey, loadClinicalCycle, loadClinicalSessions, loadClinicalPts, loadClinicalPtsDetails } from "@/services/clinicalTreatmentQueries";
+import { ClinicalCyclePanel, ClinicalPtsPanel, type ClinicalTreatmentAction } from "@/components/prontuario/ClinicalTreatmentPanels";
+import type { CycleSession, ActiveCycle, ActivePTS, TreatmentContext, TreatmentRefreshTarget } from "@/lib/clinicalTreatmentTypes";
 import { startClinicalAttendance } from '@/services/clinicalAttendance';
 import { examesAgendados } from '@/lib/agendamentoSigtap';
 import { useProgressiveResults } from "@/hooks/useProgressiveResults";
@@ -28,7 +31,7 @@ class SecondaryPanelBoundary extends React.Component<{ children: React.ReactNode
   }
 }
 const AltaTratamentoDialog = React.lazy(() => import("@/components/tratamentos/AltaTratamentoDialog").then(module => ({ default: module.AltaTratamentoDialog })));
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { isCancelledError, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Skeleton } from "@/components/ui/skeleton";
 import FichaPacienteCabecalho from "@/components/FichaPacienteCabecalho";
@@ -386,21 +389,6 @@ const sessionStatusLabels: Record<string, string> = {
   remarcada: "Remarcada",
 };
 
-type TreatmentContext = {
-  patientId: string;
-  prontuarioId?: string | null;
-  professionalId?: string | null;
-  professionalName?: string | null;
-  specialty?: string | null;
-  date?: string | null;
-  explicitCycleId?: string | null;
-  explicitPtsId?: string | null;
-  explicitPtsMetaId?: string | null;
-};
-
-const normalizeContextText = (value?: string | null) =>
-  (value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
-
 const getCustomDataObject = (source: any) =>
   source?.custom_data && typeof source.custom_data === "object" ? source.custom_data : {};
 
@@ -413,27 +401,6 @@ const getTreatmentSpecialtyFromSource = (source: any, professional?: any, userPr
   );
 };
 
-const isDateInsideCycle = (cycle: any, date?: string | null) => {
-  if (!date) return true;
-  if (cycle?.start_date && date < cycle.start_date) return false;
-  const end = cycle?.end_date_predicted || cycle?.end_date || cycle?.data_fim;
-  if (end && date > end) return false;
-  return true;
-};
-
-const isSpecialtyCompatible = (left?: string | null, right?: string | null) => {
-  const a = normalizeContextText(left);
-  const b = normalizeContextText(right);
-  if (!a || !b) return true;
-  return a === b || a.includes(b) || b.includes(a);
-};
-
-const isPtsSpecialtyCompatible = (pts: any, specialty?: string | null) => {
-  const normalizedSpecialty = normalizeContextText(specialty);
-  const involved = Array.isArray(pts?.especialidades_envolvidas) ? pts.especialidades_envolvidas : [];
-  if (!normalizedSpecialty || involved.length === 0) return true;
-  return involved.some((item: string) => isSpecialtyCompatible(item, specialty));
-};
 
 const ProntuarioPage: React.FC = () => {
   const { user, isGlobalAdmin } = useAuth();
@@ -786,8 +753,6 @@ const ProntuarioPage: React.FC = () => {
     }
   }, [expandedProcId, selectedProcIds, cidCompetencia]);
 
-
-
   const isProfissional = user?.role === "profissional";
   const canEdit = can('prontuario', 'can_edit');
   const canDelete = can('prontuario', 'can_delete');
@@ -795,9 +760,6 @@ const ProntuarioPage: React.FC = () => {
   const { enabledFields: structureFields, loading: structureLoading } = useProntuarioStructure(form.tipo_registro);
   // Custom fields storage (for fields not in DB columns)
   const [customFields, setCustomFields] = useState<Record<string, string>>({});
-
-
-
 
   const soapCustom = useSoapCustomOptions(user?.id);
 
@@ -911,9 +873,7 @@ const ProntuarioPage: React.FC = () => {
 
 
   // Sessão: cycle + PTS state
-  interface CycleSession { id: string; cycle_id: string; patient_id: string; professional_id: string; session_number: number; total_sessions: number; scheduled_date: string | null; status: string; clinical_notes: string; procedure_done?: string; absence_type?: string | null; appointment_id: string | null; }
-  interface ActiveCycle { id: string; patient_id: string; treatment_type: string; professional_id: string; start_date: string; end_date_predicted: string | null; frequency: string; status: string; total_sessions: number; sessions_done: number; created_at: string; unit_id: string; specialty?: string; pts_id?: string | null; }
-  interface ActivePTS { id: string; patient_id: string; unit_id: string; diagnostico_funcional: string; objetivos_terapeuticos: string; metas_curto_prazo: string; metas_medio_prazo: string; metas_longo_prazo: string; especialidades_envolvidas: string[]; created_at: string; professional_id: string; status: string; updated_at?: string; }
+
   const [sessaoCycle, setSessaoCycle] = useState<ActiveCycle | null>(null);
   const [dischargeCycleOpen, setDischargeCycleOpen] = useState(false);
   const canDischargeCycle = Boolean(sessaoCycle && (
@@ -969,6 +929,15 @@ const ProntuarioPage: React.FC = () => {
   const [sessaoPtsSigtap, setSessaoPtsSigtap] = useState<{ procedimento_codigo: string; procedimento_nome: string; especialidade: string }[]>([]);
   const [sessaoPtsCids, setSessaoPtsCids] = useState<{ cid_codigo: string; cid_descricao: string }[]>([]);
   const [sessaoDataLoading, setSessaoDataLoading] = useState(false);
+  const [sessaoPtsLoading, setSessaoPtsLoading] = useState(false);
+  const cycleDataRequestRef = useRef(0);
+  const ptsDataRequestRef = useRef(0);
+  const treatmentDisplayKeyRef = useRef('');
+  // Returning from PTS editing mounts a new page and must read fresh data,
+  // while repeated requests within this editor can share the short-lived cache.
+  const [treatmentCacheScope] = useState(() => crypto.randomUUID());
+  const treatmentScopeRef = useRef('');
+  treatmentScopeRef.current = JSON.stringify([user?.id || '', user?.unidadeId || '']);
   const [sessaoHighlightSOAP, setSessaoHighlightSOAP] = useState(false);
   const [soapErrors, setSoapErrors] = useState(false);
   const [soapEnabled, setSoapEnabled] = useState(true);
@@ -1093,110 +1062,101 @@ const ProntuarioPage: React.FC = () => {
     setSessaoCycle(null); setSessaoCycleSessions([]);
     setSessaoPts(null); setSessaoPtsSigtap([]); setSessaoPtsCids([]);
     setSessaoDataLoading(false);
+    setSessaoPtsLoading(false);
     setEpisodios([]);
     setSigtapValidationByProc({});
     setUnifiedQuery(""); setUnifiedResults({ procedimentos: [], cids: [] });
   };
 
-  const loadSessaoData = async (contextInput: string | TreatmentContext, _professionalId?: string) => {
-    const requestId = ++treatmentLoadRequestRef.current;
-    const isCurrent = () => requestId === treatmentLoadRequestRef.current;
-    setSessaoDataLoading(true);
-    try {
-      const context = typeof contextInput === 'string'
-        ? buildTreatmentContext({ ...formRef.current, paciente_id: contextInput, profissional_id: _professionalId || formRef.current.profissional_id })
-        : contextInput;
-      const patientId = context.patientId;
-      const professionalId = context.professionalId || "";
-      const specialty = context.specialty || "";
+  const clinicalTreatmentQueryPrefix = (context: TreatmentContext) => [
+    'clinical-treatment', user?.id || '', user?.unidadeId || '', treatmentCacheScope, editorOpeningRef.current,
+    clinicalTreatmentContextKey(context),
+  ];
 
-      let cycle: ActiveCycle | null = null;
-      if (context.explicitCycleId) {
-        const { data } = await (supabase as any).from('treatment_cycles').select('*')
-          .eq('id', context.explicitCycleId)
-          .eq('patient_id', patientId)
-          .maybeSingle();
-        cycle = data as ActiveCycle | null;
-      } else if (patientId && professionalId) {
-        const { data } = await (supabase as any).from('treatment_cycles').select('*')
-          .eq('patient_id', patientId)
-          .eq('professional_id', professionalId)
-          .in('status', ['em_andamento', 'ativo'])
-          .order('created_at', { ascending: false });
-        const list = (data || []) as ActiveCycle[];
-        // Professional + active status já é autoritativo. Especialidade/data são apenas desempate
-        // quando houver mais de um ciclo ativo do mesmo profissional para o mesmo paciente.
-        if (list.length === 1) {
-          cycle = list[0];
-        } else if (list.length > 1) {
-          cycle = list.find((candidate) =>
-            isSpecialtyCompatible(candidate.specialty || candidate.treatment_type, specialty) &&
-            isDateInsideCycle(candidate, context.date)
-          ) || list.find((candidate) =>
-            isSpecialtyCompatible(candidate.specialty || candidate.treatment_type, specialty)
-          ) || list[0];
-        }
-      }
-      if (!isCurrent()) return;
-      setSessaoCycle(cycle || null);
-
-      let pts: ActivePTS | null = null;
-      if (context.explicitPtsId || context.explicitPtsMetaId || cycle?.pts_id) {
-        let ptsId = context.explicitPtsId || cycle?.pts_id || null;
-        if (!ptsId && context.explicitPtsMetaId) {
-          const { data: meta } = await (supabase as any).from('pts_metas').select('pts_id').eq('id', context.explicitPtsMetaId).maybeSingle();
-          ptsId = meta?.pts_id || null;
-        }
-        if (ptsId) {
-          const { data } = await supabase.from('pts').select('*')
-            .eq('id', ptsId)
-            .eq('patient_id', patientId)
-            .maybeSingle();
-          pts = data as ActivePTS | null;
-        }
-      } else if (patientId && professionalId) {
-        const { data } = await supabase.from('pts').select('*')
-          .eq('patient_id', patientId)
-          .eq('professional_id', professionalId)
-          .eq('status', 'ativo')
-          .order('created_at', { ascending: false });
-        const list = (data || []) as ActivePTS[];
-        // Mesmo princípio: profissional + status ativo é autoritativo.
-        if (list.length === 1) {
-          pts = list[0];
-        } else if (list.length > 1) {
-          pts = list.find((candidate) => isPtsSpecialtyCompatible(candidate, specialty)) || list[0];
-        }
-      }
-      if (!isCurrent()) return;
-      setSessaoPts(pts);
-
-      if (pts) {
-        const [sigtapRes, cidRes] = await Promise.all([
-          (supabase as any).from('pts_sigtap').select('procedimento_codigo, procedimento_nome, especialidade').eq('pts_id', pts.id),
-          (supabase as any).from('pts_cid').select('cid_codigo, cid_descricao').eq('pts_id', pts.id),
-        ]);
-        if (!isCurrent()) return;
-        setSessaoPtsSigtap(sigtapRes.data || []);
-        setSessaoPtsCids(cidRes.data || []);
-      } else {
-        setSessaoPtsSigtap([]);
-        setSessaoPtsCids([]);
-      }
-
-      if (cycle) {
-        const { data: sessions } = await (supabase as any).from('treatment_sessions').select('*')
-          .eq('cycle_id', cycle.id)
-          .order('session_number', { ascending: true });
-        if (!isCurrent()) return;
-        setSessaoCycleSessions(sessions || []);
-      } else {
-        setSessaoCycleSessions([]);
-      }
-    } catch (err) {
-      console.error('[loadSessaoData]', err);
+  const loadSessaoData = async (contextInput: string | TreatmentContext, _professionalId?: string, target: TreatmentRefreshTarget = 'all') => {
+    const scope = JSON.stringify([user?.id || '', user?.unidadeId || '']);
+    if (scope !== treatmentScopeRef.current) return;
+    const context = typeof contextInput === 'string'
+      ? buildTreatmentContext({ ...formRef.current, paciente_id: contextInput, profissional_id: _professionalId || formRef.current.profissional_id })
+      : contextInput;
+    if (clinicalTreatmentContextKey(context) !== clinicalTreatmentContextKey(buildTreatmentContext(formRef.current))) return;
+    const editorRequest = treatmentLoadRequestRef.current;
+    const cycleRequest = target !== 'pts' ? ++cycleDataRequestRef.current : cycleDataRequestRef.current;
+    const ptsRequest = target !== 'cycle' ? ++ptsDataRequestRef.current : ptsDataRequestRef.current;
+    const isEditorCurrent = () => editorRequest === treatmentLoadRequestRef.current && scope === treatmentScopeRef.current;
+    const isCycleCurrent = () => isEditorCurrent() && cycleRequest === cycleDataRequestRef.current;
+    const isPtsCurrent = () => isEditorCurrent() && ptsRequest === ptsDataRequestRef.current;
+    const prefix = clinicalTreatmentQueryPrefix(context);
+    const displayKey = JSON.stringify(prefix);
+    if (displayKey !== treatmentDisplayKeyRef.current) {
+      treatmentDisplayKeyRef.current = displayKey;
+      setSessaoCycle(null); setSessaoCycleSessions([]);
+      setSessaoPts(null); setSessaoPtsSigtap([]); setSessaoPtsCids([]);
     }
-    if (isCurrent()) setSessaoDataLoading(false);
+    const cachedCycle = queryClient.getQueryData<ActiveCycle | null>([...prefix, 'cycle']);
+    const cyclePromise = target === 'pts' && cachedCycle !== undefined
+      ? Promise.resolve(cachedCycle)
+      : queryClient.fetchQuery({ queryKey: [...prefix, 'cycle'],
+        queryFn: () => loadClinicalCycle(supabase, context), staleTime: 15_000, gcTime: 60_000, retry: false });
+
+    // Separate branches keep a slow/failed PTS from holding up the sessions.
+    const cycleTask = target === 'pts' ? Promise.resolve() : (async () => {
+      setSessaoDataLoading(true);
+      try {
+        const cycle = await cyclePromise;
+        if (!isCycleCurrent()) return;
+        setSessaoCycle(cycle);
+        const sessions = await queryClient.fetchQuery({ queryKey: [...prefix, 'sessions', cycle?.id || ''],
+          queryFn: () => loadClinicalSessions(supabase, cycle), staleTime: 15_000, gcTime: 60_000, retry: false });
+        if (isCycleCurrent()) setSessaoCycleSessions(sessions);
+      } catch (error) {
+        if (isCycleCurrent() && !isCancelledError(error)) { console.error('[loadSessaoData:cycle]', error); toast.error('Não foi possível atualizar as sessões. Tente novamente.'); }
+      } finally {
+        if (isCycleCurrent()) setSessaoDataLoading(false);
+      }
+    })();
+    const ptsTask = target === 'cycle' ? Promise.resolve() : (async () => {
+      setSessaoPtsLoading(true);
+      try {
+        const cycle = await cyclePromise;
+        if (!isPtsCurrent()) return;
+        const pts = await queryClient.fetchQuery({ queryKey: [...prefix, 'pts', cycle?.pts_id || ''],
+          queryFn: () => loadClinicalPts(supabase, context, cycle), staleTime: 15_000, gcTime: 60_000, retry: false });
+        if (!isPtsCurrent()) return;
+        setSessaoPts(pts);
+        const details = await queryClient.fetchQuery({ queryKey: [...prefix, 'pts-details', pts?.id || ''],
+          queryFn: () => loadClinicalPtsDetails(supabase, pts), staleTime: 15_000, gcTime: 60_000, retry: false });
+        if (!isPtsCurrent()) return;
+        setSessaoPtsSigtap(details.sigtap); setSessaoPtsCids(details.cids);
+      } catch (error) {
+        if (isPtsCurrent() && !isCancelledError(error)) { console.error('[loadSessaoData:pts]', error); toast.error('Não foi possível atualizar o PTS. Tente novamente.'); }
+      } finally {
+        if (isPtsCurrent()) setSessaoPtsLoading(false);
+      }
+    })();
+    await Promise.all([cycleTask, ptsTask]);
+  };
+
+  const refreshSessaoData = async (context: TreatmentContext, target: TreatmentRefreshTarget = 'all') => {
+    const scope = JSON.stringify([user?.id || '', user?.unidadeId || '']);
+    if (scope !== treatmentScopeRef.current) return;
+    const editorRequest = treatmentLoadRequestRef.current;
+    if (clinicalTreatmentContextKey(context) !== clinicalTreatmentContextKey(buildTreatmentContext(formRef.current))) return;
+    // A pending initial PTS read may still depend on the cycle query being
+    // cancelled. Restart that branch as well, rather than losing its result.
+    if (target === 'cycle' && sessaoPtsLoading) target = 'all';
+    if (target !== 'pts') cycleDataRequestRef.current += 1;
+    if (target !== 'cycle') ptsDataRequestRef.current += 1;
+    const prefix = clinicalTreatmentQueryPrefix(context);
+    const branches = target === 'cycle' ? ['cycle', 'sessions'] : target === 'pts' ? ['pts', 'pts-details'] : ['cycle', 'sessions', 'pts', 'pts-details'];
+    // Cancel an older read before a mutation refresh, so its result cannot mask
+    // data just confirmed by the server. Only the affected branches are touched.
+    const filter = { queryKey: prefix, predicate: (query: { queryKey: readonly unknown[] }) => branches.includes(String(query.queryKey[prefix.length])) };
+    await queryClient.cancelQueries(filter);
+    await queryClient.invalidateQueries({ ...filter, refetchType: 'none' });
+    if (scope !== treatmentScopeRef.current || editorRequest !== treatmentLoadRequestRef.current ||
+      clinicalTreatmentContextKey(context) !== clinicalTreatmentContextKey(buildTreatmentContext(formRef.current))) return;
+    await loadSessaoData(context, undefined, target);
   };
 
   const registrationReferenceDate =
@@ -1907,14 +1867,18 @@ const ProntuarioPage: React.FC = () => {
     }
   }, [searchParams, prontuarios.length, user?.id, user?.unidadeId, canEdit]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Load cycle + PTS data when sessao type is selected or patient changes
+  const treatmentContext = buildTreatmentContext(form);
+  const treatmentContextKey = clinicalTreatmentContextKey(treatmentContext);
+  const treatmentEditorGeneration = editorOpeningRef.current;
+
+  // Load only when the clinical identity changes, never for SOAP text or record type.
   useEffect(() => {
     // Sempre que houver paciente selecionado dentro do prontuário, carregar ciclo/PTS
     // vinculados ao profissional atual (logado em "Novo Prontuário" ou autor em edição).
     if (form.paciente_id && dialogOpen) {
-      loadSessaoData(buildTreatmentContext(form));
+      void loadSessaoData(treatmentContext);
     }
-  }, [dialogOpen, form.tipo_registro, form.paciente_id, form.agendamento_id, form.profissional_id, form.data_atendimento, editId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [dialogOpen, treatmentContextKey, treatmentEditorGeneration, user?.id, user?.unidadeId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const matchesCurrentSessionByAppointment = currentSessionForRegistration?.appointment_id === form.agendamento_id;
@@ -2205,19 +2169,6 @@ const ProntuarioPage: React.FC = () => {
     };
     resetTextForm(formData);
     setPreviousForm(formData);
-    if (formData.paciente_id && (formData.tipo_registro === 'sessao' || !!formData.agendamento_id)) {
-      loadSessaoData({
-        patientId: formData.paciente_id,
-        prontuarioId: p.id,
-        professionalId: formData.profissional_id,
-        professionalName: formData.profissional_nome,
-        specialty: getTreatmentSpecialtyFromSource(formData, funcionarios.find((f) => f.id === formData.profissional_id), user?.profissao),
-        date: formData.data_atendimento,
-        explicitCycleId: formData.custom_data?.treatment_cycle_id || formData.custom_data?.cycle_id || formData.custom_data?.treatmentCycleId || null,
-        explicitPtsId: formData.custom_data?.pts_id || formData.custom_data?.ptsId || null,
-        explicitPtsMetaId: formData.pts_meta_id || formData.custom_data?.pts_meta_id || null,
-      });
-    }
     // Load exames from solicitacao_exames JSON
     try {
       const parsed = p.solicitacao_exames ? JSON.parse(p.solicitacao_exames) : null;
@@ -2706,7 +2657,7 @@ const ProntuarioPage: React.FC = () => {
         loadProntuarios(),
         refreshAgendamentos(),
         form.tipo_registro === 'sessao' && form.paciente_id
-          ? loadSessaoData(buildTreatmentContext())
+          ? refreshSessaoData(buildTreatmentContext(), 'cycle')
           : Promise.resolve(),
       ]).catch(err => console.error('[Prontuario] background reload failed:', err));
 
@@ -2858,8 +2809,6 @@ const ProntuarioPage: React.FC = () => {
         resultado_exame: f.resultado_exame || "",
       };
       if (f.episodio_id && f.episodio_id !== 'no_episode') record.episodio_id = f.episodio_id;
-
-
 
       let prontId = editIdRef.current;
       if (prontId) {
@@ -3615,7 +3564,7 @@ const ProntuarioPage: React.FC = () => {
       await Promise.all([
         loadProntuarios(),
         refreshAgendamentos(),
-        loadSessaoData(buildTreatmentContext()),
+        refreshSessaoData(buildTreatmentContext(), 'cycle'),
       ]);
       savedTextRevision.current = revision;
       recordStatusRef.current = "finalizado";
@@ -3667,7 +3616,7 @@ const ProntuarioPage: React.FC = () => {
 
       // Refresh data
       await Promise.all([
-        loadSessaoData(buildTreatmentContext()),
+        refreshSessaoData(buildTreatmentContext(), 'cycle'),
         refreshAgendamentos(),
       ]);
     } catch (err: any) {
@@ -3719,7 +3668,7 @@ const ProntuarioPage: React.FC = () => {
 
       toast.success(`Sessão ${session.session_number} desmarcada e horário liberado na agenda.`);
       await Promise.all([
-        loadSessaoData(buildTreatmentContext()),
+        refreshSessaoData(buildTreatmentContext(), 'cycle'),
         refreshAgendamentos(),
       ]);
     } catch (err: any) {
@@ -3740,7 +3689,7 @@ const ProntuarioPage: React.FC = () => {
     try {
       await treatmentService.revertCompletedSession(session.id, reason);
       toast.success(`Sessão ${session.session_number} retornada ao status Agendada.`);
-      await loadSessaoData(buildTreatmentContext());
+      await refreshSessaoData(buildTreatmentContext(), 'cycle');
     } catch (err) {
       console.error("Erro ao limpar sessão:", err);
       toast.error(err instanceof Error ? err.message : "Não foi possível confirmar a reversão da sessão.");
@@ -3882,6 +3831,7 @@ const ProntuarioPage: React.FC = () => {
         detalhes: { paciente: form.paciente_nome },
       });
       toast.success("PTS criado com sucesso!");
+      await refreshSessaoData(buildTreatmentContext(), 'pts');
       setPtsOpen(false);
       setPtsForm({ diagnostico_funcional: '', objetivos_terapeuticos: '', metas_curto_prazo: '', metas_medio_prazo: '', metas_longo_prazo: '', especialidades: [] });
     } catch (err: any) {
@@ -3939,6 +3889,7 @@ const ProntuarioPage: React.FC = () => {
         detalhes: { paciente: form.paciente_nome, tipo: cycleForm.treatment_type, sessoes: totalSessions },
       });
       toast.success(`Ciclo criado com ${totalSessions} sessões! Aguardam agendamento pela recepção.`);
+      await refreshSessaoData(buildTreatmentContext());
       setCycleOpen(false);
       setCycleForm({ treatment_type: '', total_sessions: 0, frequency: '1x_semana', start_date: todayLocalStr(), clinical_notes: '', weekdays: [], duration_months: 3 });
     } catch (err: any) {
@@ -3946,6 +3897,39 @@ const ProntuarioPage: React.FC = () => {
     }
     setCycleSaving(false);
   };
+
+  const handleLinkPts = async () => {
+    if (!sessaoCycle || !sessaoPts) return;
+    const context = buildTreatmentContext();
+    const editorRequest = treatmentLoadRequestRef.current;
+    const { error } = await supabase.from('treatment_cycles')
+      .update({ pts_id: sessaoPts.id }).eq('id', sessaoCycle.id);
+    if (error) toast.error('Erro ao vincular PTS');
+    else {
+      toast.success('PTS vinculado com sucesso');
+      if (editorRequest === treatmentLoadRequestRef.current) await refreshSessaoData(context);
+    }
+  };
+
+  const treatmentActionsRef = useRef<(action: ClinicalTreatmentAction, session?: CycleSession) => void>(() => {});
+  treatmentActionsRef.current = (action, session) => {
+    switch (action) {
+      case 'discharge': setDischargeCycleOpen(true); break;
+      case 'createPts': setPtsOpen(true); break;
+      case 'createCycle': setCycleOpen(true); break;
+      case 'register': handleRegistrarSessaoClick(); break;
+      case 'schedule':
+        setAgendarSessaoTarget(session); setAgendarSessaoData(""); setAgendarSessaoHora(""); setAgendarSessaoSalaId(""); break;
+      case 'reschedule': setRemarcarTarget(session); break;
+      case 'unschedule': if (session) void handleDesmarcarSessao(session); break;
+      case 'confirm': if (session) void handleConfirmSession(session); break;
+      case 'clear': if (session) void handleClearRealizada(session); break;
+      case 'linkPts': void handleLinkPts(); break;
+    }
+  };
+  const onTreatmentAction = useCallback((action: ClinicalTreatmentAction, session?: CycleSession) => {
+    treatmentActionsRef.current(action, session);
+  }, []);
 
   const pacienteByIdMap = useMemo(() => {
     const m = new Map<string, any>();
@@ -5047,413 +5031,13 @@ const ProntuarioPage: React.FC = () => {
             {/* 🟡 PRONTUÁRIO 3 — SESSÃO */}
             {form.tipo_registro === 'sessao' && (
               <div className="space-y-4">
-                {sessaoDataLoading ? (
-                  <div className="flex justify-center py-6"><Loader2 className="w-6 h-6 animate-spin text-primary" /></div>
-                ) : (
-                  <>
-                    {/* 1. CICLO DE TRATAMENTO ATIVO */}
-                    <div className="rounded-xl border bg-card shadow-sm overflow-hidden">
-                      <div className="px-4 py-3 border-b bg-muted/30 flex items-center justify-between">
-                        <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
-                          <Activity className="w-4 h-4 text-primary" /> Ciclo de Tratamento Ativo
-                        </h4>
-                        {sessaoCycle && (
-                          <div className="flex items-center gap-2">
-                            <Badge variant={['em_andamento', 'ativo'].includes(sessaoCycle.status) ? 'default' : sessaoCycle.status === 'concluido' ? 'secondary' : 'outline'} className="text-[10px] h-5">
-                              {['em_andamento', 'ativo'].includes(sessaoCycle.status) ? 'Em andamento' : sessaoCycle.status === 'concluido' ? 'Alta pendente' : sessaoCycle.status === 'finalizado_alta' ? 'Finalizado (Alta)' : sessaoCycle.status}
-                            </Badge>
-                            {canDischargeCycle && (['em_andamento', 'ativo'].includes(sessaoCycle.status) || (sessaoCycle.status === 'concluido' && sessaoCycle.total_sessions > 0 && sessaoCycle.sessions_done >= sessaoCycle.total_sessions)) && (
-                              <Button type="button" size="sm" variant="outline" className="h-7 text-xs border-destructive text-destructive" onClick={() => setDischargeCycleOpen(true)}>
-                                <CheckCircle className="w-3.5 h-3.5 mr-1" /> Dar Alta
-                              </Button>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                      
-                      <div className="p-4 space-y-4">
-                        {sessaoCycle ? (
-                          <>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-sm">
-                              <div className="flex items-start gap-2">
-                                <Activity className="w-3.5 h-3.5 text-muted-foreground mt-0.5" />
-                                <div>
-                                  <span className="text-muted-foreground block text-[10px] uppercase tracking-wider font-semibold">Tratamento</span>
-                                  <strong className="text-foreground">{sessaoCycle.treatment_type}</strong>
-                                </div>
-                              </div>
-                              <div className="flex items-start gap-2">
-                                <Target className="w-3.5 h-3.5 text-muted-foreground mt-0.5" />
-                                <div>
-                                  <span className="text-muted-foreground block text-[10px] uppercase tracking-wider font-semibold">Especialidade</span>
-                                  <strong className="text-foreground">{sessaoCycle.specialty || '—'}</strong>
-                                </div>
-                              </div>
-                              <div className="flex items-start gap-2">
-                                <User className="w-3.5 h-3.5 text-muted-foreground mt-0.5" />
-                                <div>
-                                  <span className="text-muted-foreground block text-[10px] uppercase tracking-wider font-semibold">Profissional</span>
-                                  <strong className="text-foreground">
-                                    {funcionarios.find(f => f.id === sessaoCycle.professional_id)?.nome || '—'}
-                                  </strong>
-                                </div>
-                              </div>
-                              <div className="flex items-start gap-2">
-                                <MapPin className="w-3.5 h-3.5 text-muted-foreground mt-0.5" />
-                                <div>
-                                  <span className="text-muted-foreground block text-[10px] uppercase tracking-wider font-semibold">Unidade</span>
-                                  <strong className="text-foreground">
-                                    {unidades.find(u => u.id === sessaoCycle.unit_id)?.nome || '—'}
-                                  </strong>
-                                </div>
-                              </div>
-                              <div className="flex items-start gap-2">
-                                <Calendar className="w-3.5 h-3.5 text-muted-foreground mt-0.5" />
-                                <div>
-                                  <span className="text-muted-foreground block text-[10px] uppercase tracking-wider font-semibold">Início</span>
-                                  <strong className="text-foreground">{new Date(sessaoCycle.start_date + 'T12:00:00').toLocaleDateString('pt-BR')}</strong>
-                                </div>
-                              </div>
-                              <div className="flex items-start gap-2">
-                                <Clock className="w-3.5 h-3.5 text-muted-foreground mt-0.5" />
-                                <div>
-                                  <span className="text-muted-foreground block text-[10px] uppercase tracking-wider font-semibold">Previsão</span>
-                                  <strong className="text-foreground">{sessaoCycle.end_date_predicted ? new Date(sessaoCycle.end_date_predicted + 'T12:00:00').toLocaleDateString('pt-BR') : '—'}</strong>
-                                </div>
-                              </div>
-                            </div>
-
-                             <div className="pt-2 border-t space-y-2">
-                               <div className="flex justify-between text-xs items-center">
-                                 <span className="font-medium text-muted-foreground uppercase tracking-tight">Progresso do Ciclo</span>
-                                 <Badge variant="secondary" className="h-4 text-[10px]">{Math.round((sessaoCycle.sessions_done / sessaoCycle.total_sessions) * 100)}%</Badge>
-                               </div>
-                               <Progress value={(sessaoCycle.sessions_done / sessaoCycle.total_sessions) * 100} className="h-1.5" />
-                               <div className="flex justify-between text-[10px] text-muted-foreground">
-                                 <span>{sessaoCycle.sessions_done} realizadas</span>
-                                 <span>Total: {sessaoCycle.total_sessions} sessões</span>
-                               </div>
-                             </div>
-
-                             <div className="pt-2 space-y-2">
-                               <span className="text-[10px] text-muted-foreground uppercase font-bold tracking-widest block mb-1">Sessões do ciclo</span>
-                               <div className="max-h-[300px] overflow-y-auto border rounded-lg divide-y bg-background">
-                                 {sessaoCycleSessions.map((s) => {
-                                   const isPendente = s.status === "pendente_agendamento";
-                                   const isAgendada = s.status === "agendada";
-                                   const isRealizada = s.status === "realizada";
-                                   const isFaltou = s.status === "paciente_faltou";
-                                   
-                                   const sessionStatusColors: Record<string, string> = {
-                                     pendente_agendamento: "bg-warning/10 text-warning",
-                                     agendada: "bg-info/10 text-info",
-                                     realizada: "bg-success/10 text-success",
-                                     paciente_faltou: "bg-destructive/10 text-destructive",
-                                     cancelada: "bg-muted text-muted-foreground",
-                                     remarcada: "bg-warning/10 text-warning",
-                                   };
-
-                                   return (
-                                     <div key={s.id} className="p-2.5 flex flex-col gap-1.5">
-                                       <div className="flex items-center gap-2">
-                                         <span className="text-xs font-mono font-bold text-primary w-8 shrink-0">
-                                           {s.session_number}/{s.total_sessions}
-                                         </span>
-                                         <div className="flex-1 min-w-0">
-                                           <p className="text-xs font-medium">
-                                             {s.scheduled_date ? new Date(s.scheduled_date + "T12:00:00").toLocaleDateString("pt-BR") : "Sem data"}
-                                             {isPendente && <span className="ml-1 text-[10px] text-warning opacity-80">· Pendente</span>}
-                                           </p>
-                                         </div>
-                                         <Badge className={cn("text-[9px] h-4 px-1.5 shrink-0", sessionStatusColors[s.status])}>
-                                           {sessionStatusLabels[s.status] || s.status}
-                                         </Badge>
-                                       </div>
-                                       
-                                       <div className="flex gap-1.5 flex-wrap">
-                                         {(isPendente || isAgendada) && sessaoCycle?.status === 'em_andamento' && (
-                                           <Button 
-                                             type="button" 
-                                             size="sm" 
-                                             variant="outline" 
-                                             className="h-6 text-[10px] px-2 border-primary text-primary hover:bg-primary/5"
-                                             onClick={() => {
-                                               setAgendarSessaoTarget(s);
-                                               setAgendarSessaoData("");
-                                               setAgendarSessaoHora("");
-                                               setAgendarSessaoSalaId("");
-                                             }}
-                                           >
-                                             <Calendar className="w-2.5 h-2.5 mr-1" /> Agendar
-                                           </Button>
-                                         )}
-                                         
-                                         {isAgendada && sessaoCycle?.status === 'em_andamento' && (
-                                           <>
-                                             <Button 
-                                               type="button" 
-                                               size="sm" 
-                                               variant="outline" 
-                                               className="h-6 text-[10px] px-2 border-warning text-warning hover:bg-warning/5"
-                                               onClick={() => setRemarcarTarget(s)}
-                                             >
-                                               <CalendarClock className="w-2.5 h-2.5 mr-1" /> Remarcar
-                                             </Button>
-                                             <Button 
-                                               type="button" 
-                                               size="sm" 
-                                               variant="outline" 
-                                               className="h-6 text-[10px] px-2 border-destructive text-destructive hover:bg-destructive/5"
-                                               onClick={() => handleDesmarcarSessao(s)}
-                                             >
-                                               <X className="w-2.5 h-2.5 mr-1" /> Desmarcar
-                                             </Button>
-                                             {s.scheduled_date === todayLocalStr() && (
-                                               <Button 
-                                                 type="button" 
-                                                 size="sm" 
-                                                 variant="default" 
-                                                 className="h-6 text-[10px] px-2 bg-success hover:bg-success/90"
-                                                 onClick={() => handleConfirmSession(s)}
-                                                 disabled={confirmingSessionId === s.id}
-                                               >
-                                                 {confirmingSessionId === s.id ? <Loader2 className="w-2.5 h-2.5 animate-spin mr-1" /> : <CheckCircle className="w-2.5 h-2.5 mr-1" />}
-                                                 Confirmar
-                                               </Button>
-                                             )}
-                                           </>
-                                         )}
-
-                                         {isRealizada && (
-                                           <Button 
-                                             type="button" 
-                                             size="sm" 
-                                             variant="outline" 
-                                             className="h-6 text-[10px] px-2"
-                                             onClick={() => handleClearRealizada(s)}
-                                             disabled={clearingCompletedSession}
-                                           >
-                                             <Eraser className="w-2.5 h-2.5 mr-1" /> Limpar
-                                           </Button>
-                                         )}
-                                       </div>
-                                     </div>
-                                   );
-                                 })}
-                               </div>
-                             </div>
-
-                            {(() => {
-                              const nextSession = sessaoCycleSessions.find(s => s.status === 'agendada' && s.scheduled_date >= todayLocalStr());
-                              const waitingSchedule = sessaoCycleSessions.filter(s => s.status === 'pendente_agendamento' || !s.appointment_id).length;
-                              
-                              if (!nextSession && waitingSchedule === 0) return null;
-                              
-                              return (
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2">
-                                  {nextSession && (
-                                    <div className="bg-primary/5 rounded-lg p-2 border border-primary/10">
-                                      <span className="text-[9px] text-primary uppercase font-bold tracking-widest block">Próxima Sessão</span>
-                                      <div className="flex items-center justify-between mt-1">
-                                        <span className="text-xs font-semibold">{new Date(nextSession.scheduled_date + 'T12:00:00').toLocaleDateString('pt-BR')}</span>
-                                        <span className="text-[10px] text-muted-foreground font-mono">#{nextSession.session_number}</span>
-                                      </div>
-                                    </div>
-                                  )}
-                                  {waitingSchedule > 0 && (
-                                    <div className="bg-amber-500/5 rounded-lg p-2 border border-amber-500/10">
-                                      <span className="text-[9px] text-amber-600 uppercase font-bold tracking-widest block">Aguardando Agenda</span>
-                                      <div className="flex items-center justify-between mt-1">
-                                        <span className="text-xs font-semibold">{waitingSchedule} sessões</span>
-                                        <span className="text-[10px] text-muted-foreground">Pendente</span>
-                                      </div>
-                                    </div>
-                                  )}
-                                </div>
-                              );
-                            })()}
-
-                            <div className="flex flex-wrap gap-2 pt-2 border-t">
-                              <Button 
-                                type="button"
-                                variant="outline" 
-                                size="sm" 
-                                className="h-8 text-xs gap-1.5"
-                                onClick={() => navigate(`/painel/tratamentos?cycleId=${sessaoCycle.id}`)}
-                              >
-                                <Eye className="w-3 h-3" /> Detalhes
-                              </Button>
-                              <Button 
-                                type="button"
-                                variant="default" 
-                                size="sm" 
-                                className="h-8 text-xs gap-1.5 gradient-primary"
-                                onClick={handleRegistrarSessaoClick}
-                              >
-                                <CheckCircle className="w-3 h-3" /> Registrar sessão
-                              </Button>
-                              <Button 
-                                type="button"
-                                variant="outline" 
-                                size="sm" 
-                                className="h-8 text-xs gap-1.5"
-                                onClick={() => navigate(`/painel/tratamentos?cycleId=${sessaoCycle.id}&action=schedule`)}
-                              >
-                                <Calendar className="w-3 h-3" /> Agendar
-                              </Button>
-                              {!sessaoPts && (
-                                <Button 
-                                  type="button"
-                                  variant="outline" 
-                                  size="sm" 
-                                  className="h-8 text-xs gap-1.5 border-purple-200 text-purple-600 hover:bg-purple-50"
-                                  onClick={() => setPtsOpen(true)}
-                                >
-                                  <Link2 className="w-3 h-3" /> Vincular PTS
-                                </Button>
-                              )}
-                            </div>
-                          </>
-                        ) : (
-                          <div className="flex flex-col items-center justify-center py-6 text-center space-y-3">
-                            <div className="w-10 h-10 rounded-full bg-muted flex items-center justify-center">
-                              <Activity className="w-5 h-5 text-muted-foreground/60" />
-                            </div>
-                            <div className="space-y-1">
-                              <p className="text-sm font-medium text-foreground">{editId ? 'Nenhum ciclo/PTS vinculado a este prontuário.' : 'Nenhum ciclo de tratamento ativo.'}</p>
-                              <p className="text-xs text-muted-foreground max-w-[280px]">{editId ? 'Este registro não possui ciclo compatível com o profissional e especialidade do prontuário.' : 'Crie um ciclo para acompanhar o progresso terapêutico.'}</p>
-                            </div>
-                            {!editId && (
-                              <Button type="button" variant="default" size="sm" className="gradient-primary h-8" onClick={() => setCycleOpen(true)}>
-                                <Plus className="w-3.5 h-3.5 mr-1" /> Criar ciclo
-                              </Button>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* 2. PTS VINCULADO */}
-                    <div className="rounded-xl border bg-card shadow-sm overflow-hidden">
-                      <div className="px-4 py-3 border-b bg-muted/30 flex items-center justify-between">
-                        <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
-                          <ClipboardList className="w-4 h-4 text-primary" /> PTS Vinculado
-                        </h4>
-                        {sessaoPts && (
-                          <Badge variant="outline" className={cn(
-                            "text-[10px] h-5",
-                            sessaoPts.status === 'ativo' ? 'bg-green-50 text-green-700 border-green-200' : 'bg-muted text-muted-foreground border-border'
-                          )}>
-                            {sessaoPts.status === 'ativo' ? 'Ativo' : sessaoPts.status}
-                          </Badge>
-                        )}
-                      </div>
-
-                      <div className="p-4 space-y-4">
-                        {sessaoPts ? (
-                          <>
-                            <div className="space-y-3">
-                              <div className="flex flex-wrap gap-1.5">
-                                {sessaoPts.especialidades_envolvidas.map(e => (
-                                  <Badge key={e} variant="secondary" className="text-[10px] h-5 px-2 bg-primary/5 text-primary border-primary/10 hover:bg-primary/10">{e}</Badge>
-                                ))}
-                              </div>
-
-                              <div className="space-y-1">
-                                <span className="text-[10px] text-muted-foreground uppercase font-bold tracking-widest block">Diagnóstico Funcional</span>
-                                <p className="text-sm text-foreground leading-relaxed line-clamp-2">{sessaoPts.diagnostico_funcional}</p>
-                              </div>
-
-                              <div className="space-y-1">
-                                <span className="text-[10px] text-muted-foreground uppercase font-bold tracking-widest block">Objetivos Terapêuticos</span>
-                                <p className="text-sm text-foreground leading-relaxed line-clamp-2">{sessaoPts.objetivos_terapeuticos}</p>
-                              </div>
-
-                              <div className="grid grid-cols-1 gap-2">
-                                <div className="rounded-lg p-2.5 border bg-primary/5 border-primary/10">
-                                  <div className="flex items-center gap-2 mb-1">
-                                    <Target className="w-3 h-3 text-primary" />
-                                    <span className="text-[10px] font-bold text-primary uppercase tracking-widest">Metas de Curto Prazo</span>
-                                  </div>
-                                  <p className="text-xs text-foreground line-clamp-2">{sessaoPts.metas_curto_prazo || 'Não informada'}</p>
-                                </div>
-                                <div className="rounded-lg p-2.5 border bg-muted/30 border-border">
-                                  <div className="flex items-center gap-2 mb-1">
-                                    <ClipboardList className="w-3 h-3 text-muted-foreground" />
-                                    <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Metas Médio/Longo Prazo</span>
-                                  </div>
-                                  <p className="text-xs text-foreground line-clamp-2">{sessaoPts.metas_medio_prazo || sessaoPts.metas_longo_prazo || 'Não informada'}</p>
-                                </div>
-                              </div>
-
-                              <div className="flex items-center justify-between pt-2 text-[10px] text-muted-foreground border-t">
-                                <span className="flex items-center gap-1">
-                                  <Calendar className="w-3 h-3" /> {new Date(sessaoPts.created_at).toLocaleDateString('pt-BR')}
-                                </span>
-                                <span className="flex items-center gap-1">
-                                  <User className="w-3 h-3" /> {funcionarios.find(f => f.id === sessaoPts.professional_id)?.nome || '—'}
-                                </span>
-                              </div>
-                            </div>
-
-                            <div className="flex flex-wrap gap-2 pt-2 border-t">
-                              <Button 
-                                type="button"
-                                variant="outline" 
-                                size="sm" 
-                                className="h-8 text-xs gap-1.5"
-                                onClick={() => navigate(`/painel/pts?id=${sessaoPts.id}`)}
-                              >
-                                <Eye className="w-3 h-3" /> Ver PTS
-                              </Button>
-                              <Button 
-                                type="button"
-                                variant="outline" 
-                                size="sm" 
-                                className="h-8 text-xs gap-1.5"
-                                onClick={() => navigate(`/painel/pts?id=${sessaoPts.id}&edit=true`)}
-                              >
-                                <Pencil className="w-3 h-3" /> Editar
-                              </Button>
-                              {!sessaoCycle?.pts_id && sessaoCycle && (
-                                <Button 
-                                  type="button"
-                                  variant="outline" 
-                                  size="sm" 
-                                  className="h-8 text-xs gap-1.5 border-primary/20 text-primary hover:bg-primary/5"
-                                  onClick={async () => {
-                                    const { error } = await supabase
-                                      .from('treatment_cycles')
-                                      .update({ pts_id: sessaoPts.id })
-                                      .eq('id', sessaoCycle.id);
-                                    if (error) toast.error('Erro ao vincular PTS');
-                                    else {
-                                      toast.success('PTS vinculado com sucesso');
-                                      loadSessaoData(buildTreatmentContext());
-                                    }
-                                  }}
-                                >
-                                  <Link2 className="w-3 h-3" /> Vincular ao Ciclo
-                                </Button>
-                              )}
-                            </div>
-                          </>
-                        ) : (
-                          <div className="flex flex-col items-center justify-center py-6 text-center space-y-3">
-                            <div className="w-10 h-10 rounded-full bg-muted flex items-center justify-center">
-                              <ClipboardList className="w-5 h-5 text-muted-foreground/60" />
-                            </div>
-                            <div className="space-y-1">
-                              <p className="text-sm font-medium text-foreground">PTS não cadastrado.</p>
-                              <p className="text-xs text-muted-foreground max-w-[280px]">Crie um Projeto Terapêutico Singular para registrar objetivos e metas.</p>
-                            </div>
-                            <Button type="button" variant="default" size="sm" className="gradient-primary h-8" onClick={() => setPtsOpen(true)}>
-                              <Plus className="w-3.5 h-3.5 mr-1" /> Criar PTS
-                            </Button>
-                          </div>
-                        )}
-                      </div>
-                    </div>
+                <ClinicalCyclePanel sessaoCycle={sessaoCycle} sessaoCycleSessions={sessaoCycleSessions}
+                  hasPts={!!sessaoPts} canDischargeCycle={canDischargeCycle} editId={editId}
+                  confirmingSessionId={confirmingSessionId} clearingCompletedSession={clearingCompletedSession}
+                  unidades={unidades} funcionarios={funcionarios} onAction={onTreatmentAction} loading={sessaoDataLoading} />
+                <ClinicalPtsPanel sessaoPts={sessaoPts} cycleId={sessaoCycle?.id || null}
+                  cyclePtsId={sessaoCycle?.pts_id || null} funcionarios={funcionarios}
+                  onAction={onTreatmentAction} loading={sessaoPtsLoading} />
 
                     {/* 3-5. Sessão fields */}
                     <div className="clinical-editor-section rounded-lg border border-border bg-card p-3">
@@ -5486,8 +5070,6 @@ const ProntuarioPage: React.FC = () => {
                         onChange={handleEspecialidadeChange}
                       />
                     )}
-                  </>
-                )}
               </div>
             )}
 
@@ -6447,7 +6029,7 @@ const ProntuarioPage: React.FC = () => {
             },
           });
           toast.success('Sessão e agendamento confirmados juntos.');
-          await loadSessaoData(buildTreatmentContext());
+          await refreshSessaoData(buildTreatmentContext(), 'cycle');
         }}
         mode="agendar"
         isMaster={user?.role === 'master' || isProfissional}
@@ -6468,7 +6050,7 @@ const ProntuarioPage: React.FC = () => {
           if (!remarcarTarget || !sessaoCycle) return;
           await sessionOperations.reschedule({ session: remarcarTarget, cycle: sessaoCycle, newDate: data, newTime: hora, newRoomId: salaId, reason, checkPatientConflict: true });
           toast.success('Data da sessão e do agendamento atualizadas juntas.');
-          await loadSessaoData(buildTreatmentContext());
+          await refreshSessaoData(buildTreatmentContext(), 'cycle');
         }}
         mode="remarcar"
         isMaster={user?.role === 'master' || isProfissional}
