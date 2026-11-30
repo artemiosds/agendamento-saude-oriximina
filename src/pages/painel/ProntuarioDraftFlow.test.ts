@@ -4,7 +4,7 @@ import ts from 'typescript';
 import * as local from '@/lib/clinicalDraftRecovery';
 import * as persistent from '@/lib/clinicalPersistentDraft';
 import { resolveProntuarioProfessional } from '@/lib/prontuarioProfessional';
-const source=fs.readFileSync(new URL('./Prontuario.tsx',import.meta.url),'utf8');
+const source=fs.readFileSync('src/pages/painel/Prontuario.tsx','utf8');
 const ast=ts.createSourceFile('Prontuario.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
 function extract(name:string) {
   let expression:ts.Expression|undefined;
@@ -50,6 +50,7 @@ function harness(patient='A', appointment='agA') {
     q.insert=(r:any)=>{write=r;verb='insert';return q};q.update=(r:any)=>{write=r;verb='update';return q};
     q.eq=(key:string,v:any)=>{filters.push([key,v]);if(key==='id')id=v;return q};q.select=()=>q;q.maybeSingle=()=>q;q.single=()=>q;
     q.then=(success:any,failure:any)=>{
+      if(verb==='insert')id='record'+write.paciente_id;
       writes.push({table,verb,record:write});const record={...write,id,profissional_id:'prof',profissional_nome:'Profissional',atualizado_em:'version-new'};
       if(!responseOverride)records.set(id,record);
       return Promise.resolve(responseOverride||{data:record,error:null}).then(success,failure);
@@ -77,11 +78,24 @@ describe('persistência: executa os handlers reais sem pacientes ou banco de pro
    expect(persistent.readPersistentClinicalDraft<any>(afterReload).listaPrescricao).toEqual([{nome:'med A'}]);
  });
  it('A e B permanecem independentes no banco mesmo depois de fechar e reabrir a aba',async()=>{
-   const a=harness('A','agA'),b=harness('B','agB');
-   await a.closeEditor();const storedA=JSON.stringify(a.records.get('recordA'));await b.closeEditor();
-   expect(JSON.stringify(a.records.get('recordA'))).toBe(storedA);
+   const h=harness('A','agA');
+   await h.closeEditor();const storedA=JSON.stringify(h.records.get('recordA'));
+   // Same professional, editor refs, tab storage and remote record map.
+   h.env.formRef.current={...h.env.formRef.current,paciente_id:'B',paciente_nome:'B',agendamento_id:'agB',profissional_id:'',profissional_nome:'',soap_plano:'texto B'};
+   h.env.editIdRef.current=null;h.env.recordStatusRef.current=null;h.env.recordUpdatedAtRef.current=null;
+   h.env.dialogOpenRef.current=true;h.env.textEpoch.current+=1;
+   h.env.selectedProcIdsRef.current=['procB'];h.env.procDetailsRef.current={procB:{quantidade:1,observacao:'B'}};
+   h.env.selectedCidsByProcRef.current={procB:['F80']};h.env.listaPrescricaoRef.current=[{nome:'med B'}];
+   h.env.recoveryExtrasRef.current={...h.env.recoveryExtrasRef.current,procedimentos:[{id:'procB',uuid:'uuidB',nome:'B'}],customFields:{campo:'B'}};
+   await h.closeEditor();
+   expect(JSON.stringify(h.records.get('recordA'))).toBe(storedA);
    expect(persistent.readPersistentClinicalDraft<any>(JSON.parse(storedA)).form.paciente_id).toBe('A');
-   expect(persistent.readPersistentClinicalDraft<any>(b.records.get('recordB')).form.paciente_id).toBe('B');
+   const recoveredB=persistent.readPersistentClinicalDraft<any>(h.records.get('recordB'));
+   expect(recoveredB.form.soap_plano).toBe('texto B');expect(recoveredB.selectedProcIds).toEqual(['procB']);
+   const storedB=JSON.stringify(h.records.get('recordB'));
+   h.records.get('recordA').status='finalizado';
+   expect(persistent.readPersistentClinicalDraft(h.records.get('recordA'))).toBeNull();
+   expect(JSON.stringify(h.records.get('recordB'))).toBe(storedB);
  });
  it('registro finalizado existente conserva seu status e a gravação de vínculos atual',async()=>{
    const h=harness();h.env.editIdRef.current='recordA';h.env.recordStatusRef.current='finalizado';
