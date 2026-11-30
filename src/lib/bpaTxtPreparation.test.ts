@@ -101,11 +101,13 @@ describe("preparação isolada do TXT BPA-I", () => {
     [catalog({ details: false }), "Atributos oficiais"],
     [catalog({ definitions: "" }), "Dicionário oficial"],
     [catalog({ month: "202610" }), "competência 202611 indisponível"],
-  ])("não presume regras de arquivos ausentes ou competência anterior", (metadata, message) => {
-    expect(prepareBpaTxtRecord({ ...input(), catalog: metadata }).errors.join(" ")).toContain(message);
+  ])("avisa sobre metadados incompletos ou referência anterior sem bloquear linha válida", (metadata, message) => {
+    const result = prepareBpaTxtRecord({ ...input(), catalog: metadata });
+    expect(result.errors).toEqual([]);
+    expect(result.warnings.join(" ")).toContain(message);
   });
 
-  it.each(["ECG", "Z999", "Z000 texto", "0000"])("rejeita CID inválido/inexistente %s sem criar diagnóstico", (cidOriginal) => {
+  it.each(["ECG", "Z999", "0000"])("rejeita CID inválido/inexistente %s sem criar diagnóstico", (cidOriginal) => {
     const result = prepareBpaTxtRecord({ ...input(), cidOriginal });
     expect(result.errors.some((error) => error.includes("CID"))).toBe(true);
   });
@@ -123,7 +125,8 @@ describe("preparação isolada do TXT BPA-I", () => {
     expect(prepareBpaTxtRecord({ ...source, cidOriginal: "ABC" }).errors.join(" ")).toContain("CID inválido");
     expect(prepareBpaTxtRecord({ ...source, cidOriginal: "M545", explicitProcedureCids: ["ECG"] }).record.cid).toBe("M545");
     expect(prepareBpaTxtRecord({ ...source, cidOriginal: "Z999" }).errors.join(" ")).toContain("não existe");
-    expect(prepareBpaTxtRecord({ ...source, cidOriginal: "ECG", catalog: catalog({ procedureCode: "0211020036", cids: ["M545"] }) }).errors.join(" ")).toContain("CID inválido");
+    expect(prepareBpaTxtRecord({ ...source, cidOriginal: "ECG", catalog: catalog({ procedureCode: "0211020036", cids: ["M545"] }) }).errors).toEqual([]);
+    expect(prepareBpaTxtRecord({ ...source, cidOriginal: "ECG", cidRequired: true }).errors.join(" ")).toContain("CID obrigatório");
     expect(prepareBpaTxtRecord({ ...source, cidOriginal: "ECG", record: { ...source.record, cnsPaciente: "", cpfPaciente: "" } }).errors.join(" ")).toContain("sem CNS válido e sem CPF válido");
   });
 
@@ -163,6 +166,19 @@ describe("preparação isolada do TXT BPA-I", () => {
     const result = prepareBpaTxtRecord(source);
     expect(result.errors).toEqual([]);
     expect(result.record.cid).toBe("");
+  });
+
+  it("normaliza CID com descrição e respeita autorização manual sem fabricar diagnóstico", () => {
+    expect(prepareBpaTxtRecord({ ...input(), cidOriginal: "Z000 texto" }).record.cid).toBe("Z000");
+    const pending = prepareBpaTxtRecord({ ...input(), cidOriginal: "ABC", allowPending: true });
+    expect(pending.errors).toEqual([]);
+    expect(pending.record.cid).toBe("");
+    expect(pending.warnings.join(" ")).toContain("CID inválido");
+    const incompatible = prepareBpaTxtRecord({ ...input(), catalog: catalog({ cids: ["F840"] }), cidOriginal: "M545", allowPending: true });
+    expect(incompatible.errors).toEqual([]);
+    expect(incompatible.record.cid).toBe("M545");
+    expect(incompatible.warnings.join(" ")).toContain("incompatível");
+    expect(prepareBpaTxtRecord({ ...input(), cidOriginal: "ABC", allowPending: true, cidRequired: true }).errors.join(" ")).toContain("CID obrigatório");
   });
 
   it("mantém IBGE declarado apesar do CEP de outro município", () => {
