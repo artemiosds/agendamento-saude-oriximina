@@ -8,7 +8,7 @@ import {blockCalendarMonth,shiftBlockMonth} from '@/lib/blockCalendar';
 
 const months=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 const weekdays=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
-const types:Record<string,string>={feriado:'Feriado',ferias:'Recesso / Férias',reuniao:'Reunião',indisponibilidade:'Indisponibilidade'};
+const types:Record<string,string>={feriado:'Feriado',ponto_facultativo:'Ponto facultativo',ferias:'Recesso / Férias',reuniao:'Reunião',indisponibilidade:'Indisponibilidade'};
 const statusLabels={vigente:'Vigente',futuro:'Futuro',encerrado:'Encerrado',invalido:'A conferir'};
 function initialMonth(today:string,year:string,month:string){
  const candidate=(/^\d{4}$/.test(year)&&year!=='0000'?year:today.slice(0,4))+'-'+(month==='todos'?today.slice(5,7):month);
