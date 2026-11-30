@@ -1,4 +1,4 @@
-import ClinicalOptionalField from '@/components/prontuario/ClinicalOptionalField';
+import ClinicalOptionalField, { ClinicalOptionalGroup, hasClinicalValue } from '@/components/prontuario/ClinicalOptionalField';
 import React, { useMemo, useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -227,19 +227,28 @@ const CamposEspecialidade: React.FC<CamposEspecialidadeProps> = ({ profissao, va
     return true;
   });
 
+  // Urgent care and procedures keep their full existing clinical presentation.
+  const compactComplements = tipoProntuario !== 'urgencia' && tipoProntuario !== 'procedimento';
+  const complementLabels: Record<string, string> = {"avaliacao_funcional":"Avaliação Funcional","adm":"Amplitude de Movimento (ADM)","forca_mrc":"Força Muscular (MRC 0–5):","dor_eva":"Dor EVA (0–10):","postura_marcha":"Postura e Marcha","estado_emocional":"Estado Emocional","comportamento_obs":"Comportamento Observado","relato_subjetivo":"Relato Subjetivo","comunicacao":"Avaliação da Comunicação","linguagem":"Linguagem","degluticao":"Deglutição","voz":"Voz","avaliacao_nutricional":"Avaliação Nutricional","habitos_alimentares":"Hábitos Alimentares","plano_alimentar":"Plano Alimentar","avd":"Atividades de Vida Diária (AVD)","aivd":"Atividades Instrumentais (AIVD)","contexto_ambiental":"Contexto Ambiental e Social","exame_fisico_geral":"Exame Físico Geral","sistemas_avaliados":"Sistemas Avaliados","hipotese_cid":"Hipótese Diagnóstica com CID","prescricao_sol":"Prescrição e Solicitações","exame_intrabucal":"Exame Intrabucal","queixa_odonto":"Queixa Odontológica","plano_tratamento_odonto":"Plano de Tratamento","avaliacao_enf":"Avaliação de Enfermagem","cuidados_realizados":"Cuidados Realizados","intercorrencias_enf":"Intercorrências","situacao_socioeconomica":"Situação Socioeconômica","rede_apoio":"Rede de Apoio","encaminhamentos_sociais":"Encaminhamentos Sociais","parecer_social":"Parecer Social","indicacao_cirurgica":"Indicação Cirúrgica","avaliacao_preop":"Avaliação Pré-operatória","descricao_procedimento":"Descrição do Procedimento","orientacoes_posop":"Orientações Pós-operatórias","agente_infeccioso":"Agente Infeccioso / Suspeita","exames_lab":"Exames Laboratoriais","esquema_terapeutico":"Esquema Terapêutico","medidas_controle":"Medidas de Controle"};
+  const specialtyKey = ({ assistente_social: 'servico_social', cirurgiao: 'cirurgia_geral', infectologista: 'infectologia' } as Record<string,string>)[prof] || prof;
+  const foldedLabels = compactComplements ? (BUILTIN_FIELDS[specialtyKey] || [])
+    .filter(key => complementLabels[key] && isFieldVisible(key) && !masterCampoFor(key)?.obrigatorio
+      && !profConfig?.campos_especialidade?.[key]?.favorito && !hasClinicalValue(v(key)))
+    .map(key => masterCampoFor(key)?.label || complementLabels[key]) : [];
+
   const renderFisioterapia = () => {
     const mrc = parseInt(v("forca_mrc") || "0");
     const eva = parseInt(v("dor_eva") || "0");
     return (
       <div className="space-y-3">
         {isFieldVisible('avaliacao_funcional') && (
-          <div><Label>Avaliação Funcional</Label><DebouncedTextarea rows={2} value={v("avaliacao_funcional")} onChange={e => set("avaliacao_funcional", e.target.value)} placeholder="Descreva a funcionalidade do paciente..." /></div>
+          <ClinicalOptionalField label="Avaliação Funcional" value={v('avaliacao_funcional')} required={masterCampoFor('avaliacao_funcional')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['avaliacao_funcional']?.favorito} optional={compactComplements}><div><Label>Avaliação Funcional</Label><DebouncedTextarea rows={2} value={v("avaliacao_funcional")} onChange={e => set("avaliacao_funcional", e.target.value)} placeholder="Descreva a funcionalidade do paciente..." /></div></ClinicalOptionalField>
         )}
         {isFieldVisible('adm') && (
-          <ClinicalOptionalField label="Amplitude de Movimento (ADM)" value={v('adm')} required={masterCampoFor('adm')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['adm']?.favorito}><div><Label>Amplitude de Movimento (ADM)</Label><DebouncedTextarea rows={2} value={v("adm")} onChange={e => set("adm", e.target.value)} placeholder="ADM ativa/passiva das articulações avaliadas..." /></div></ClinicalOptionalField>
+          <ClinicalOptionalField label="Amplitude de Movimento (ADM)" value={v('adm')} required={masterCampoFor('adm')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['adm']?.favorito} optional={compactComplements}><div><Label>Amplitude de Movimento (ADM)</Label><DebouncedTextarea rows={2} value={v("adm")} onChange={e => set("adm", e.target.value)} placeholder="ADM ativa/passiva das articulações avaliadas..." /></div></ClinicalOptionalField>
         )}
         {isFieldVisible('forca_mrc') && (
-          <ClinicalOptionalField label="Força Muscular (MRC 0–5):" value={v('forca_mrc')} required={masterCampoFor('forca_mrc')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['forca_mrc']?.favorito}><div>
+          <ClinicalOptionalField label="Força Muscular (MRC 0–5):" value={v('forca_mrc')} required={masterCampoFor('forca_mrc')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['forca_mrc']?.favorito} optional={compactComplements}><div>
             <Label>Força Muscular (MRC 0–5): <strong>{mrc}</strong></Label>
             <Slider min={0} max={5} step={1} value={[mrc]} onValueChange={([val]) => set("forca_mrc", String(val))} className="mt-2" />
             <div className="flex justify-between text-[10px] text-muted-foreground mt-1">
@@ -248,7 +257,7 @@ const CamposEspecialidade: React.FC<CamposEspecialidadeProps> = ({ profissao, va
           </div></ClinicalOptionalField>
         )}
         {isFieldVisible('dor_eva') && (
-          <ClinicalOptionalField label="Dor EVA (0–10):" value={v('dor_eva')} required={masterCampoFor('dor_eva')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['dor_eva']?.favorito}><div>
+          <ClinicalOptionalField label="Dor EVA (0–10):" value={v('dor_eva')} required={masterCampoFor('dor_eva')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['dor_eva']?.favorito} optional={compactComplements}><div>
             <Label className="flex items-center gap-2">
               Dor EVA (0–10): <Badge className={`${evaColor(eva)} text-white`}>{eva}</Badge>
             </Label>
@@ -259,7 +268,7 @@ const CamposEspecialidade: React.FC<CamposEspecialidadeProps> = ({ profissao, va
           </div></ClinicalOptionalField>
         )}
         {isFieldVisible('postura_marcha') && (
-          <ClinicalOptionalField label="Postura e Marcha" value={v('postura_marcha')} required={masterCampoFor('postura_marcha')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['postura_marcha']?.favorito}><div><Label>Postura e Marcha</Label><DebouncedTextarea rows={2} value={v("postura_marcha")} onChange={e => set("postura_marcha", e.target.value)} placeholder="Observações sobre postura e padrão de marcha..." /></div></ClinicalOptionalField>
+          <ClinicalOptionalField label="Postura e Marcha" value={v('postura_marcha')} required={masterCampoFor('postura_marcha')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['postura_marcha']?.favorito} optional={compactComplements}><div><Label>Postura e Marcha</Label><DebouncedTextarea rows={2} value={v("postura_marcha")} onChange={e => set("postura_marcha", e.target.value)} placeholder="Observações sobre postura e padrão de marcha..." /></div></ClinicalOptionalField>
         )}
       </div>
     );
@@ -268,13 +277,13 @@ const CamposEspecialidade: React.FC<CamposEspecialidadeProps> = ({ profissao, va
   const renderPsicologia = () => (
     <div className="space-y-3">
       {isFieldVisible('estado_emocional') && (
-        <ClinicalOptionalField label="Estado Emocional" value={v('estado_emocional')} required={masterCampoFor('estado_emocional')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['estado_emocional']?.favorito}><div><Label>Estado Emocional</Label><DebouncedTextarea rows={2} value={v("estado_emocional")} onChange={e => set("estado_emocional", e.target.value)} placeholder="Humor, afeto, ansiedade..." /></div></ClinicalOptionalField>
+        <ClinicalOptionalField label="Estado Emocional" value={v('estado_emocional')} required={masterCampoFor('estado_emocional')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['estado_emocional']?.favorito} optional={compactComplements}><div><Label>Estado Emocional</Label><DebouncedTextarea rows={2} value={v("estado_emocional")} onChange={e => set("estado_emocional", e.target.value)} placeholder="Humor, afeto, ansiedade..." /></div></ClinicalOptionalField>
       )}
       {isFieldVisible('comportamento_obs') && (
-        <ClinicalOptionalField label="Comportamento Observado" value={v('comportamento_obs')} required={masterCampoFor('comportamento_obs')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['comportamento_obs']?.favorito}><div><Label>Comportamento Observado</Label><DebouncedTextarea rows={2} value={v("comportamento_obs")} onChange={e => set("comportamento_obs", e.target.value)} placeholder="Postura, colaboração, interação..." /></div></ClinicalOptionalField>
+        <ClinicalOptionalField label="Comportamento Observado" value={v('comportamento_obs')} required={masterCampoFor('comportamento_obs')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['comportamento_obs']?.favorito} optional={compactComplements}><div><Label>Comportamento Observado</Label><DebouncedTextarea rows={2} value={v("comportamento_obs")} onChange={e => set("comportamento_obs", e.target.value)} placeholder="Postura, colaboração, interação..." /></div></ClinicalOptionalField>
       )}
       {isFieldVisible('relato_subjetivo') && (
-        <ClinicalOptionalField label="Relato Subjetivo" value={v('relato_subjetivo')} required={masterCampoFor('relato_subjetivo')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['relato_subjetivo']?.favorito}><div><Label>Relato Subjetivo</Label><DebouncedTextarea rows={2} value={v("relato_subjetivo")} onChange={e => set("relato_subjetivo", e.target.value)} placeholder="O que o paciente relata..." /></div></ClinicalOptionalField>
+        <ClinicalOptionalField label="Relato Subjetivo" value={v('relato_subjetivo')} required={masterCampoFor('relato_subjetivo')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['relato_subjetivo']?.favorito} optional={compactComplements}><div><Label>Relato Subjetivo</Label><DebouncedTextarea rows={2} value={v("relato_subjetivo")} onChange={e => set("relato_subjetivo", e.target.value)} placeholder="O que o paciente relata..." /></div></ClinicalOptionalField>
       )}
       {isFieldVisible('risco_agressao') && (
         <div>
@@ -300,10 +309,10 @@ const CamposEspecialidade: React.FC<CamposEspecialidadeProps> = ({ profissao, va
 
   const renderFonoaudiologia = () => (
     <div className="space-y-3">
-      {isFieldVisible('comunicacao') && <div><Label>Avaliação da Comunicação</Label><DebouncedTextarea rows={2} value={v("comunicacao")} onChange={e => set("comunicacao", e.target.value)} /></div>}
-      {isFieldVisible('linguagem') && <div><Label>Linguagem</Label><DebouncedTextarea rows={2} value={v("linguagem")} onChange={e => set("linguagem", e.target.value)} /></div>}
-      {isFieldVisible('degluticao') && <ClinicalOptionalField label="Deglutição" value={v('degluticao')} required={masterCampoFor('degluticao')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['degluticao']?.favorito}><div><Label>Deglutição</Label><DebouncedTextarea rows={2} value={v("degluticao")} onChange={e => set("degluticao", e.target.value)} /></div></ClinicalOptionalField>}
-      {isFieldVisible('voz') && <ClinicalOptionalField label="Voz" value={v('voz')} required={masterCampoFor('voz')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['voz']?.favorito}><div><Label>Voz</Label><DebouncedTextarea rows={2} value={v("voz")} onChange={e => set("voz", e.target.value)} /></div></ClinicalOptionalField>}
+      {isFieldVisible('comunicacao') && <ClinicalOptionalField label="Avaliação da Comunicação" value={v('comunicacao')} required={masterCampoFor('comunicacao')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['comunicacao']?.favorito} optional={compactComplements}><div><Label>Avaliação da Comunicação</Label><DebouncedTextarea rows={2} value={v("comunicacao")} onChange={e => set("comunicacao", e.target.value)} /></div></ClinicalOptionalField>}
+      {isFieldVisible('linguagem') && <ClinicalOptionalField label="Linguagem" value={v('linguagem')} required={masterCampoFor('linguagem')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['linguagem']?.favorito} optional={compactComplements}><div><Label>Linguagem</Label><DebouncedTextarea rows={2} value={v("linguagem")} onChange={e => set("linguagem", e.target.value)} /></div></ClinicalOptionalField>}
+      {isFieldVisible('degluticao') && <ClinicalOptionalField label="Deglutição" value={v('degluticao')} required={masterCampoFor('degluticao')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['degluticao']?.favorito} optional={compactComplements}><div><Label>Deglutição</Label><DebouncedTextarea rows={2} value={v("degluticao")} onChange={e => set("degluticao", e.target.value)} /></div></ClinicalOptionalField>}
+      {isFieldVisible('voz') && <ClinicalOptionalField label="Voz" value={v('voz')} required={masterCampoFor('voz')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['voz']?.favorito} optional={compactComplements}><div><Label>Voz</Label><DebouncedTextarea rows={2} value={v("voz")} onChange={e => set("voz", e.target.value)} /></div></ClinicalOptionalField>}
     </div>
   );
 
@@ -326,9 +335,9 @@ const CamposEspecialidade: React.FC<CamposEspecialidadeProps> = ({ profissao, va
             </div>
           </div>
         )}
-        {isFieldVisible('avaliacao_nutricional') && <div><Label>Avaliação Nutricional</Label><DebouncedTextarea rows={2} value={v("avaliacao_nutricional")} onChange={e => set("avaliacao_nutricional", e.target.value)} /></div>}
-        {isFieldVisible('habitos_alimentares') && <ClinicalOptionalField label="Hábitos Alimentares" value={v('habitos_alimentares')} required={masterCampoFor('habitos_alimentares')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['habitos_alimentares']?.favorito}><div><Label>Hábitos Alimentares</Label><DebouncedTextarea rows={2} value={v("habitos_alimentares")} onChange={e => set("habitos_alimentares", e.target.value)} /></div></ClinicalOptionalField>}
-        {isFieldVisible('plano_alimentar') && <div><Label>Plano Alimentar</Label><DebouncedTextarea rows={2} value={v("plano_alimentar")} onChange={e => set("plano_alimentar", e.target.value)} /></div>}
+        {isFieldVisible('avaliacao_nutricional') && <ClinicalOptionalField label="Avaliação Nutricional" value={v('avaliacao_nutricional')} required={masterCampoFor('avaliacao_nutricional')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['avaliacao_nutricional']?.favorito} optional={compactComplements}><div><Label>Avaliação Nutricional</Label><DebouncedTextarea rows={2} value={v("avaliacao_nutricional")} onChange={e => set("avaliacao_nutricional", e.target.value)} /></div></ClinicalOptionalField>}
+        {isFieldVisible('habitos_alimentares') && <ClinicalOptionalField label="Hábitos Alimentares" value={v('habitos_alimentares')} required={masterCampoFor('habitos_alimentares')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['habitos_alimentares']?.favorito} optional={compactComplements}><div><Label>Hábitos Alimentares</Label><DebouncedTextarea rows={2} value={v("habitos_alimentares")} onChange={e => set("habitos_alimentares", e.target.value)} /></div></ClinicalOptionalField>}
+        {isFieldVisible('plano_alimentar') && <ClinicalOptionalField label="Plano Alimentar" value={v('plano_alimentar')} required={masterCampoFor('plano_alimentar')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['plano_alimentar']?.favorito} optional={compactComplements}><div><Label>Plano Alimentar</Label><DebouncedTextarea rows={2} value={v("plano_alimentar")} onChange={e => set("plano_alimentar", e.target.value)} /></div></ClinicalOptionalField>}
       </div>
     );
   };
@@ -344,42 +353,42 @@ const CamposEspecialidade: React.FC<CamposEspecialidadeProps> = ({ profissao, va
             <div className="flex justify-between text-[10px] text-muted-foreground mt-1"><span>18 (Dependência total)</span><span>126 (Independência)</span></div>
           </div>
         )}
-        {isFieldVisible('avd') && <div><Label>Atividades de Vida Diária (AVD)</Label><DebouncedTextarea rows={2} value={v("avd")} onChange={e => set("avd", e.target.value)} /></div>}
-        {isFieldVisible('aivd') && <ClinicalOptionalField label="Atividades Instrumentais (AIVD)" value={v('aivd')} required={masterCampoFor('aivd')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['aivd']?.favorito}><div><Label>Atividades Instrumentais (AIVD)</Label><DebouncedTextarea rows={2} value={v("aivd")} onChange={e => set("aivd", e.target.value)} /></div></ClinicalOptionalField>}
-        {isFieldVisible('contexto_ambiental') && <ClinicalOptionalField label="Contexto Ambiental e Social" value={v('contexto_ambiental')} required={masterCampoFor('contexto_ambiental')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['contexto_ambiental']?.favorito}><div><Label>Contexto Ambiental e Social</Label><DebouncedTextarea rows={2} value={v("contexto_ambiental")} onChange={e => set("contexto_ambiental", e.target.value)} /></div></ClinicalOptionalField>}
+        {isFieldVisible('avd') && <ClinicalOptionalField label="Atividades de Vida Diária (AVD)" value={v('avd')} required={masterCampoFor('avd')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['avd']?.favorito} optional={compactComplements}><div><Label>Atividades de Vida Diária (AVD)</Label><DebouncedTextarea rows={2} value={v("avd")} onChange={e => set("avd", e.target.value)} /></div></ClinicalOptionalField>}
+        {isFieldVisible('aivd') && <ClinicalOptionalField label="Atividades Instrumentais (AIVD)" value={v('aivd')} required={masterCampoFor('aivd')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['aivd']?.favorito} optional={compactComplements}><div><Label>Atividades Instrumentais (AIVD)</Label><DebouncedTextarea rows={2} value={v("aivd")} onChange={e => set("aivd", e.target.value)} /></div></ClinicalOptionalField>}
+        {isFieldVisible('contexto_ambiental') && <ClinicalOptionalField label="Contexto Ambiental e Social" value={v('contexto_ambiental')} required={masterCampoFor('contexto_ambiental')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['contexto_ambiental']?.favorito} optional={compactComplements}><div><Label>Contexto Ambiental e Social</Label><DebouncedTextarea rows={2} value={v("contexto_ambiental")} onChange={e => set("contexto_ambiental", e.target.value)} /></div></ClinicalOptionalField>}
       </div>
     );
   };
 
   const renderMedicina = () => (
     <div className="space-y-3">
-      {isFieldVisible('exame_fisico_geral') && <div><Label>Exame Físico Geral</Label><DebouncedTextarea rows={3} value={v("exame_fisico_geral")} onChange={e => set("exame_fisico_geral", e.target.value)} /></div>}
-      {isFieldVisible('sistemas_avaliados') && <ClinicalOptionalField label="Sistemas Avaliados" value={v('sistemas_avaliados')} required={masterCampoFor('sistemas_avaliados')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['sistemas_avaliados']?.favorito}><div><Label>Sistemas Avaliados</Label><DebouncedTextarea rows={2} value={v("sistemas_avaliados")} onChange={e => set("sistemas_avaliados", e.target.value)} placeholder="Cardiovascular, respiratório, neurológico..." /></div></ClinicalOptionalField>}
-      {isFieldVisible('hipotese_cid') && <div><Label>Hipótese Diagnóstica com CID</Label><DebouncedTextarea rows={2} value={v("hipotese_cid")} onChange={e => set("hipotese_cid", e.target.value)} placeholder="CID + descrição..." /></div>}
-      {isFieldVisible('prescricao_sol') && <div><Label>Prescrição e Solicitações</Label><DebouncedTextarea rows={2} value={v("prescricao_sol")} onChange={e => set("prescricao_sol", e.target.value)} /></div>}
+      {isFieldVisible('exame_fisico_geral') && <ClinicalOptionalField label="Exame Físico Geral" value={v('exame_fisico_geral')} required={masterCampoFor('exame_fisico_geral')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['exame_fisico_geral']?.favorito} optional={compactComplements}><div><Label>Exame Físico Geral</Label><DebouncedTextarea rows={3} value={v("exame_fisico_geral")} onChange={e => set("exame_fisico_geral", e.target.value)} /></div></ClinicalOptionalField>}
+      {isFieldVisible('sistemas_avaliados') && <ClinicalOptionalField label="Sistemas Avaliados" value={v('sistemas_avaliados')} required={masterCampoFor('sistemas_avaliados')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['sistemas_avaliados']?.favorito} optional={compactComplements}><div><Label>Sistemas Avaliados</Label><DebouncedTextarea rows={2} value={v("sistemas_avaliados")} onChange={e => set("sistemas_avaliados", e.target.value)} placeholder="Cardiovascular, respiratório, neurológico..." /></div></ClinicalOptionalField>}
+      {isFieldVisible('hipotese_cid') && <ClinicalOptionalField label="Hipótese Diagnóstica com CID" value={v('hipotese_cid')} required={masterCampoFor('hipotese_cid')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['hipotese_cid']?.favorito} optional={compactComplements}><div><Label>Hipótese Diagnóstica com CID</Label><DebouncedTextarea rows={2} value={v("hipotese_cid")} onChange={e => set("hipotese_cid", e.target.value)} placeholder="CID + descrição..." /></div></ClinicalOptionalField>}
+      {isFieldVisible('prescricao_sol') && <ClinicalOptionalField label="Prescrição e Solicitações" value={v('prescricao_sol')} required={masterCampoFor('prescricao_sol')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['prescricao_sol']?.favorito} optional={compactComplements}><div><Label>Prescrição e Solicitações</Label><DebouncedTextarea rows={2} value={v("prescricao_sol")} onChange={e => set("prescricao_sol", e.target.value)} /></div></ClinicalOptionalField>}
     </div>
   );
 
   const renderOdontologia = () => (
     <div className="space-y-3">
-      {isFieldVisible('exame_intrabucal') && <div><Label>Exame Intrabucal</Label><DebouncedTextarea rows={2} value={v("exame_intrabucal")} onChange={e => set("exame_intrabucal", e.target.value)} /></div>}
-      {isFieldVisible('queixa_odonto') && <ClinicalOptionalField label="Queixa Odontológica" value={v('queixa_odonto')} required={masterCampoFor('queixa_odonto')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['queixa_odonto']?.favorito}><div><Label>Queixa Odontológica</Label><DebouncedTextarea rows={2} value={v("queixa_odonto")} onChange={e => set("queixa_odonto", e.target.value)} /></div></ClinicalOptionalField>}
-      {isFieldVisible('plano_tratamento_odonto') && <div><Label>Plano de Tratamento</Label><DebouncedTextarea rows={2} value={v("plano_tratamento_odonto")} onChange={e => set("plano_tratamento_odonto", e.target.value)} /></div>}
+      {isFieldVisible('exame_intrabucal') && <ClinicalOptionalField label="Exame Intrabucal" value={v('exame_intrabucal')} required={masterCampoFor('exame_intrabucal')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['exame_intrabucal']?.favorito} optional={compactComplements}><div><Label>Exame Intrabucal</Label><DebouncedTextarea rows={2} value={v("exame_intrabucal")} onChange={e => set("exame_intrabucal", e.target.value)} /></div></ClinicalOptionalField>}
+      {isFieldVisible('queixa_odonto') && <ClinicalOptionalField label="Queixa Odontológica" value={v('queixa_odonto')} required={masterCampoFor('queixa_odonto')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['queixa_odonto']?.favorito} optional={compactComplements}><div><Label>Queixa Odontológica</Label><DebouncedTextarea rows={2} value={v("queixa_odonto")} onChange={e => set("queixa_odonto", e.target.value)} /></div></ClinicalOptionalField>}
+      {isFieldVisible('plano_tratamento_odonto') && <ClinicalOptionalField label="Plano de Tratamento" value={v('plano_tratamento_odonto')} required={masterCampoFor('plano_tratamento_odonto')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['plano_tratamento_odonto']?.favorito} optional={compactComplements}><div><Label>Plano de Tratamento</Label><DebouncedTextarea rows={2} value={v("plano_tratamento_odonto")} onChange={e => set("plano_tratamento_odonto", e.target.value)} /></div></ClinicalOptionalField>}
     </div>
   );
 
   const renderEnfermagem = () => (
     <div className="space-y-3">
-      {isFieldVisible('avaliacao_enf') && <div><Label>Avaliação de Enfermagem</Label><DebouncedTextarea rows={2} value={v("avaliacao_enf")} onChange={e => set("avaliacao_enf", e.target.value)} /></div>}
-      {isFieldVisible('cuidados_realizados') && <div><Label>Cuidados Realizados</Label><DebouncedTextarea rows={2} value={v("cuidados_realizados")} onChange={e => set("cuidados_realizados", e.target.value)} /></div>}
-      {isFieldVisible('intercorrencias_enf') && <div><Label>Intercorrências</Label><DebouncedTextarea rows={2} value={v("intercorrencias_enf")} onChange={e => set("intercorrencias_enf", e.target.value)} /></div>}
+      {isFieldVisible('avaliacao_enf') && <ClinicalOptionalField label="Avaliação de Enfermagem" value={v('avaliacao_enf')} required={masterCampoFor('avaliacao_enf')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['avaliacao_enf']?.favorito} optional={compactComplements}><div><Label>Avaliação de Enfermagem</Label><DebouncedTextarea rows={2} value={v("avaliacao_enf")} onChange={e => set("avaliacao_enf", e.target.value)} /></div></ClinicalOptionalField>}
+      {isFieldVisible('cuidados_realizados') && <ClinicalOptionalField label="Cuidados Realizados" value={v('cuidados_realizados')} required={masterCampoFor('cuidados_realizados')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['cuidados_realizados']?.favorito} optional={compactComplements}><div><Label>Cuidados Realizados</Label><DebouncedTextarea rows={2} value={v("cuidados_realizados")} onChange={e => set("cuidados_realizados", e.target.value)} /></div></ClinicalOptionalField>}
+      {isFieldVisible('intercorrencias_enf') && <ClinicalOptionalField label="Intercorrências" value={v('intercorrencias_enf')} required={masterCampoFor('intercorrencias_enf')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['intercorrencias_enf']?.favorito} optional={compactComplements}><div><Label>Intercorrências</Label><DebouncedTextarea rows={2} value={v("intercorrencias_enf")} onChange={e => set("intercorrencias_enf", e.target.value)} /></div></ClinicalOptionalField>}
     </div>
   );
 
   const renderServicoSocial = () => (
     <div className="space-y-3">
-      {isFieldVisible('situacao_socioeconomica') && <ClinicalOptionalField label="Situação Socioeconômica" value={v('situacao_socioeconomica')} required={masterCampoFor('situacao_socioeconomica')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['situacao_socioeconomica']?.favorito}><div><Label>Situação Socioeconômica</Label><DebouncedTextarea rows={2} value={v("situacao_socioeconomica")} onChange={e => set("situacao_socioeconomica", e.target.value)} placeholder="Renda, moradia, composição familiar..." /></div></ClinicalOptionalField>}
-      {isFieldVisible('rede_apoio') && <ClinicalOptionalField label="Rede de Apoio" value={v('rede_apoio')} required={masterCampoFor('rede_apoio')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['rede_apoio']?.favorito}><div><Label>Rede de Apoio</Label><DebouncedTextarea rows={2} value={v("rede_apoio")} onChange={e => set("rede_apoio", e.target.value)} placeholder="Família, comunidade, serviços..." /></div></ClinicalOptionalField>}
+      {isFieldVisible('situacao_socioeconomica') && <ClinicalOptionalField label="Situação Socioeconômica" value={v('situacao_socioeconomica')} required={masterCampoFor('situacao_socioeconomica')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['situacao_socioeconomica']?.favorito} optional={compactComplements}><div><Label>Situação Socioeconômica</Label><DebouncedTextarea rows={2} value={v("situacao_socioeconomica")} onChange={e => set("situacao_socioeconomica", e.target.value)} placeholder="Renda, moradia, composição familiar..." /></div></ClinicalOptionalField>}
+      {isFieldVisible('rede_apoio') && <ClinicalOptionalField label="Rede de Apoio" value={v('rede_apoio')} required={masterCampoFor('rede_apoio')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['rede_apoio']?.favorito} optional={compactComplements}><div><Label>Rede de Apoio</Label><DebouncedTextarea rows={2} value={v("rede_apoio")} onChange={e => set("rede_apoio", e.target.value)} placeholder="Família, comunidade, serviços..." /></div></ClinicalOptionalField>}
       {isFieldVisible('vulnerabilidade') && (
         <div><Label>Vulnerabilidade Social</Label>
           <Select value={v("vulnerabilidade") || "baixa"} onValueChange={val => set("vulnerabilidade", val)}>
@@ -393,26 +402,26 @@ const CamposEspecialidade: React.FC<CamposEspecialidadeProps> = ({ profissao, va
           </Select>
         </div>
       )}
-      {isFieldVisible('encaminhamentos_sociais') && <div><Label>Encaminhamentos Sociais</Label><DebouncedTextarea rows={2} value={v("encaminhamentos_sociais")} onChange={e => set("encaminhamentos_sociais", e.target.value)} placeholder="CRAS, CREAS, benefícios..." /></div>}
-      {isFieldVisible('parecer_social') && <div><Label>Parecer Social</Label><DebouncedTextarea rows={2} value={v("parecer_social")} onChange={e => set("parecer_social", e.target.value)} /></div>}
+      {isFieldVisible('encaminhamentos_sociais') && <ClinicalOptionalField label="Encaminhamentos Sociais" value={v('encaminhamentos_sociais')} required={masterCampoFor('encaminhamentos_sociais')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['encaminhamentos_sociais']?.favorito} optional={compactComplements}><div><Label>Encaminhamentos Sociais</Label><DebouncedTextarea rows={2} value={v("encaminhamentos_sociais")} onChange={e => set("encaminhamentos_sociais", e.target.value)} placeholder="CRAS, CREAS, benefícios..." /></div></ClinicalOptionalField>}
+      {isFieldVisible('parecer_social') && <ClinicalOptionalField label="Parecer Social" value={v('parecer_social')} required={masterCampoFor('parecer_social')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['parecer_social']?.favorito} optional={compactComplements}><div><Label>Parecer Social</Label><DebouncedTextarea rows={2} value={v("parecer_social")} onChange={e => set("parecer_social", e.target.value)} /></div></ClinicalOptionalField>}
     </div>
   );
 
   const renderCirurgiaGeral = () => (
     <div className="space-y-3">
-      {isFieldVisible('indicacao_cirurgica') && <div><Label>Indicação Cirúrgica</Label><DebouncedTextarea rows={2} value={v("indicacao_cirurgica")} onChange={e => set("indicacao_cirurgica", e.target.value)} placeholder="Motivo e tipo de cirurgia indicada..." /></div>}
-      {isFieldVisible('avaliacao_preop') && <div><Label>Avaliação Pré-operatória</Label><DebouncedTextarea rows={2} value={v("avaliacao_preop")} onChange={e => set("avaliacao_preop", e.target.value)} placeholder="Exames, risco cirúrgico..." /></div>}
-      {isFieldVisible('descricao_procedimento') && <div><Label>Descrição do Procedimento</Label><DebouncedTextarea rows={2} value={v("descricao_procedimento")} onChange={e => set("descricao_procedimento", e.target.value)} /></div>}
-      {isFieldVisible('orientacoes_posop') && <div><Label>Orientações Pós-operatórias</Label><DebouncedTextarea rows={2} value={v("orientacoes_posop")} onChange={e => set("orientacoes_posop", e.target.value)} /></div>}
+      {isFieldVisible('indicacao_cirurgica') && <ClinicalOptionalField label="Indicação Cirúrgica" value={v('indicacao_cirurgica')} required={masterCampoFor('indicacao_cirurgica')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['indicacao_cirurgica']?.favorito} optional={compactComplements}><div><Label>Indicação Cirúrgica</Label><DebouncedTextarea rows={2} value={v("indicacao_cirurgica")} onChange={e => set("indicacao_cirurgica", e.target.value)} placeholder="Motivo e tipo de cirurgia indicada..." /></div></ClinicalOptionalField>}
+      {isFieldVisible('avaliacao_preop') && <ClinicalOptionalField label="Avaliação Pré-operatória" value={v('avaliacao_preop')} required={masterCampoFor('avaliacao_preop')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['avaliacao_preop']?.favorito} optional={compactComplements}><div><Label>Avaliação Pré-operatória</Label><DebouncedTextarea rows={2} value={v("avaliacao_preop")} onChange={e => set("avaliacao_preop", e.target.value)} placeholder="Exames, risco cirúrgico..." /></div></ClinicalOptionalField>}
+      {isFieldVisible('descricao_procedimento') && <ClinicalOptionalField label="Descrição do Procedimento" value={v('descricao_procedimento')} required={masterCampoFor('descricao_procedimento')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['descricao_procedimento']?.favorito} optional={compactComplements}><div><Label>Descrição do Procedimento</Label><DebouncedTextarea rows={2} value={v("descricao_procedimento")} onChange={e => set("descricao_procedimento", e.target.value)} /></div></ClinicalOptionalField>}
+      {isFieldVisible('orientacoes_posop') && <ClinicalOptionalField label="Orientações Pós-operatórias" value={v('orientacoes_posop')} required={masterCampoFor('orientacoes_posop')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['orientacoes_posop']?.favorito} optional={compactComplements}><div><Label>Orientações Pós-operatórias</Label><DebouncedTextarea rows={2} value={v("orientacoes_posop")} onChange={e => set("orientacoes_posop", e.target.value)} /></div></ClinicalOptionalField>}
     </div>
   );
 
   const renderInfectologia = () => (
     <div className="space-y-3">
-      {isFieldVisible('agente_infeccioso') && <div><Label>Agente Infeccioso / Suspeita</Label><DebouncedTextarea rows={2} value={v("agente_infeccioso")} onChange={e => set("agente_infeccioso", e.target.value)} placeholder="Agente etiológico ou suspeita clínica..." /></div>}
-      {isFieldVisible('exames_lab') && <div><Label>Exames Laboratoriais</Label><DebouncedTextarea rows={2} value={v("exames_lab")} onChange={e => set("exames_lab", e.target.value)} placeholder="Resultados de sorologias, culturas..." /></div>}
-      {isFieldVisible('esquema_terapeutico') && <div><Label>Esquema Terapêutico</Label><DebouncedTextarea rows={2} value={v("esquema_terapeutico")} onChange={e => set("esquema_terapeutico", e.target.value)} placeholder="Antibióticos, antivirais, duração..." /></div>}
-      {isFieldVisible('medidas_controle') && <div><Label>Medidas de Controle</Label><DebouncedTextarea rows={2} value={v("medidas_controle")} onChange={e => set("medidas_controle", e.target.value)} placeholder="Isolamento, notificação, profilaxia..." /></div>}
+      {isFieldVisible('agente_infeccioso') && <ClinicalOptionalField label="Agente Infeccioso / Suspeita" value={v('agente_infeccioso')} required={masterCampoFor('agente_infeccioso')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['agente_infeccioso']?.favorito} optional={compactComplements}><div><Label>Agente Infeccioso / Suspeita</Label><DebouncedTextarea rows={2} value={v("agente_infeccioso")} onChange={e => set("agente_infeccioso", e.target.value)} placeholder="Agente etiológico ou suspeita clínica..." /></div></ClinicalOptionalField>}
+      {isFieldVisible('exames_lab') && <ClinicalOptionalField label="Exames Laboratoriais" value={v('exames_lab')} required={masterCampoFor('exames_lab')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['exames_lab']?.favorito} optional={compactComplements}><div><Label>Exames Laboratoriais</Label><DebouncedTextarea rows={2} value={v("exames_lab")} onChange={e => set("exames_lab", e.target.value)} placeholder="Resultados de sorologias, culturas..." /></div></ClinicalOptionalField>}
+      {isFieldVisible('esquema_terapeutico') && <ClinicalOptionalField label="Esquema Terapêutico" value={v('esquema_terapeutico')} required={masterCampoFor('esquema_terapeutico')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['esquema_terapeutico']?.favorito} optional={compactComplements}><div><Label>Esquema Terapêutico</Label><DebouncedTextarea rows={2} value={v("esquema_terapeutico")} onChange={e => set("esquema_terapeutico", e.target.value)} placeholder="Antibióticos, antivirais, duração..." /></div></ClinicalOptionalField>}
+      {isFieldVisible('medidas_controle') && <ClinicalOptionalField label="Medidas de Controle" value={v('medidas_controle')} required={masterCampoFor('medidas_controle')?.obrigatorio} favorite={profConfig?.campos_especialidade?.['medidas_controle']?.favorito} optional={compactComplements}><div><Label>Medidas de Controle</Label><DebouncedTextarea rows={2} value={v("medidas_controle")} onChange={e => set("medidas_controle", e.target.value)} placeholder="Isolamento, notificação, profilaxia..." /></div></ClinicalOptionalField>}
     </div>
   );
 
@@ -486,7 +495,9 @@ const CamposEspecialidade: React.FC<CamposEspecialidadeProps> = ({ profissao, va
         </CardTitle>
       </CardHeader>
       <CardContent className="px-4 pb-4 pt-0 space-y-0">
+        <ClinicalOptionalGroup label="Avaliação complementar — campos opcionais" labels={foldedLabels}>
         {renderFields()}
+        </ClinicalOptionalGroup>
         {renderCustomFields()}
         {masterCustomFields.length > 0 && (
           <div className="space-y-3 pt-2 border-t border-border/40 mt-3">

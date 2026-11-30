@@ -1,8 +1,8 @@
 import React from 'react';
-import ClinicalOptionalField from './ClinicalOptionalField';
+import ClinicalOptionalField, { ClinicalOptionalGroup, hasClinicalValue } from './ClinicalOptionalField';
 
-// Only known narrative complements may be folded. New/custom fields stay visible.
-const OPTIONAL_COMPLEMENTS = new Set(['historia_doenca', 'historico_saude', 'evolucao_clinica', 'resposta_paciente', 'ajuste_conduta', 'conduta', 'anamnese']);
+// Keep operational, result and urgent-care fields immediately available.
+const ESSENTIAL_FIELDS = new Set(['contador_sessao', 'sinais_vitais_urgencia', 'conduta_rapida', 'encaminhamento', 'tipo_procedimento', 'resultado', 'conduta_pos', 'procedimentos_realizados', 'intercorrencias']);
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { DebouncedInput } from '@/components/ui/debounced-input';
@@ -26,14 +26,19 @@ const DynamicProntuarioFields: React.FC<DynamicProntuarioFieldsProps> = ({
 }) => {
   if (!fields || fields.length === 0) return null;
 
+  const optional = (field: ProntuarioField) => !ESSENTIAL_FIELDS.has(field.key);
+  const foldedLabels = fields.filter(field => optional(field) && !field.obrigatorio
+    && !errors?.[field.key] && !hasClinicalValue(values[field.key])).map(field => field.key === 'alergias' ? 'Alergias: não informadas' : field.label);
+
   return (
+    <ClinicalOptionalGroup label="Informações complementares" labels={foldedLabels}>
     <div className="space-y-4">
       {fields.map((field) => {
         const value = values[field.key] || '';
         const error = errors?.[field.key];
 
         return (
-          <ClinicalOptionalField key={field.id} label={field.label} value={values[field.key]} required={field.obrigatorio} error={error} optional={OPTIONAL_COMPLEMENTS.has(field.key)}>
+          <ClinicalOptionalField key={field.id} label={field.label} value={values[field.key]} required={field.obrigatorio} error={error} optional={optional(field)}>
           <div className="space-y-1.5">
             <Label className="flex items-center gap-1">
               {field.label}
@@ -124,6 +129,7 @@ const DynamicProntuarioFields: React.FC<DynamicProntuarioFieldsProps> = ({
         );
       })}
     </div>
+    </ClinicalOptionalGroup>
   );
 };
 

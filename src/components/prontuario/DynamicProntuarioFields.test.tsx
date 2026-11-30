@@ -10,12 +10,12 @@ const field = (key: string, obrigatorio = false): ProntuarioField => ({
 });
 
 describe('dynamic clinical fields', () => {
-  it('folds only known empty optional complements and preserves custom fields, allergies and required data', () => {
+  it('groups empty optional fields, including custom evolution, while preserving required data', () => {
     render(<DynamicProntuarioFields
       fields={[field('evolucao_clinica'), field('anamnese', true), field('alergias'), field('custom_evolucao')]}
       values={{}} onChange={vi.fn()} />);
-    expect(screen.getByRole('button', { name: /evolucao_clinica/ })).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.getAllByRole('textbox')).toHaveLength(3);
+    expect(screen.getByRole('button', { name: /Informações complementares/ })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getAllByRole('textbox')).toHaveLength(1);
     expect(screen.getAllByRole('textbox', { hidden: true })).toHaveLength(4);
   });
 
