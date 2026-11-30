@@ -7,6 +7,7 @@ import { Ban, KeyRound, UserPlus, Unlock, ShieldCheck, RefreshCw, History, Loade
 import { maskPortalCpf, maskPortalEmail } from '@/lib/portalAccessDirectory';
 import { portalAssistanceRoute } from '@/lib/portalAssistance';
 import PortalAssistedAccess from './PortalAssistedAccess';
+import { portalCpfDigits } from '../../../supabase/functions/_shared/portal-credentials';
 
 export interface PortalPatientRow { id: string; nome: string; cpf: string | null; email: string | null; auth_user_id: string | null; unidade_id: string | null }
 type Diagnosis = { state: 'unlinked' | 'verified' | 'divergent' | 'unknown'; emailValid: boolean; emailConfirmed: boolean | null; lastSignIn: string | null };
@@ -77,7 +78,7 @@ export default function PortalPatientDetail({ patient, unitId, blockedIds, setti
           <div className="flex justify-between items-center gap-2"><h3 className="font-semibold">Diagnóstico da conta</h3><Button size="sm" variant="outline" disabled={loading} onClick={()=>setRefresh(n=>n+1)}><RefreshCw className="h-4 w-4 mr-1"/>Atualizar</Button></div>
           {loading ? <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin"/>Conferindo a conta…</p> : !d ? <p role="alert" className="text-sm text-muted-foreground">Diagnóstico indisponível. Nenhuma condição da conta foi presumida. Confira a publicação da função ou tente novamente.</p> :
             <dl className="space-y-3 text-sm">
-              <div><dt className="text-xs text-muted-foreground">Titularidade e vínculo</dt><dd className="font-medium">{d.state==='verified'?'Vínculo exclusivo e e-mail correspondente':d.state==='divergent'?'Divergência de vínculo ou e-mail — requer conferência':d.state==='unlinked'?'Sem conta vinculada':'Não foi possível confirmar'}</dd></div>
+              <div><dt className="text-xs text-muted-foreground">Titularidade e vínculo</dt><dd className="font-medium">{d.state==='verified'?'Vínculo exclusivo e identidade de acesso correspondente':d.state==='divergent'?'Divergência de vínculo ou e-mail — requer conferência':d.state==='unlinked'?'Sem conta vinculada':'Não foi possível confirmar'}</dd></div>
               <div><dt className="text-xs text-muted-foreground">E-mail cadastrado</dt><dd>{d.emailValid?'Formato válido':'Ausente ou inválido'}</dd></div>
               <div><dt className="text-xs text-muted-foreground">Confirmação no serviço de autenticação</dt><dd>{d.emailConfirmed===null?'Não confirmada':d.emailConfirmed?'Registrada (não comprova posse atual)':'Ainda não registrada'}</dd></div>
               <div><dt className="text-xs text-muted-foreground">Última autenticação registrada</dt><dd>{timeLabel(d.lastSignIn)}</dd><p className="text-xs text-muted-foreground">Não comprova utilização do portal ou sessão ativa.</p></div>
@@ -91,8 +92,8 @@ export default function PortalPatientDetail({ patient, unitId, blockedIds, setti
           {p.auth_user_id ? <>
             <Button className="w-full justify-start" variant="outline" disabled={busy || !detail || d?.state!=='verified'} onClick={()=>onCredential(p,'reset_password')}><KeyRound className="h-4 w-4 mr-2"/>Redefinir senha</Button>
             <Button className="w-full justify-start" variant="outline" disabled={busy || !detail || !settingsReady} onClick={()=>onBlock(p)}>{blocked?<Unlock className="h-4 w-4 mr-2"/>:<Ban className="h-4 w-4 mr-2"/>}{blocked?'Desbloquear':'Bloquear'} acesso</Button>
-          </> : <Button className="w-full justify-start" variant="outline" disabled={busy || !detail || !d?.emailValid} onClick={()=>onCredential(p,'create_access')}><UserPlus className="h-4 w-4 mr-2"/>Criar acesso</Button>}
-          {!p.email && <p className="text-xs text-muted-foreground">Oriente o paciente a atualizar o e-mail no cadastro da unidade. Não utilize endereços fictícios.</p>}
+          </> : <Button className="w-full justify-start" variant="outline" disabled={busy || !detail || !settingsReady || enabled !== true || blocked || (!d?.emailValid && !portalCpfDigits(p.cpf))} onClick={()=>onCredential(p,'create_access')}><UserPlus className="h-4 w-4 mr-2"/>Criar acesso</Button>}
+          {!p.email && <p className="text-xs text-muted-foreground">{portalCpfDigits(p.cpf) ? 'A criação assistida pode usar o CPF cadastrado, sem e-mail. Confirme presencialmente a identidade e entregue a senha somente ao paciente.' : 'Oriente o paciente a atualizar CPF ou e-mail próprio na ficha existente. Não utilize endereços fictícios.'}</p>}
           {d?.state==='divergent' && <p className="text-xs text-destructive">Não redefina a senha até conferir a titularidade.</p>}
         </section>
         <section className="rounded-xl border p-4 space-y-3">
