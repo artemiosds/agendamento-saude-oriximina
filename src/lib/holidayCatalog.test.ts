@@ -14,7 +14,7 @@ describe('importação de feriados Oriximiná',()=>{
  });
  it('preserva o horário parcial municipal e categoria facultativa',()=>{
   expect(ash.fullDay).toBe(false);expect(ash.start).toBe('00:00');expect(ash.end).toBe('14:00');
-  expect(holidayPayload(ash,'actor')).toEqual({titulo:'Quarta-feira de Cinzas',tipo:'ferias',data_inicio:'2026-02-18',data_fim:'2026-02-18',dia_inteiro:false,hora_inicio:'00:00',hora_fim:'14:00',unidade_id:'',profissional_id:'',criado_por:'actor'});
+  expect(holidayPayload(ash,'actor')).toEqual({titulo:'Quarta-feira de Cinzas',tipo:'ponto_facultativo',data_inicio:'2026-02-18',data_fim:'2026-02-18',dia_inteiro:false,hora_inicio:'00:00',hora_fim:'14:00',unidade_id:'',profissional_id:'',criado_por:'actor'});
   expect(y26.find(c=>c.date==='2026-06-04')?.kind).toBe('facultativo');
  });
  it('não presume o decreto anual de 2027 ou feriados móveis locais',()=>{
