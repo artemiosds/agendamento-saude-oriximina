@@ -3914,15 +3914,8 @@ const BpaExportar: React.FC = () => {
     }
   };
 
-  const handleImprimirConferencia = async () => {
-    if (!results || !(results.details.all.length || results.confRows.length)) {
-      toast.error("Gere a exportação BPA-I antes de imprimir.");
-      return;
-    }
-    try {
-      const ctx = obterContextoCabecalho();
-      const esc = (s: any) =>
-        String(s ?? "").replace(/[&<>]/g, (c) => (({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }) as any)[c]);
+  const auditoriaConferencia = useMemo(() => {
+    if (!results) return null;
       // Auditoria visual dos rejeitados por CID × procedimento, separada do TXT.
       const linhasRejeitadas = rejeitadosCidRef.current.map((r) => ({
         paciente_nome: String(r.paciente || "").toUpperCase(),
@@ -3948,13 +3941,26 @@ const BpaExportar: React.FC = () => {
           data_atendimento:formatarDataBR(String(row.data_atendimento || "").slice(0,10)),codigo_sigtap:sigtapCodigoExibicao(row.codigo_sigtap),
           pendencias:[row.motivo || row.pendencia || "Procedimento não exportado"],_ctx:{pront_id:String(row.id || ""),paciente_id:row.paciente_id || ""},
         }));
-      const audit = buildBpaConferenceAudit({
+      return buildBpaConferenceAudit({
         candidates:conferenceCandidatesRef.current,
         sources:results.details.all,
         pending:[...results.pendRows,...["missingCns","missingSexo","invalidNascimento","missingMunicipio","missingCbo","missingSigtap","missingNacionalidade","missingLogradouro","critical","rejectedProc"].flatMap(key=>(results.details as any)[key] || [])],
         rejected:[...linhasRejeitadas.map(row=>({...row,pendencias:["CID incompatível com o procedimento"]})),...otherRejected],
         txtAvailable:!!results.blobUrl,
       });
+  }, [results]);
+
+  const handleImprimirConferencia = async () => {
+    if (!results || !(results.details.all.length || results.confRows.length)) {
+      toast.error("Gere a exportação BPA-I antes de imprimir.");
+      return;
+    }
+    try {
+      const ctx = obterContextoCabecalho();
+      const esc = (s: any) =>
+        String(s ?? "").replace(/[&<>]/g, (c) => (({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }) as any)[c]);
+      const audit = auditoriaConferencia;
+      if (!audit) return;
       const confSorted = [...audit.rows].sort(cmpAlfa);
       const rowsHtml = buildBpaConferenceGroups(confSorted);
 
@@ -3993,12 +3999,12 @@ const BpaExportar: React.FC = () => {
   <div><b>Total de Atendimentos Realizados:</b> ${audit.totalAtendimentos}</div>
   <div><b>Total de linhas na conferência:</b> ${audit.totalRegistros}</div>
   <div><b>Aptos no Arquivo TXT:</b> ${audit.aptosNoTxt}</div>
-  <div><b>Com Pendências / Não exportados:</b> ${audit.comPendencias}</div>
+  <div><b>Fora do TXT:</b> ${audit.comPendencias}</div>
   <div><b>Responsável pela geração:</b> ${respo}</div>
   <div class="full"><b>Gerado em:</b> ${new Date().toLocaleString("pt-BR")}</div>
 </div>
-<p class="bpa-print-legend">Cada atendimento pode conter mais de um procedimento. Linhas no TXT + linhas não exportadas = total de linhas da conferência. Pendências sinalizadas em linhas “No TXT” são advertências de registros aceitos pelas regras e opções atuais.</p>
-<p class="bpa-print-legend">* Adicionais: diagnósticos da fonte utilizada para o registro desta linha, não enviados no TXT. A observação não substitui a revisão do vínculo clínico. “Sem CID” indica ausência de CID na linha exportada.</p>
+<p class="bpa-print-legend">Cada atendimento pode conter mais de um procedimento. Linhas sem indicação de pendência ou exclusão estão no TXT. As exceções são identificadas individualmente.</p>
+<p class="bpa-print-legend">* Adicionais: diagnósticos da fonte utilizada para o registro desta linha, não enviados no TXT. A observação não substitui a revisão do vínculo clínico. “Sem CID” indica campo CID em branco.</p>
 ${rowsHtml}`;
 
       const config = await loadDocumentConfig();
@@ -4220,7 +4226,16 @@ ${rowsHtml}`;
                         const v = e.target.value.toUpperCase().replace(/[^A-Z0-9.]/g, "").slice(0, 5);
                         setCidPadraoMap((prev) => ({ ...prev, [cod]: v }));
                       }}
-                      placeholder="CID (ex.: Z000)"
+                      onBlur={() => {
+                        const value = String(cidPadraoMap[cod] || "").trim().toUpperCase();
+                        if (cod === "0211020036" && value === "ECG") {
+                          setCidPadraoMap(prev => ({ ...prev, [cod]: "" }));
+                          toast.info("ECG é o nome do exame. CID padrão mantido em branco.");
+                        } else if (value && !/^[A-Z][0-9]{2}[A-Z0-9]?$/.test(value.replace(/\./g, ""))) {
+                          toast.error("CID padrão inválido. Informe um código CID-10 válido ou deixe em branco quando permitido.");
+                        }
+                      }}
+                      placeholder={cod === "0211020036" ? "CID opcional" : "CID (ex.: Z000)"}
                       aria-label="CID padrão"
                       className="font-mono max-w-[150px]"
                     />
@@ -4893,10 +4908,10 @@ ${rowsHtml}`;
                       </div>
                       <div>
                         <div className="text-xs text-muted-foreground">
-                          {formData.exportar_com_pendencias ? "Com pendência (exportados)" : "Bloqueados"}
+                          Fora do TXT (conferência)
                         </div>
-                        <div className={`font-bold text-lg ${formData.exportar_com_pendencias ? "text-amber-700 dark:text-amber-300" : "text-red-700 dark:text-red-300"}`}>
-                          {results.criticalCount}
+                        <div className="font-bold text-lg text-red-700 dark:text-red-300">
+                          {auditoriaConferencia?.comPendencias ?? 0}
                         </div>
                       </div>
                       <div>
@@ -4904,6 +4919,11 @@ ${rowsHtml}`;
                         <div className="font-bold text-lg">{results.headerDetails?.totalFolhas}</div>
                       </div>
                     </div>
+                    {auditoriaConferencia && (
+                      <div className="pt-2 border-t text-xs text-muted-foreground">
+                        Linhas na conferência: <b>{auditoriaConferencia.totalRegistros}</b> · Linhas no TXT com advertências registradas na conferência: <b>{auditoriaConferencia.rows.filter(row => row.txt_exportado && row.pendencias?.length).length}</b>
+                      </div>
+                    )}
                     {(results.resumo?.totalEliminacoesFinais ?? 0) > 0 && (
                       <div className="pt-2 border-t text-xs text-muted-foreground">
                         Linhas repetidas consolidadas (mesmo paciente, data, procedimento e CID):{" "}
@@ -4914,9 +4934,7 @@ ${rowsHtml}`;
                     {results.criticalCount > 0 && (
                       <div className="pt-2 border-t text-xs space-y-1">
                         <div className={`font-semibold ${formData.exportar_com_pendencias ? "text-amber-700 dark:text-amber-300" : "text-red-700 dark:text-red-300"}`}>
-                          {formData.exportar_com_pendencias
-                            ? "Pendências autorizadas — estes atendimentos ESTÃO no TXT e na conferência:"
-                            : "Motivos dos bloqueios:"}
+                          Ocorrências de validação ({results.criticalCount}) — consulte a situação de cada linha na conferência:
                         </div>
                         {results.stats.missingNacionalidade > 0 && (
                           <div>
