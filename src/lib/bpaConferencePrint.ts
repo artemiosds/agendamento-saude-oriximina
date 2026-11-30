@@ -90,7 +90,7 @@ export function buildBpaConferenceGroups(rows: readonly BpaConferenceRow[], opti
     </th></tr><tr><th>Nº</th><th>Atendimento</th><th>SIGTAP</th><th>${escape(cidHeader)}</th><th>Adicionais deste registro*</th><th>Conferido</th></tr></thead>
     <tbody>${entries.map(({ row: r }) => {
       const number = ++recordNumber;
-      const observation = r.txt_exportado === undefined ? '' : `<div class="bpa-observation${r.pendencias?.length || !r.txt_exportado ? ' bpa-pending' : ''}">${r.txt_exportado ? 'No TXT' : 'Fora do TXT'}${r.pendencias?.length ? ' · [PENDÊNCIA: ' + escape(r.pendencias.join(' | ')) + ']' : ''}</div>`;
+      const observation = (r.txt_exportado === undefined || (r.txt_exportado === true && !r.pendencias?.length)) ? '' : `<div class="bpa-observation${r.pendencias?.length || !r.txt_exportado ? ' bpa-pending' : ''}">${r.txt_exportado ? 'No TXT' : 'Fora do TXT'}${r.pendencias?.length ? ' · [PENDÊNCIA: ' + escape(r.pendencias.join(' | ')) + ']' : ''}</div>`;
       return `<tr data-bpa-record="${number}"><td class="bpa-nowrap">${number}</td><td class="bpa-nowrap">${escape(r.data_atendimento)}</td><td class="bpa-nowrap bpa-code">${escape(r.codigo_sigtap || '—')}</td><td class="bpa-nowrap bpa-cid">${escape(r.cid_usado && r.cid_usado !== '—' ? r.cid_usado : 'Sem CID')}</td><td class="bpa-additional">${escape(r.cids_adicionais?.join(', ') || '—')}${observation}</td><td aria-label="Marcação de conferência"></td></tr>`;
     }).join('')}</tbody></table>`).join('');
 }
