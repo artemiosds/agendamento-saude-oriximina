@@ -36,6 +36,15 @@ describe('diretório administrativo de bloqueios',()=>{
   expect(entries.find(e=>e.block.id==='c')?.block.diaInteiro).toBe(true);
   expect(entries.find(e=>e.block.id==='c')?.issues).toContain('Descrição de meio dia com bloqueio integral');
  });
+ it('reconhece ponto facultativo e permite filtrar pelo tipo e nome da categoria',()=>{
+  const row={...base,tipo:'ponto_facultativo',titulo:'Véspera de Natal'};
+  const entries=buildBlockDirectory([row],[],[],today,true,true);
+  expect(entries[0].issues).toEqual([]);
+  expect(entries[0].status).toBe('vigente');
+  expect(filterBlockDirectory(entries,{...emptyBlockFilter,type:'ponto_facultativo'})).toHaveLength(1);
+  expect(filterBlockDirectory(entries,{...emptyBlockFilter,search:'ponto facultativo'})).toHaveLength(1);
+  expect(filterBlockDirectory(entries,{...emptyBlockFilter,type:'ferias'})).toHaveLength(0);
+ });
  it('não declara cadastro ausente se a consulta não foi confirmada',()=>{
   const limited=buildBlockDirectory(rows,[],[],today,false,false);
   expect(limited.find(e=>e.block.id==='f')?.issues).toEqual([]);
