@@ -68,3 +68,23 @@ export const PORTAL_CPF_MAX_FAILURES = 5;
 export function portalCpfLocked(recentFailures: number): boolean {
   return recentFailures >= PORTAL_CPF_MAX_FAILURES;
 }
+
+/** IDs textuais reais da tabela pacientes; seguros também em filtros PostgREST. */
+export const isPortalPatientId = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(id);
+export function portalCpfDigits(value: unknown): string | null {
+  if (typeof value !== 'string' || !/^(?:\d{11}|\d{3}\.\d{3}\.\d{3}-\d{2})$/.test(value.trim())) return null;
+  const digits = value.replace(/\D/g, '');
+  if (/^(\d)\1{10}$/.test(digits)) return null;
+  const check = (size: number) => { let sum = 0; for (let i = 0; i < size; i++) sum += Number(digits[i]) * (size + 1 - i); const v = (sum * 10) % 11; return (v === 10 ? 0 : v) === Number(digits[size]); };
+  return check(9) && check(10) ? digits : null;
+}
+export function portalCpfIdentityEmail(cpf: unknown): string | null {
+  const digits = portalCpfDigits(cpf);
+  return digits ? portalCpfLoginEmail(digits) : null;
+}
+export function portalAccountEmailMatches(patient: {email?: unknown; cpf?: unknown}, accountEmail: unknown): boolean {
+  const actual = portalEmail(accountEmail);
+  if (!actual) return false;
+  if (actual.endsWith('@' + PORTAL_CPF_LOGIN_DOMAIN)) return actual === portalCpfIdentityEmail(patient.cpf);
+  return actual === portalEmail(patient.email);
+}
