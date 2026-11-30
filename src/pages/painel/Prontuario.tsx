@@ -2012,7 +2012,7 @@ const ProntuarioPage: React.FC = () => {
 
   // Último atendimento do mesmo profissional com este paciente (para "Repetir procedimentos")
   const { ultimoAtendProcs, repeatHistoryError } = usePreviousProcedures({
-    patientId: form.paciente_id, date: form.data_atendimento, editId, open: dialogOpen && procedureHistoryOpen,
+    patientId: form.paciente_id, date: form.data_atendimento, editId, open: dialogOpen,
     form, user, mergeProcedimentos,
   });
 
@@ -5576,6 +5576,19 @@ const ProntuarioPage: React.FC = () => {
               <p role="status" className="text-sm text-amber-700">Não foi possível consultar os procedimentos anteriores. Feche e abra o prontuário para tentar novamente.</p>
             )}
             {isProfBlocoVisible('procedimentos') && form.paciente_id && <BpaCadastroAviso patientId={form.paciente_id} />}
+            {/* Repetir procedimentos do último atendimento (mesmo profissional) */}
+            {isProfBlocoVisible('procedimentos') && ultimoAtendProcs && (
+              <div className="rounded-lg border border-primary/30 bg-primary/5 p-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs">
+                  <div className="font-semibold text-primary flex items-center gap-1"><History className="h-3.5 w-3.5" /> Último atendimento ({ultimoAtendProcs.data})</div>
+                  <div className="text-muted-foreground">{ultimoAtendProcs.itens.length} procedimento(s): {ultimoAtendProcs.itens.map((i) => i.id).join(", ")}</div>
+                </div>
+                <Button type="button" size="sm" onClick={repetirProcedimentosAnteriores}>
+                  <Plus className="h-3 w-3 mr-1" /> Repetir procedimentos
+                </Button>
+              </div>
+            )}
+
             {isProfBlocoVisible('procedimentos') && form.paciente_id && (
               <section className="clinical-procedure-history min-w-0 rounded-lg border border-border bg-card">
                 <button type="button" aria-expanded={procedureHistoryOpen} aria-controls="clinical-procedure-history"
@@ -5592,19 +5605,6 @@ const ProntuarioPage: React.FC = () => {
                   </div>}
                   {!procedureHistoryLoading && !procedureHistoryError && procedureHistoryResultScope === procedureHistoryScope && pacienteProcHistory.length === 0 &&
                     <p className="text-xs text-muted-foreground">Nenhum procedimento anterior encontrado.</p>}
-            {/* Repetir procedimentos do último atendimento (mesmo profissional) */}
-            {isProfBlocoVisible('procedimentos') && ultimoAtendProcs && (
-              <div className="rounded-lg border border-primary/30 bg-primary/5 p-3 flex flex-wrap items-center justify-between gap-2">
-                <div className="text-xs">
-                  <div className="font-semibold text-primary flex items-center gap-1"><History className="h-3.5 w-3.5" /> Último atendimento ({ultimoAtendProcs.data})</div>
-                  <div className="text-muted-foreground">{ultimoAtendProcs.itens.length} procedimento(s): {ultimoAtendProcs.itens.map((i) => i.id).join(", ")}</div>
-                </div>
-                <Button type="button" size="sm" onClick={repetirProcedimentosAnteriores}>
-                  <Plus className="h-3 w-3 mr-1" /> Repetir procedimentos
-                </Button>
-              </div>
-            )}
-
             {/* Histórico de Procedimentos do Paciente */}
             {isProfBlocoVisible('procedimentos') && form.paciente_id && procedureHistoryResultScope === procedureHistoryScope && pacienteProcHistory.length > 0 && (
               <div className="rounded-lg border border-primary/20 bg-primary/5 p-3">
