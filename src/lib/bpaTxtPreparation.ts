@@ -184,7 +184,7 @@ export function prepareBpaTxtRecord(input: BpaTxtPreparationInput) {
   }
   if (cid && procedure?.cids.size && !procedure.cids.has(cid)) {
     cidIssue(`CID ${cid} incompatível com o procedimento ${digits(record.procedimento)} na referência carregada.`);
-    if (input.allowPending && !input.cidRequired) cid = "";
+    // CID existente permanece íntegro sob autorização manual; não apagar diagnóstico real.
   }
   if (!cid && input.cidRequired) errors.push("CID obrigatório ausente para este procedimento.");
   record.cid = cid;
