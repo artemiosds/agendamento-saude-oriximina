@@ -88,6 +88,18 @@ describe('conferência completa independente do TXT',()=>{
   expect(doc.body.textContent).toContain('[PENDÊNCIA: Paciente sem CNS]');
   expect(JSON.stringify(input)).toBe(snapshot);
  });
+ it('mantém linhas válidas compactas e diferencia advertência de exclusão em 54 registros',()=>{
+  const accepted=candidates(53);
+  const source=sources(54);
+  const audit=buildBpaConferenceAudit({candidates:accepted,sources:source,pending:[{...source[0],pendencias:['Advertência cadastral']},{...source[53],pendencias:['SIGTAP ausente']}],txtAvailable:true});
+  expect(audit).toMatchObject({totalAtendimentos:54,totalRegistros:54,aptosNoTxt:53,comPendencias:1});
+  const doc=new DOMParser().parseFromString(buildBpaConferenceGroups(audit.rows),'text/html');
+  expect(doc.querySelectorAll('tbody tr')).toHaveLength(54);
+  expect(doc.querySelectorAll('.bpa-observation')).toHaveLength(2);
+  expect(doc.querySelector('[data-bpa-record="1"]')?.textContent).toContain('No TXT');
+  expect(doc.querySelector('[data-bpa-record="2"] .bpa-observation')).toBeNull();
+  expect(doc.querySelector('[data-bpa-record="54"]')?.textContent).toContain('Fora do TXT');
+ });
  it('permite imprimir quando todos estão pendentes e o TXT foi bloqueado',()=>{
   const audit=buildBpaConferenceAudit({candidates:[],sources:sources(3),pending:sources(3).map(source=>({...source,pendencias:['CBO não informado']})),txtAvailable:false});
   expect(audit).toMatchObject({totalRegistros:3,aptosNoTxt:0,comPendencias:3});
