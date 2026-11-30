@@ -65,12 +65,50 @@ describe("preparação isolada do TXT BPA-I", () => {
   });
 
   it.each(["", "11111111111", "52998224724", "12345678901", "texto52998224725"])(
-    "não libera documento inválido por opção de pendências: %j", (invalidCpf) => {
+    "bloqueia identificação inválida no modo estrito: %j", (invalidCpf) => {
       const source = input();
       source.record = { ...source.record, cnsPaciente: "", cpfPaciente: invalidCpf };
       expect(prepareBpaTxtRecord(source).errors.join(" ")).toContain("sem CNS válido e sem CPF válido");
     },
   );
+
+  it.each(["", "000000000000000", "123", "700000000000004"])("permite geração autorizada sem CNS/CPF válidos (%j), sem inventar identificação", (invalidCns) => {
+    const source = input();
+    source.record = { ...source.record, cnsPaciente: invalidCns, cpfPaciente: "11111111111" };
+    const result = prepareBpaTxtRecord({ ...source, allowPending: true });
+    expect(result.errors).toEqual([]);
+    expect(result.warnings.join(" ")).toContain("Identificação — pendência autorizada");
+    const line = buildRegistro03(result.record).line;
+    expect(line).toHaveLength(351);
+    expect(readRegistro03Field(line, "cnsPaciente")).toBe(" ".repeat(15));
+    expect(readRegistro03Field(line, "cpfPaciente")).toBe(" ".repeat(11));
+    expect(auditRegistro03Serialization(result.record, line, { allowValidCpfIdentification: true }).map(issue => issue.category)).toEqual(["missing-required-data"]);
+    expect(source.record.cnsPaciente).toBe(invalidCns);
+  });
+
+  it("permite geração autorizada com CPF obrigatório ausente, preservando CNS válido", () => {
+    const source = input();
+    source.catalog = catalog({ mandatoryCpf: true });
+    source.record = { ...source.record, cpfPaciente: "" };
+    const result = prepareBpaTxtRecord({ ...source, allowPending: true });
+    expect(result.errors).toEqual([]);
+    expect(result.record.cnsPaciente).toBe(cns);
+    expect(result.record.cpfPaciente).toBe("");
+    expect(result.warnings.join(" ")).toContain("atributo 058");
+    expect(auditRegistro03Serialization(result.record, buildRegistro03(result.record).line, { allowValidCpfIdentification: true })).toEqual([]);
+  });
+
+  it("permite gerar com ambos os documentos ausentes mesmo quando CPF é obrigatório, sem ocultar as pendências", () => {
+    const source = input();
+    source.catalog = catalog({ mandatoryCpf: true });
+    source.record = { ...source.record, cpfPaciente: "", cnsPaciente: "" };
+    const result = prepareBpaTxtRecord({ ...source, allowPending: true });
+    expect(result.errors).toEqual([]);
+    expect(result.warnings.join(" ")).toContain("atributo 058");
+    expect(result.warnings.join(" ")).toContain("sem CNS válido");
+    expect(result.record.cnsPaciente).toBe("");
+    expect(result.record.cpfPaciente).toBe("");
+  });
 
   it("exige CPF pelo atributo 058 mesmo que exista CNS válido", () => {
     const source = input();
