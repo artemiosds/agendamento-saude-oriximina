@@ -87,3 +87,23 @@ describe('CPF + data de nascimento no primeiro acesso', () => {
     expect(portalCpfLocked(5)).toBe(true);
   });
 });
+
+import { isPortalPatientId, portalCpfDigits, portalCpfIdentityEmail, portalAccountEmailMatches } from '../../supabase/functions/_shared/portal-credentials';
+describe('gestão assistida por CPF', () => {
+  it('aceita ID textual legado sem permitir expressões de filtro', () => {
+    expect(isPortalPatientId('p1770000000000')).toBe(true);
+    expect(isPortalPatientId('legacy-patient_123456')).toBe(true);
+    for (const value of ['', 'a,b', 'a)', 'a b', 'a"', null, 'x'.repeat(81)]) expect(isPortalPatientId(value)).toBe(false);
+  });
+  it('reconhece CPF válido e rejeita CPF incompleto ou inválido', () => {
+    expect(portalCpfDigits('529.982.247-25')).toBe('52998224725');
+    expect(portalCpfIdentityEmail('52998224725')).toBe(portalCpfLoginEmail('52998224725'));
+    for (const value of ['52998224724','00000000000','123',null]) expect(portalCpfDigits(value)).toBeNull();
+  });
+  it('confere identidade CPF sem alterar e-mail do cadastro', () => {
+    const patient = {cpf:'52998224725',email:null};
+    expect(portalAccountEmailMatches(patient,portalCpfLoginEmail('52998224725'))).toBe(true);
+    expect(portalAccountEmailMatches(patient,portalCpfLoginEmail('12345678901'))).toBe(false);
+    expect(portalAccountEmailMatches(patient,'contato@exemplo.com')).toBe(false);
+  });
+});
