@@ -1,4 +1,8 @@
 import React from 'react';
+import ClinicalOptionalField from './ClinicalOptionalField';
+
+// Only known narrative complements may be folded. New/custom fields stay visible.
+const OPTIONAL_COMPLEMENTS = new Set(['historia_doenca', 'historico_saude', 'evolucao_clinica', 'resposta_paciente', 'ajuste_conduta', 'conduta', 'anamnese']);
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { DebouncedInput } from '@/components/ui/debounced-input';
@@ -29,7 +33,8 @@ const DynamicProntuarioFields: React.FC<DynamicProntuarioFieldsProps> = ({
         const error = errors?.[field.key];
 
         return (
-          <div key={field.id} className="space-y-1.5">
+          <ClinicalOptionalField key={field.id} label={field.label} value={values[field.key]} required={field.obrigatorio} error={error} optional={OPTIONAL_COMPLEMENTS.has(field.key)}>
+          <div className="space-y-1.5">
             <Label className="flex items-center gap-1">
               {field.label}
               {field.obrigatorio && <span className="text-destructive">*</span>}
@@ -115,6 +120,7 @@ const DynamicProntuarioFields: React.FC<DynamicProntuarioFieldsProps> = ({
 
             {error && <p className="text-[10px] text-destructive font-medium">{error}</p>}
           </div>
+          </ClinicalOptionalField>
         );
       })}
     </div>
