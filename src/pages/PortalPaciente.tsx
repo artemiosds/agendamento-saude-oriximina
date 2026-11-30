@@ -1,10 +1,12 @@
+import {usePortalQueueStatus} from '@/hooks/usePortalQueueStatus';
+import PortalQueueStatusCard from '@/components/portal/PortalQueueStatusCard';
 import { patientCpfError } from '@/lib/patientCpf';
 import { PORTAL_GUIDE_SECURITY, PORTAL_FIRST_ACCESS_HELP } from '@/lib/portalAssistance';
 import { portalFirstAccessIdentity } from '../../supabase/functions/_shared/portal-credentials';
 import { portalSafeTab, portalAllowedTabs, portalAppointmentSections, canPrintPortalReceipt, type PortalTab } from '@/lib/portalPermissionView';
 import { isDiagnosticAppointment, getEffectiveDiagnosticStatus, getDiagnosticStatusLabel } from '@/lib/diagnosticExams';
 import React, { useState, useEffect, useRef } from 'react';
-import { parsePortalAccess, mergePortalQueue, type PortalQueueEntry } from '@/lib/portalPatientSecurity';
+import { parsePortalAccess } from '@/lib/portalPatientSecurity';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -42,7 +44,6 @@ interface AgendamentoData {
   custom_data?: Record<string, any>;
 }
 
-type FilaData = PortalQueueEntry;
 
 const statusLabels: Record<string, { label: string; class: string }> = {
   pendente: { label: 'Pendente', class: 'bg-warning/10 text-warning' },
@@ -67,7 +68,6 @@ const PortalPaciente: React.FC = () => {
   const [showLoginSenha, setShowLoginSenha] = useState(false);
   const [paciente, setPaciente] = useState<PacienteData | null>(null);
   const [agendamentos, setAgendamentos] = useState<AgendamentoData[]>([]);
-  const [fila, setFila] = useState<FilaData[]>([]);
   const cancelPending = useRef(new Set<string>());
   const [unidades, setUnidades] = useState<any[]>([]);
   const [dados, setDados] = useState<DadosPacienteValue>(emptyDadosPaciente());
@@ -75,6 +75,7 @@ const PortalPaciente: React.FC = () => {
   const [perms, setPerms] = useState<PortalPermissoes>(PORTAL_PERMISSOES_PADRAO);
   const [activeTab,setActiveTab] = useState<PortalTab>('proximos');
   const [accessUnconfirmed,setAccessUnconfirmed] = useState(false);
+  const {rows:fila,loading:queueLoading,error:queueError}=usePortalQueueStatus(paciente?.id,isLoggedIn&&perms.verFila&&!accessUnconfirmed);
   const retryAccess = useRef<(() => void) | null>(null);
   const sessionRevision = useRef(0);
 
@@ -148,63 +149,6 @@ const PortalPaciente: React.FC = () => {
     }
   };
 
-  // A inscrição só existe durante uma sessão autorizada, para a ficha atual.
-  useEffect(() => {
-    if (!isLoggedIn || !paciente?.id || !perms.verFila || accessUnconfirmed) { setFila([]); return; }
-    const patientId = paciente.id;
-    let active = true;
-    let revision = 0;
-    let queue: FilaData[] = [];
-    let initialized = false;
-    const notify = (item: FilaData) => {
-      try { navigator.vibrate?.([200, 100, 200, 100, 400]); } catch { /* dispositivo sem vibração */ }
-      toast.warning(`Atenção! Você foi chamado para atendimento no setor: ${item.setor || 'atendimento'}.`, { duration: 12000 });
-    };
-    const apply = (item: FilaData) => {
-      const result = mergePortalQueue(queue, item, patientId);
-      queue = result.queue;
-      setFila(queue);
-      if (result.called) notify(item);
-    };
-    const refresh = async () => {
-      const requestRevision = ++revision;
-      const { data, error } = await (supabase as any).from('fila_espera')
-        .select('id,paciente_id,posicao,status,hora_chegada,setor,profissional_id')
-        .eq('paciente_id', patientId).in('status', ['aguardando', 'chamado']);
-      if (!active || error || requestRevision !== revision) return;
-      const next = (data || []) as FilaData[];
-      if (initialized) next.filter(item => item.status === 'chamado' &&
-        !queue.some(old => old.id === item.id && old.status === 'chamado')).forEach(notify);
-      queue = next;
-      initialized = true;
-      setFila(queue);
-    };
-    const receive = (payload: { new: Record<string, unknown> }) => {
-      if (!active) return;
-      revision++;
-      apply(payload.new as unknown as FilaData);
-      // Se chegou um evento durante a carga inicial, recarrega os demais registros.
-      if (!initialized) void refresh();
-    };
-    const channel = supabase.channel('portal-fila-' + patientId)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'fila_espera', filter: 'paciente_id=eq.' + patientId }, receive)
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'fila_espera', filter: 'paciente_id=eq.' + patientId }, receive)
-      .subscribe(status => { if (status === 'SUBSCRIBED' && active) void refresh(); });
-    void refresh();
-    const onFocus = () => { if (active) void refresh(); };
-    window.addEventListener('focus', onFocus);
-    window.addEventListener('online', onFocus);
-    // Reconcilia também remoções e quedas de conexão sem confiar em DELETE sem filtro.
-    const timer = window.setInterval(onFocus, 30000);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-      window.removeEventListener('focus', onFocus);
-      window.removeEventListener('online', onFocus);
-      void supabase.removeChannel(channel);
-    };
-  }, [isLoggedIn, paciente?.id, perms.verFila, accessUnconfirmed]);
-
   const loadPacienteData = async (authUserId: string) => {
     const revision = ++sessionRevision.current;
     const { data: pac } = await (supabase as any).from('pacientes').select('*').eq('auth_user_id', authUserId).single();
@@ -254,7 +198,7 @@ const PortalPaciente: React.FC = () => {
 
   const clearPortalSession = () => {
     sessionRevision.current++; setAccessUnconfirmed(false); setActiveTab('proximos');
-    setIsLoggedIn(false); setPaciente(null); setAgendamentos([]); setFila([]);
+    setIsLoggedIn(false); setPaciente(null); setAgendamentos([]);
     setDados(emptyDadosPaciente()); setUnidades([]);
   };
   const handleLogout = async () => { clearPortalSession(); await supabase.auth.signOut(); };
@@ -865,28 +809,13 @@ const PortalPaciente: React.FC = () => {
           </TabsContent>}
 
           {perms.verFila && <TabsContent value="fila" className="space-y-3">
+            {queueError && <p role="alert" className="rounded-lg border border-warning/30 bg-warning/5 p-3 text-sm">Não foi possível atualizar a posição na fila. A consulta será refeita automaticamente; você também pode voltar à página para tentar novamente.</p>}
             {fila.length === 0 ? (
               <Card className="shadow-card border-0"><CardContent className="p-8 text-center text-muted-foreground">
                 <List className="w-10 h-10 mx-auto mb-3 opacity-30" />
-                <p>Você não está em nenhuma fila de espera.</p>
+                <p>{queueLoading?'Atualizando sua fila...':queueError?'Posição indisponível no momento.':'Você não está em nenhuma fila de espera.'}</p>
               </CardContent></Card>
-            ) : fila.map(f => (
-              <Card key={f.id} className="shadow-card border-0">
-                <CardContent className="p-4">
-                  <div className="flex items-center gap-4">
-                    <div className="w-12 h-12 rounded-full gradient-primary flex items-center justify-center text-primary-foreground font-bold text-lg">{f.posicao}º</div>
-                    <div className="flex-1">
-                      <p className="font-medium text-foreground">Posição {f.posicao} na fila</p>
-                      <p className="text-sm text-muted-foreground">Setor: {f.setor}</p>
-                      <p className="text-xs text-muted-foreground">Chegada: {f.hora_chegada}</p>
-                    </div>
-                    <span className={cn("text-xs px-2.5 py-1 rounded-full font-medium", f.status === 'chamado' ? 'bg-success/10 text-success animate-pulse' : 'bg-warning/10 text-warning')}>
-                      {f.status === 'chamado' ? '🔔 Chamado!' : 'Aguardando'}
-                    </span>
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
+            ) : fila.map(entry => <PortalQueueStatusCard key={entry.id} entry={entry} unitName={unidades.find(unit=>unit.id===entry.unidade_id)?.nome}/>)}
           </TabsContent>}
         </Tabs>}
       </div>

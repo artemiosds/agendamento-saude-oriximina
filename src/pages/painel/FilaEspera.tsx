@@ -2271,6 +2271,8 @@ const FilaEspera: React.FC = () => {
               : (f as any).especialidadeDestino
                 ? `Aberto para: ${getProfissaoLabel(profissionais, (f as any).especialidadeDestino)}`
                 : "Qualquer profissional";
+            const professionalCbo = resolveProfessionalCbo(f.profissionalId) || String(f.customData?.cbo_destino || "");
+            const professionalCboLabel = [prof?.profissao || f.especialidadeDestino, professionalCbo ? `CBO ${professionalCbo}` : ""].filter(Boolean).join(" · ");
             const statusInfo = statusLabels[f.status];
             return (
               <FilaEsperaItemRow
@@ -2281,6 +2283,8 @@ const FilaEspera: React.FC = () => {
                 pacienteTelefone={pacienteMap.get(f.pacienteId)?.telefone}
                 pacienteCondicao={(() => { const pc: any = pacienteMap.get(f.pacienteId); return pc ? { tipoCondicao: pc.tipo_condicao, mobilidade: pc.mobilidade, isAutista: pc.isAutista } : undefined; })()}
                 profLabel={profLabel}
+                atendimentoProfissionalNome={prof?.nome}
+                profissionalCboLabel={professionalCboLabel}
                 unidadeNome={unidade?.nome || ""}
                 isChamado={isChamado}
                 isActive={isActive}

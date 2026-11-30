@@ -27,3 +27,17 @@ describe('fila do paciente', () => {
     expect(mergePortalQueue([row], { ...row, status: 'atendido' }, 'p1').queue).toEqual([]);
   });
 });
+
+import {parsePortalQueueStatus} from './portalPatientSecurity';
+it('aceita somente o paciente atual e descarta campos extras e sequência histórica da RPC',()=>{
+ const rows=parsePortalQueueStatus([{...row,posicao:13000,posicao_real:4,total_aguardando:29,cpf:'não propagar'},{...row,id:'other',paciente_id:'p2',posicao_real:1,total_aguardando:29}],'p1');
+ expect(rows).toHaveLength(1);expect(rows[0].posicao_real).toBe(4);expect(rows[0]).not.toHaveProperty('posicao');expect(rows[0]).not.toHaveProperty('cpf');
+});
+it.each([0,-1,30,NaN,Infinity,'4'] as const)('não apresenta posição inválida %s como ordinal',posicao_real=>{
+ expect(parsePortalQueueStatus([{...row,posicao_real,total_aguardando:29}],'p1')[0].posicao_real).toBeNull();
+});
+it('mantém a entrada em atendimento sem um ordinal de espera',()=>{
+ const current={...row,status:'em_atendimento',posicao_real:null,total_aguardando:28};
+ expect(mergePortalQueue([row],current,'p1').queue).toHaveLength(1);
+ expect(parsePortalQueueStatus([current],'p1')[0].posicao_real).toBeNull();
+});

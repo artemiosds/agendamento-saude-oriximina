@@ -31,7 +31,7 @@ describe('cartão compacto da fila preserva ações e contexto',()=>{
  });
  it('não mostra ações de gestão quando canManage é falso, preservando o contexto clínico',()=>{
   const p=props({canManage:false,passportProfessionalId:'prof',f:{...props().f,origemCadastro:'demanda_reprimida',descricaoClinica:'Avaliação clínica',cid:'Z000'},legalPriorityLabels:['Idoso 80+','TEA'],manchesterRisco:{color:'hsl(var(--warning))',subtitle:'Urgente'},absenceInfo:{date:'2026-11-01',reason:'Transporte'}});render(<FilaEsperaItemRow {...p}/>);
-  expect(screen.queryByRole('button')).toBeNull();expect(screen.getByText('Urgente (Manchester) · Idoso 80+ · TEA')).toBeInTheDocument();
+  expect(screen.queryByRole('button')).toBeNull();expect(screen.getByText('Urgente (Manchester)')).toBeInTheDocument();expect(screen.getByText('Idoso 80+')).toBeInTheDocument();expect(screen.getByText('TEA')).toBeInTheDocument();
   expect(screen.queryByText('Normal')).toBeNull();expect(screen.getByText('Passaporte p1')).toBeInTheDocument();expect(screen.getByText('Demanda reprimida')).toBeInTheDocument();
   expect(screen.getByText(/Observações e histórico/)).toHaveTextContent('Falta anterior');
  });
@@ -43,5 +43,33 @@ describe('cartão compacto da fila preserva ações e contexto',()=>{
   await action('Agendar / reagendar');expect(p.onReagendar).toHaveBeenCalledWith(p.f);
   await action('Remover da fila');expect(p.onRemover).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button',{name:'Remover'}));expect(p.onRemover).toHaveBeenCalledWith(p.f);
+ });
+});
+
+describe('fila: leitura clínica e permanência',()=>{
+ it('separa prioridade legal do risco e mantém destaque do profissional em atendimento',()=>{
+  const p=props({f:{...props().f,status:'em_atendimento'},atendimentoProfissionalNome:'ANA TESTE',profissionalCboLabel:'Fisioterapia · CBO 223605',legalPriorityLabels:['Idoso 80+','TEA','Gestante','PNE'],manchesterRisco:{color:'#FACC15',subtitle:'Urgente'}});
+  render(<FilaEsperaItemRow {...p}/>);
+  expect(screen.getByText('Em atendimento com ANA TESTE')).toBeInTheDocument();
+  expect(screen.getByText('Fisioterapia · CBO 223605')).toBeInTheDocument();
+  const legal=screen.getByLabelText('Prioridades legais');
+  expect(legal).toHaveTextContent('Idoso 80+');expect(legal).toHaveTextContent('TEA');expect(legal).not.toHaveTextContent('Manchester');
+  expect(screen.getByText('Urgente (Manchester)')).toBeInTheDocument();
+  expect(screen.queryByRole('button',{name:'Encaixar / Agendar'})).not.toBeInTheDocument();
+ });
+ it('não inventa um profissional para paciente em atendimento com destino aberto',()=>{
+  render(<FilaEsperaItemRow {...props({f:{...props().f,status:'em_atendimento'},profLabel:'Qualquer profissional'})}/>);
+  expect(screen.getByText('Em atendimento · Profissional não informado')).toBeInTheDocument();
+ });
+ it.each([[0,'bg-success'],[15,'bg-success'],[16,'bg-warning'],[30,'bg-warning'],[31,'bg-destructive'],[180,'bg-destructive']] as const)('permanência %s min usa a faixa %s sem alterar prioridade ou acionar handlers',(waitMin,color)=>{
+  const p=props({waitMin});render(<FilaEsperaItemRow {...p}/>);
+  const meter=screen.getByRole('meter');expect(meter).toHaveAttribute('aria-valuenow',String(waitMin));
+  expect(meter.firstElementChild).toHaveClass(color);expect(p.onChamar).not.toHaveBeenCalled();expect(p.onReagendar).not.toHaveBeenCalled();
+  expect(screen.queryByText(/Manchester/)).toBeNull();
+ });
+ it('identifica o encaixe na grade sem habilitar agendamento duplicado',()=>{
+  render(<FilaEsperaItemRow {...props({f:{...props().f,status:'encaixado'},isActive:false,profLabel:'ANA TESTE — Fisioterapia'})}/>);
+  expect(screen.getByText('Encaixado na grade · ANA TESTE — Fisioterapia')).toBeInTheDocument();
+  expect(screen.queryByRole('button',{name:'Encaixar / Agendar'})).toBeNull();
  });
 });
