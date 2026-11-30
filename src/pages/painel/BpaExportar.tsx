@@ -3205,6 +3205,8 @@ const BpaExportar: React.FC = () => {
                 record: registroFinal,
                 catalog: catalogoOficial,
                 cidOriginal: cidBrutoFinal,
+                cidRequired: !!validacaoCtxLinha.restricoes[proc]?.cidObrigatorio,
+                allowPending: formData.exportar_com_pendencias,
                 explicitProcedureCids: [procEntry.cid, ...sigtapVinculadoItens
                   .filter(item => somenteNumeros(item.codigo) === somenteNumeros(procEntry.codigo))
                   .map(item => item.cid)],
@@ -3256,7 +3258,9 @@ const BpaExportar: React.FC = () => {
                 },
               };
 
-              conferenceCandidatesRef.current.push(rowConf);
+              const conferenceRow = { ...rowConf, cid_usado: cidExibicao(txtPrepared.record.cid),
+                pendencias: [...txtPrepared.errors, ...txtPrepared.warnings.filter(w => w.startsWith("CID "))] };
+              conferenceCandidatesRef.current.push(conferenceRow);
               if (conferenceEligible) {
                 confRows.push(rowConf);
                 conferenceCount++;
@@ -3265,7 +3269,7 @@ const BpaExportar: React.FC = () => {
                 }
               }
               if (txtPrepared.errors.length) {
-                // Não passa pelo override de pendências: identificação/CID precisam ser válidos.
+                // Somente impedimentos restantes após aplicar as exceções autorizadas.
                 txtAudit.push({ paciente: ident, procedimento: proc, motivos: txtPrepared.errors });
                 warnings.push(`${ident}: linha ${proc} bloqueada somente no TXT — ${txtPrepared.errors.join(" | ")}`);
                 continue;
@@ -3294,6 +3298,7 @@ const BpaExportar: React.FC = () => {
               }
               linhasProducao.push(l);
               rowConf.txt_exportado = true;
+              conferenceRow.txt_exportado = true;
               itensControle.push({ procedimento: proc, quantidade });
               exportedCount++;
             }
@@ -3354,12 +3359,13 @@ const BpaExportar: React.FC = () => {
         return;
       }
 
-      if (exportedCount === 0 && (txtAudit.length > 0 || criticalCount > 0)) {
+      if (exportedCount === 0) {
+        const motivos = [...new Set([...txtAudit.flatMap(row => row.motivos), ...details.rejectedProc.map(row => row.motivo || row.pendencia), ...details.critical.map(row => row.pendencia)].filter(Boolean))].slice(0, 4);
         setResults({
           totalFound: prontuarios.length, exportedCount: conferenceCount,
           txtExportedCount: 0, txtAudit, warnings, criticalCount, stats, details,
           resumo: { ...resumoIntegridade, totalRegistros03: 0 },
-          error: "Nenhuma linha aprovada na auditoria do TXT. Corrija as pendências indicadas e gere novamente.",
+          error: motivos.length ? `Nenhuma linha exportada. Motivos: ${motivos.join(" | ")}` : "Nenhum procedimento exportável encontrado na seleção. Confira a competência, o profissional e os procedimentos registrados.",
           fileName: "", blobUrl: null, confRows, pendRows, headerPreview: null, headerDetails: null,
         });
         setLoading(false);
