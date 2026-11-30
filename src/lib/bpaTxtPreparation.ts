@@ -135,9 +135,16 @@ export function prepareBpaTxtRecord(input: BpaTxtPreparationInput) {
   const cpfRequired = Boolean(procedure?.detalhes?.has("058"));
   const indigenousCnsException = cpfRequired && digits(record.racaCor) === "05" && cnsValid &&
     allowsBpaIndigenousCnsIdentification(input.catalog);
+  // A autorização já existente na tela permite gerar o arquivo para conferência
+  // com dados faltantes, sem inventar identificação nem declarar aceitação pelo SUS.
+  const identificationIssue = (message: string) => {
+    if (input.allowPending) warnings.push(`Identificação — pendência autorizada: ${message} Sujeito à rejeição pelo BPA/SIA.`);
+    else errors.push(message);
+  };
   if (cpfRequired && !cpfValid && !indigenousCnsException) {
-    errors.push("CPF válido obrigatório para este procedimento na competência (atributo 058).");
-  } else if (cpfValid && (cpfRequired || !cnsValid)) {
+    identificationIssue("CPF válido obrigatório para este procedimento na competência (atributo 058).");
+  }
+  if (cpfValid && (cpfRequired || !cnsValid)) {
     record.cnsPaciente = "";
     record.cpfPaciente = cpf;
     record.semCpf = "N";
@@ -149,7 +156,12 @@ export function prepareBpaTxtRecord(input: BpaTxtPreparationInput) {
     record.cpfPaciente = "";
     if (cpfValid) adjustments.push("Identificação pelo CNS válido; CPF omitido somente no TXT.");
   } else {
-    errors.push("Paciente sem CNS válido e sem CPF válido suficiente para identificar esta produção.");
+    identificationIssue("Paciente sem CNS válido e sem CPF válido suficiente para identificar esta produção.");
+    if (input.allowPending) {
+      // Campos sem identificação comprovada ficam vazios, sem zeros ou números fictícios.
+      record.cnsPaciente = "";
+      record.cpfPaciente = "";
+    }
   }
 
   const rawCid = input.cidOriginal ?? record.cid;
