@@ -1863,7 +1863,7 @@ const ProntuarioPage: React.FC = () => {
         const existingForAgendamento = await loadClinicalAppointmentRecord(supabase, {
           appointmentId: agendamentoId, patientId: pacienteId,
           professionalId: isProfissional ? user.id : undefined,
-          unitId: user.usuario === 'admin.sms' ? undefined : user.unidadeId || undefined,
+          unitId: user.usuario === 'admin.sms' ? undefined : user.unidadeId || 'none',
         });
         if (opening !== editorOpeningRef.current || initializedContextRef.current !== context) return;
         if (existingForAgendamento) {
@@ -6712,7 +6712,7 @@ const ProntuarioPage: React.FC = () => {
                           <div className="flex-1 min-w-0">
                             <p className="font-semibold text-sm sm:text-base break-words [overflow-wrap:anywhere]">{queryPacienteId?(p.profissional_nome||"Profissional não informado"):currentPacienteNome(p.paciente_id,p.paciente_nome)}</p>
                             <p className="text-xs text-muted-foreground break-words">{queryPacienteId?(p.setor||""):(p.profissional_nome||"Profissional não informado")+(p.setor?" · "+p.setor:"")}</p>
-                            <div className="flex flex-wrap gap-1.5 mt-1 items-center text-xs text-muted-foreground"><span className="clinical-record-type font-semibold">{TIPOS_REGISTRO.find(t=>t.value===(p as any).tipo_registro)?.label.replace(/^[🟢🔵🟡🔴🟣🏠]\s*/u,"")||((p as any).tipo_registro||"Tipo não informado").replace(/_/g," ")}</span>{isProfissional&&!isOwn&&<span className="inline-flex items-center gap-1"><Lock className="w-3 h-3"/>Somente leitura</span>}{p.indicacao_retorno&&p.indicacao_retorno!=="sem_retorno"&&p.indicacao_retorno!=="no_indication"&&<Badge variant="outline" className="text-[10px]">Retorno: {retornoOptions.find(o=>o.value===p.indicacao_retorno)?.label||p.indicacao_retorno}</Badge>}</div>
+                            <div className="flex flex-wrap gap-1.5 mt-1 items-center text-xs text-muted-foreground">{p.status==="rascunho"&&<Badge variant="secondary" className="text-[10px]">Em andamento · rascunho salvo</Badge>}<span className="clinical-record-type font-semibold">{TIPOS_REGISTRO.find(t=>t.value===(p as any).tipo_registro)?.label.replace(/^[🟢🔵🟡🔴🟣🏠]\s*/u,"")||((p as any).tipo_registro||"Tipo não informado").replace(/_/g," ")}</span>{isProfissional&&!isOwn&&<span className="inline-flex items-center gap-1"><Lock className="w-3 h-3"/>Somente leitura</span>}{p.indicacao_retorno&&p.indicacao_retorno!=="sem_retorno"&&p.indicacao_retorno!=="no_indication"&&<Badge variant="outline" className="text-[10px]">Retorno: {retornoOptions.find(o=>o.value===p.indicacao_retorno)?.label||p.indicacao_retorno}</Badge>}</div>
                           </div>
                           <div className="shrink-0 text-right text-xs text-muted-foreground"><ChevronDown className={cn("ml-auto mt-1 w-4 h-4",expandedRecord===p.id&&"rotate-180")}/></div>
                         </button>
@@ -6733,7 +6733,7 @@ const ProntuarioPage: React.FC = () => {
                         <Button type="button" size="sm" variant="outline" className="clinical-record-action clinical-action-main gap-1.5" onClick={()=>handleViewProntuarioFromHistory(p)}><Eye className="w-4 h-4"/>Visualizar</Button>
                         <Button type="button" size="sm" variant="ghost" className="clinical-record-action clinical-action-history gap-1.5" title="Abrir histórico assistencial completo" onClick={()=>{setHistoricoPacienteId({id:p.paciente_id,nome:p.paciente_nome});setHistoricoCompletoOpen(true);}}><History className="w-4 h-4"/>Histórico Completo</Button>
                         {!queryPacienteId&&<Button type="button" size="sm" variant="outline" className="clinical-record-action gap-1.5" title="Abrir todos os prontuários e ações deste paciente" onClick={()=>navigate(`/painel/prontuario?pacienteId=${p.paciente_id}&pacienteNome=${encodeURIComponent(p.paciente_nome)}`)}><FileText className="w-4 h-4 text-primary"/>Prontuários do paciente</Button>}
-                        {canEdit&&(!isProfissional||isOwn)&&<Button type="button" size="sm" variant="ghost" className="clinical-record-action clinical-action-edit gap-1.5" onClick={()=>void openEdit(p)}><Pencil className="w-3.5 h-3.5"/>Editar</Button>}
+                        {canEdit&&(!isProfissional||isOwn)&&<Button type="button" size="sm" variant="ghost" className="clinical-record-action clinical-action-edit gap-1.5" onClick={()=>void openEdit(p)}><Pencil className="w-3.5 h-3.5"/>{p.status==="rascunho"?"Continuar":"Editar"}</Button>}
                         {outputId===p.id&&<span role="status" className="text-xs text-muted-foreground">Preparando…</span>}
                       </div>
                       </div>
