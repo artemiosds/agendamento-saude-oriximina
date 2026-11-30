@@ -62,7 +62,7 @@ export interface TurnoInfoResult {
 interface BloqueioAgenda {
   id: string;
   titulo: string;
-  tipo: "feriado" | "ferias" | "reuniao" | "indisponibilidade";
+  tipo: "feriado" | "ponto_facultativo" | "ferias" | "reuniao" | "indisponibilidade";
   dataInicio: string;
   dataFim: string;
   diaInteiro: boolean;
