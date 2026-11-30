@@ -1,8 +1,8 @@
-import { portalEmail, portalAccountExclusive } from './portal-credentials.ts';
+import { portalEmail, portalAccountExclusive, portalAccountEmailMatches } from './portal-credentials.ts';
 
 export const PORTAL_HISTORY_ACTIONS = ['portal_criar_acesso', 'portal_redefinir_senha', 'portal_bloquear', 'portal_desbloquear', 'portal_convite_primeiro_acesso'] as const;
 export type PortalAccountState = 'unlinked' | 'verified' | 'divergent' | 'unknown';
-export function portalAccountDiagnosis(patient: { id: string; email: string | null; auth_user_id: string | null }, evidence: {
+export function portalAccountDiagnosis(patient: { id: string; email: string | null; cpf?: string | null; auth_user_id: string | null }, evidence: {
   patientIds: string[]; staffCount: number; externalCount: number; accountEmail: string | null; confirmedAt: string | null; lastSignIn: string | null;
 } | null) {
   const emailValid = !!portalEmail(patient.email);
@@ -10,7 +10,7 @@ export function portalAccountDiagnosis(patient: { id: string; email: string | nu
   if (!patient.auth_user_id) return { ...empty, state: 'unlinked' as const };
   if (!evidence) return { ...empty, state: 'unknown' as const };
   if (!portalAccountExclusive(evidence.patientIds, patient.id, evidence.staffCount, evidence.externalCount) ||
-      !emailValid || portalEmail(patient.email) !== portalEmail(evidence.accountEmail)) return { ...empty, state: 'divergent' as const };
+      !portalAccountEmailMatches(patient, evidence.accountEmail)) return { ...empty, state: 'divergent' as const };
   const date = (value: string | null) => value && Number.isFinite(Date.parse(value)) ? value : null;
   return { emailValid, state: 'verified' as const, emailConfirmed: !!date(evidence.confirmedAt), lastSignIn: date(evidence.lastSignIn) };
 }
