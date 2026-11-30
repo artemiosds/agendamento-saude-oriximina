@@ -6,6 +6,7 @@ import { loadProcedureCidOptions, partitionProcedureCids, normalizeProcedureCid,
 import AutosaveBadge, { createAutosaveIndicator } from '@/components/prontuario/AutosaveBadge';
 import { useBufferedClinicalText } from '@/hooks/useBufferedClinicalText';
 import { canCloseClinicalDraft, clinicalDraftKey, clinicalDraftContextId, attachClinicalDraftRecord, matchesClinicalDraftContext, findClinicalDraft, listClinicalDraftKeys, storeClinicalDraft, readClinicalDraft, clearClinicalDraft } from '@/lib/clinicalDraftRecovery';
+import { withPersistentClinicalDraft, withoutPersistentClinicalDraft, readPersistentClinicalDraft, loadClinicalAppointmentRecord } from '@/lib/clinicalPersistentDraft';
 import { instrumentoBadge } from '@/lib/sigtapInstruments';
 import { usePreviousProcedures } from "@/hooks/usePreviousProcedures";
 import { createTreatmentSessionOperations, type TreatmentOperationRpcClient } from "@/services/treatmentSessionOperations";
@@ -158,6 +159,7 @@ interface ProntuarioDB {
   episodio_id: string | null;
   pts_meta_id?: string | null;
   custom_data?: any;
+  status?: string | null;
   criado_em: string;
   atualizado_em: string;
 }
@@ -360,7 +362,7 @@ const mergeFullCustomData = (
   dynamicFields: Record<string, any>,
 ) => {
   const baseCustom =
-    formData?.custom_data && typeof formData.custom_data === "object" ? formData.custom_data : {};
+    withoutPersistentClinicalDraft(formData?.custom_data);
   const ef = especialidadeFields || {};
   const espPrefixed = Object.fromEntries(
     Object.entries(ef).map(([key, value]) => [key.startsWith("esp_") ? key : `esp_${key}`, value]),
@@ -1021,6 +1023,18 @@ const ProntuarioPage: React.FC = () => {
   };
   const recoveryExtrasRef = useRef({ procedimentos, customFields, sigtapJustificationByProc, soapEnabled, activeAtendimento });
   recoveryExtrasRef.current = { procedimentos, customFields, sigtapJustificationByProc, soapEnabled, activeAtendimento };
+  const recordStatusRef = useRef<string | null>(null);
+  const recordUpdatedAtRef = useRef<string | null>(null);
+  const captureRecoveryDraft = (): RecoveryDraft => ({
+    form: readLatestForm(), editId: editIdRef.current,
+    selectedProcIds: selectedProcIdsRef.current,
+    procedimentos: recoveryExtrasRef.current.procedimentos.filter(proc => selectedProcIdsRef.current.includes(proc.id)),
+    procDetails: procDetailsRef.current, selectedCidsByProc: selectedCidsByProcRef.current,
+    listaExames: listaExamesRef.current, listaPrescricao: listaPrescricaoRef.current,
+    especialidadeFields: especialidadeFieldsRef.current, customFields: recoveryExtrasRef.current.customFields,
+    sigtapJustificationByProc: recoveryExtrasRef.current.sigtapJustificationByProc,
+    soapEnabled: recoveryExtrasRef.current.soapEnabled, activeAtendimento: recoveryExtrasRef.current.activeAtendimento,
+  });
   const editorDraftKeyRef = useRef<string | null>(null);
   const editorOpeningRef = useRef(0);
   const procedureLoadRequestRef = useRef(0);
@@ -1073,6 +1087,8 @@ const ProntuarioPage: React.FC = () => {
     autosaveTimerRef.current = null;
     lastAutosaveHashRef.current = '';
     editorDraftKeyRef.current = null;
+    recordStatusRef.current = null;
+    recordUpdatedAtRef.current = null;
     setPreviousForm(null);
     setTriagem(null);
     setSessaoCycle(null); setSessaoCycleSessions([]);
@@ -1386,7 +1402,7 @@ const ProntuarioPage: React.FC = () => {
   }, [unifiedQuery]);
 
   // Lighter projection for listing (avoid heavy text columns until detail)
-  const LIST_COLS = "id,paciente_id,paciente_nome,profissional_id,profissional_nome,unidade_id,sala_id,setor,agendamento_id,data_atendimento,hora_atendimento,queixa_principal,indicacao_retorno,procedimentos_texto,tipo_registro,criado_em,atualizado_em";
+  const LIST_COLS = "id,status,paciente_id,paciente_nome,profissional_id,profissional_nome,unidade_id,sala_id,setor,agendamento_id,data_atendimento,hora_atendimento,queixa_principal,indicacao_retorno,procedimentos_texto,tipo_registro,criado_em,atualizado_em";
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedListSearch(search.trim()), 350);
@@ -1843,7 +1859,13 @@ const ProntuarioPage: React.FC = () => {
       const openFromAgenda = async () => {
         if (dialogOpenRef.current && !(await closeEditor())) { initializedRef.current = false; return; }
         if (initializedContextRef.current !== context) return;
-        const existingForAgendamento = prontuarios.find((p) => p.agendamento_id === agendamentoId);
+        const opening = ++editorOpeningRef.current;
+        const existingForAgendamento = await loadClinicalAppointmentRecord(supabase, {
+          appointmentId: agendamentoId, patientId: pacienteId,
+          professionalId: isProfissional ? user.id : undefined,
+          unitId: user.usuario === 'admin.sms' ? undefined : user.unidadeId || 'none',
+        });
+        if (opening !== editorOpeningRef.current || initializedContextRef.current !== context) return;
         if (existingForAgendamento) {
           await openEdit(existingForAgendamento);
           return;
@@ -1876,6 +1898,10 @@ const ProntuarioPage: React.FC = () => {
             if (parsed?.horaInicio) setActiveAtendimento({ agendamentoId, horaInicio: parsed.horaInicio });
           } catch { /* timer recovery is optional */ }
         }
+      }).catch(() => {
+        // Never create another record when the existing visit could not be verified.
+        initializedRef.current = false;
+        toast.error("Não foi possível recuperar o atendimento salvo. Tente Continuar novamente.");
       });
     } else if (pacienteId && pacienteNome) {
       setSearch(pacienteNome);
@@ -2084,6 +2110,10 @@ const ProntuarioPage: React.FC = () => {
 
     const recovery = findRecoveryDraft({ ...emptyForm, paciente_id: p.paciente_id, agendamento_id: p.agendamento_id || "" }, p.id);
     if (recovery && restoreClosedDraft(recovery.key, p)) return;
+    const persistentDraft = readPersistentClinicalDraft<RecoveryDraft>(p);
+    if (persistentDraft && restoreClosedDraft(null, p, persistentDraft)) return;
+    recordStatusRef.current = p.status || null;
+    recordUpdatedAtRef.current = p.atualizado_em || null;
     editIdRef.current = p.id;
     setCustomFields({});
 
@@ -2152,7 +2182,7 @@ const ProntuarioPage: React.FC = () => {
       soap_objetivo: (p as any).soap_objetivo || "",
       soap_avaliacao: (p as any).soap_avaliacao || "",
       soap_plano: (p as any).soap_plano || "",
-      custom_data: getCustomDataObject(p),
+      custom_data: withoutPersistentClinicalDraft(getCustomDataObject(p)),
     };
     resetTextForm(formData);
     setPreviousForm(formData);
@@ -2397,6 +2427,7 @@ const ProntuarioPage: React.FC = () => {
       const dynamicFields = getDynamicFieldsPayload(f);
 
       const record: any = {
+        status: "finalizado",
         paciente_id: f.paciente_id || `manual_${Date.now()}`,
         paciente_nome: f.paciente_nome,
         profissional_id: profIdToSave,
@@ -2661,11 +2692,13 @@ const ProntuarioPage: React.FC = () => {
       ]).catch(err => console.error('[Prontuario] background reload failed:', err));
 
       setSessionRegistrationRequested(false);
+      recordUpdatedAtRef.current = null;
       savedTextRevision.current = revision;
       if (textRevision.current !== revision) {
         toast.info("Há texto digitado após o início do salvamento. Revise e salve novamente.");
         return false;
       }
+      recordStatusRef.current = "finalizado";
       clearDraftForContext(f, draftRecordId);
       // Mantenha o formulário aberto até que a Agenda confirme a finalização.
       if (!shouldRegisterSession && !keepOpenForFinalization) {
@@ -2716,7 +2749,10 @@ const ProntuarioPage: React.FC = () => {
       pendingAutosaveRef.current = true;
       return false;
     }
-    const f = readLatestForm();
+    const recoverySnapshot = captureRecoveryDraft();
+    const f = recoverySnapshot.form;
+    const pendingRecord = !editIdRef.current || recordStatusRef.current === 'rascunho';
+    const expectedUpdatedAt = recordUpdatedAtRef.current;
     const epoch = textEpoch.current;
     const revision = textRevision.current;
     const draftRecordId = editIdRef.current;
@@ -2736,11 +2772,11 @@ const ProntuarioPage: React.FC = () => {
       f.exame_fisico?.trim() || f.hipotese?.trim() || f.conduta?.trim() || 
       f.evolucao?.trim() || f.observacoes?.trim() || 
       f.soap_subjetivo?.trim() || f.soap_objetivo?.trim() || f.soap_avaliacao?.trim() || f.soap_plano?.trim() ||
-      spi.length > 0 || Object.keys(ef).length > 0;
+      spi.length > 0 || Object.keys(ef).length > 0 || lp.length > 0 || le.length > 0
+      || Object.keys(f.custom_data || {}).length > 0 || Object.values(recoverySnapshot.customFields).some(Boolean);
 
     if (!hasContent && savedTextRevision.current === revision) return false;
 
-    if (f.tipo_registro === 'sessao' && !editIdRef.current) return false; // require explicit "Registrar Sessão"
     const today = todayLocalStr();
     if (!editIdRef.current && f.data_atendimento > today) return false;
 
@@ -2764,6 +2800,7 @@ const ProntuarioPage: React.FC = () => {
       const profNomeAuto = responsible.nome;
       const dynamicFields = getDynamicFieldsPayload(f);
       const record: any = {
+        ...(pendingRecord ? { status: 'rascunho' } : {}),
         paciente_id: f.paciente_id,
         paciente_nome: (pacientes.find((x: any) => x.id === f.paciente_id)?.nome) || f.paciente_nome,
         profissional_id: profIdAuto,
@@ -2787,7 +2824,9 @@ const ProntuarioPage: React.FC = () => {
           texto: f.observacoes,
           dynamic_fields: dynamicFields
         }),
-        custom_data: mergeFullCustomData(f, ef, dynamicFields),
+        custom_data: pendingRecord
+          ? withPersistentClinicalDraft(mergeFullCustomData(f, ef, dynamicFields), recoverySnapshot)
+          : mergeFullCustomData(f, ef, dynamicFields),
         indicacao_retorno: f.indicacao_retorno === 'no_indication' ? '' : (f.indicacao_retorno || ''),
         motivo_alteracao: editIdRef.current ? (f.motivo_alteracao || 'Edição automática (autosave)') : '',
         procedimentos_texto: procTexto || f.procedimentos_texto || '',
@@ -2807,9 +2846,15 @@ const ProntuarioPage: React.FC = () => {
       if (prontId) {
         // Preserva profissional original se o form não tiver no autosave
         if (!record.profissional_id) { delete record.profissional_id; delete record.profissional_nome; }
-        const { data: updated, error } = await (supabase as any).from('prontuarios').update(record).eq('id', prontId).select('*').maybeSingle();
+        let updateQuery = (supabase as any).from('prontuarios').update(record).eq('id', prontId);
+        if (pendingRecord) {
+          updateQuery = updateQuery.eq('status', 'rascunho');
+          if (expectedUpdatedAt) updateQuery = updateQuery.eq('atualizado_em', expectedUpdatedAt);
+        }
+        const { data: updated, error } = await updateQuery.select('*').maybeSingle();
         if (error) throw error;
         if (!updated?.id) throw new Error('Nenhum prontuário foi atualizado no salvamento automático.');
+        if (epoch === textEpoch.current) recordUpdatedAtRef.current = updated.atualizado_em || null;
         if (updated) applySavedProntuarioToCache(updated);
         console.log("[performAutosave] Draft atualizado:", prontId);
       } else {
@@ -2834,21 +2879,30 @@ const ProntuarioPage: React.FC = () => {
           if (epoch === textEpoch.current || sameEditor) {
             setEditId(prontId);
             editIdRef.current = prontId;
+            recordStatusRef.current = inserted.status || (pendingRecord ? 'rascunho' : null);
+            recordUpdatedAtRef.current = inserted.atualizado_em || null;
             // Switching to edit mode must also update the form used by SIGTAP.
             syncCreatedProfessional(inserted, f.paciente_id);
           }
           applySavedProntuarioToCache(inserted);
           // Reset status de faltas ao registrar novo atendimento
-          try { await (supabase as any).rpc('resetar_faltas_paciente', { p_paciente_id: record.paciente_id }); } catch {}
+          if (!pendingRecord) { try { await (supabase as any).rpc('resetar_faltas_paciente', { p_paciente_id: record.paciente_id }); } catch {} }
         }
       }
 
       // Confirma também os vínculos clínicos antes de indicar que o rascunho foi salvo.
-      if (prontId) {
+      // Draft procedure selections stay in custom_data. Link inserts fire a trigger
+      // that records performed procedures, so only explicit Save/Register may publish them.
+      if (prontId && !pendingRecord) {
         const links = await buildProcedureLinks(prontId, spi, scbp, pd);
         await syncProntuarioProcedimentos(prontId, links);
       }
-      const currentTextSaved = acknowledgeTextSave(epoch, revision);
+      const selectorsUnchanged = JSON.stringify([
+        selectedProcIdsRef.current, procDetailsRef.current, selectedCidsByProcRef.current,
+        listaPrescricaoRef.current, listaExamesRef.current, especialidadeFieldsRef.current,
+        recoveryExtrasRef.current.customFields, recoveryExtrasRef.current.sigtapJustificationByProc,
+      ]) === JSON.stringify([spi, pd, scbp, lp, le, ef, recoverySnapshot.customFields, recoverySnapshot.sigtapJustificationByProc]);
+      const currentTextSaved = acknowledgeTextSave(epoch, revision) && selectorsUnchanged;
       if (epoch !== textEpoch.current) return false;
       if (currentTextSaved) {
         clearDraftForContext(f, draftRecordId);
@@ -3442,6 +3496,7 @@ const ProntuarioPage: React.FC = () => {
         procedimentos_texto: procTexto || form.procedimentos_texto || "",
         outro_procedimento: form.outro_procedimento || "",
         tipo_registro: 'sessao',
+        status: "finalizado",
         soap_subjetivo: soapPayload.subjetivo,
         soap_objetivo: soapPayload.objetivo,
         soap_avaliacao: soapPayload.avaliacao,
@@ -3544,6 +3599,8 @@ const ProntuarioPage: React.FC = () => {
         loadSessaoData(buildTreatmentContext()),
       ]);
       savedTextRevision.current = revision;
+      recordStatusRef.current = "finalizado";
+      clearDraftForContext(form, editId);
       setSessionRegistrationRequested(false);
     } catch (err: any) {
       if (insertedNewProntuario && prontuarioId) {
@@ -4180,9 +4237,15 @@ const ProntuarioPage: React.FC = () => {
       } catch { return false; }
     };
     backedUp = backupLatest();
-    const editableSnapshot = () => JSON.stringify([readLatestForm(), selectedProcIdsRef.current,
-      procDetailsRef.current, selectedCidsByProcRef.current, listaExamesRef.current,
-      listaPrescricaoRef.current, especialidadeFieldsRef.current, recoveryExtrasRef.current]);
+    const editableSnapshot = () => {
+      const latest = readLatestForm();
+      const responsible = resolveProntuarioProfessional(Boolean(editIdRef.current), latest, user);
+      return JSON.stringify([{ ...latest, profissional_id: responsible.id, profissional_nome: responsible.nome },
+        selectedProcIdsRef.current, procDetailsRef.current, selectedCidsByProcRef.current,
+        listaExamesRef.current, listaPrescricaoRef.current, especialidadeFieldsRef.current,
+        recoveryExtrasRef.current.customFields, recoveryExtrasRef.current.sigtapJustificationByProc,
+        recoveryExtrasRef.current.soapEnabled]);
+    };
     const sentSnapshot = editableSnapshot();
     const emptyUnlinked = !snapshot.paciente_id && textRevision.current === savedTextRevision.current
       && !selectedProcIds.length && !listaExames.length && !listaPrescricao.length
@@ -4198,6 +4261,7 @@ const ProntuarioPage: React.FC = () => {
     autosaveTimerRef.current = null;
     flushText();
     if (remoteSaved || emptyUnlinked) {
+      if (remoteSaved && recordStatusRef.current === 'rascunho') toast.success("Rascunho salvo no prontuário. Você pode continuar em outro dia.");
       if (backupKey) clearClinicalDraft(sessionStorage, backupKey);
       clearDraftForContext(readLatestForm(), editIdRef.current);
     } else {
@@ -4215,21 +4279,25 @@ const ProntuarioPage: React.FC = () => {
     return true;
   };
 
-  const restoreClosedDraft = (key: string, persistedRecord?: ProntuarioDB) => {
+  const restoreClosedDraft = (key: string | null, persistedRecord?: ProntuarioDB, persistentDraft?: RecoveryDraft) => {
     if (!user?.id || !canEdit) return false;
-    let draft: RecoveryDraft | null = null;
-    try {
-      if (!listClinicalDraftKeys(sessionStorage, user.id, user.unidadeId || "").includes(key)) return false;
-      draft = readClinicalDraft<RecoveryDraft>(sessionStorage, key);
-    } catch { return false; }
+    let draft: RecoveryDraft | null = persistentDraft || null;
+    if (key) {
+      try {
+        if (!listClinicalDraftKeys(sessionStorage, user.id, user.unidadeId || "").includes(key)) return false;
+        draft = readClinicalDraft<RecoveryDraft>(sessionStorage, key);
+      } catch { return false; }
+    }
     if (!draft?.form || !Array.isArray(draft.selectedProcIds) || !Array.isArray(draft.procedimentos)
       || !Array.isArray(draft.listaExames) || !Array.isArray(draft.listaPrescricao)
       || !draft.procDetails || !draft.selectedCidsByProc || !draft.especialidadeFields || !draft.customFields
       || (isProfissional && draft.form.profissional_id && draft.form.profissional_id !== user.id)) return false;
     beginEditorContext();
     editorDraftKeyRef.current = key;
+    recordStatusRef.current = persistedRecord?.status || (persistentDraft ? "rascunho" : null);
+    recordUpdatedAtRef.current = persistedRecord?.atualizado_em || null;
     const recordId = persistedRecord?.id || draft.editId;
-    resetTextForm({ ...draft.form, ...(persistedRecord ? {
+    resetTextForm({ ...draft.form, custom_data: withoutPersistentClinicalDraft(draft.form.custom_data), ...(persistedRecord ? {
       profissional_id: persistedRecord.profissional_id || "", profissional_nome: persistedRecord.profissional_nome || "",
     } : {}) });
     // A local fallback is pending, never marked as remotely saved.
@@ -6644,7 +6712,7 @@ const ProntuarioPage: React.FC = () => {
                           <div className="flex-1 min-w-0">
                             <p className="font-semibold text-sm sm:text-base break-words [overflow-wrap:anywhere]">{queryPacienteId?(p.profissional_nome||"Profissional não informado"):currentPacienteNome(p.paciente_id,p.paciente_nome)}</p>
                             <p className="text-xs text-muted-foreground break-words">{queryPacienteId?(p.setor||""):(p.profissional_nome||"Profissional não informado")+(p.setor?" · "+p.setor:"")}</p>
-                            <div className="flex flex-wrap gap-1.5 mt-1 items-center text-xs text-muted-foreground"><span className="clinical-record-type font-semibold">{TIPOS_REGISTRO.find(t=>t.value===(p as any).tipo_registro)?.label.replace(/^[🟢🔵🟡🔴🟣🏠]\s*/u,"")||((p as any).tipo_registro||"Tipo não informado").replace(/_/g," ")}</span>{isProfissional&&!isOwn&&<span className="inline-flex items-center gap-1"><Lock className="w-3 h-3"/>Somente leitura</span>}{p.indicacao_retorno&&p.indicacao_retorno!=="sem_retorno"&&p.indicacao_retorno!=="no_indication"&&<Badge variant="outline" className="text-[10px]">Retorno: {retornoOptions.find(o=>o.value===p.indicacao_retorno)?.label||p.indicacao_retorno}</Badge>}</div>
+                            <div className="flex flex-wrap gap-1.5 mt-1 items-center text-xs text-muted-foreground">{p.status==="rascunho"&&<Badge variant="secondary" className="text-[10px]">Em andamento · rascunho salvo</Badge>}<span className="clinical-record-type font-semibold">{TIPOS_REGISTRO.find(t=>t.value===(p as any).tipo_registro)?.label.replace(/^[🟢🔵🟡🔴🟣🏠]\s*/u,"")||((p as any).tipo_registro||"Tipo não informado").replace(/_/g," ")}</span>{isProfissional&&!isOwn&&<span className="inline-flex items-center gap-1"><Lock className="w-3 h-3"/>Somente leitura</span>}{p.indicacao_retorno&&p.indicacao_retorno!=="sem_retorno"&&p.indicacao_retorno!=="no_indication"&&<Badge variant="outline" className="text-[10px]">Retorno: {retornoOptions.find(o=>o.value===p.indicacao_retorno)?.label||p.indicacao_retorno}</Badge>}</div>
                           </div>
                           <div className="shrink-0 text-right text-xs text-muted-foreground"><ChevronDown className={cn("ml-auto mt-1 w-4 h-4",expandedRecord===p.id&&"rotate-180")}/></div>
                         </button>
@@ -6665,7 +6733,7 @@ const ProntuarioPage: React.FC = () => {
                         <Button type="button" size="sm" variant="outline" className="clinical-record-action clinical-action-main gap-1.5" onClick={()=>handleViewProntuarioFromHistory(p)}><Eye className="w-4 h-4"/>Visualizar</Button>
                         <Button type="button" size="sm" variant="ghost" className="clinical-record-action clinical-action-history gap-1.5" title="Abrir histórico assistencial completo" onClick={()=>{setHistoricoPacienteId({id:p.paciente_id,nome:p.paciente_nome});setHistoricoCompletoOpen(true);}}><History className="w-4 h-4"/>Histórico Completo</Button>
                         {!queryPacienteId&&<Button type="button" size="sm" variant="outline" className="clinical-record-action gap-1.5" title="Abrir todos os prontuários e ações deste paciente" onClick={()=>navigate(`/painel/prontuario?pacienteId=${p.paciente_id}&pacienteNome=${encodeURIComponent(p.paciente_nome)}`)}><FileText className="w-4 h-4 text-primary"/>Prontuários do paciente</Button>}
-                        {canEdit&&(!isProfissional||isOwn)&&<Button type="button" size="sm" variant="ghost" className="clinical-record-action clinical-action-edit gap-1.5" onClick={()=>void openEdit(p)}><Pencil className="w-3.5 h-3.5"/>Editar</Button>}
+                        {canEdit&&(!isProfissional||isOwn)&&<Button type="button" size="sm" variant="ghost" className="clinical-record-action clinical-action-edit gap-1.5" onClick={()=>void openEdit(p)}><Pencil className="w-3.5 h-3.5"/>{p.status==="rascunho"?"Continuar":"Editar"}</Button>}
                         {outputId===p.id&&<span role="status" className="text-xs text-muted-foreground">Preparando…</span>}
                       </div>
                       </div>
