@@ -102,6 +102,10 @@ export interface BpaTxtPreparationInput {
   /** Valor anterior ao normalizador legado, que podia apagar um CID inválido. */
   cidOriginal?: unknown;
   explicitProcedureCids?: unknown[];
+  /** Restrição explícita de CID configurada para a linha. */
+  cidRequired?: boolean;
+  /** Opção de exceções já existente na tela, sem inventar dados. */
+  allowPending?: boolean;
   address: BpaAddressNormalizationInput;
   /** Município do cadastro; nunca deriva o IBGE do CEP. */
   declaredMunicipality: string;
@@ -112,14 +116,16 @@ export interface BpaTxtPreparationInput {
 export function prepareBpaTxtRecord(input: BpaTxtPreparationInput) {
   const record: { -readonly [K in keyof BpaRegistroFinal]: BpaRegistroFinal[K] } = { ...input.record };
   const errors: string[] = [];
+  const warnings: string[] = [];
   const adjustments: string[] = [];
   const procedure = input.catalog.get(digits(record.procedimento));
   const competence = String(record.competencia ?? "");
   const reference = getCompetenciaReferenciaCatalogo(input.catalog);
-  if (reference !== competence) errors.push(`SIGTAP da competência ${competence} indisponível (referência carregada: ${reference || "não identificada"}).`);
+  if (reference !== competence) warnings.push(`SIGTAP da competência ${competence} indisponível (referência carregada: ${reference || "não identificada"}); confira antes de transmitir ao SUS.`);
   if (!procedure) errors.push("Procedimento não encontrado no catálogo SIGTAP da competência.");
-  if (!procedure?.detalhes) errors.push("Atributos oficiais SIGTAP indisponíveis: não foi possível conferir a exigência de CPF.");
-  if (!hasBpaCidDictionary(input.catalog)) errors.push("Dicionário oficial CID-10 da competência indisponível para auditoria do TXT.");
+  if (procedure && !procedure.detalhes) warnings.push("Atributos oficiais SIGTAP indisponíveis: não foi possível conferir a exigência de CPF.");
+  const hasDictionary = hasBpaCidDictionary(input.catalog);
+  if (!hasDictionary) warnings.push("Dicionário oficial CID-10 indisponível: conferência de existência do CID não realizada.");
 
   const cns = digits(record.cnsPaciente);
   const cpf = normalizePatientCpf(String(record.cpfPaciente ?? ""));
@@ -149,31 +155,39 @@ export function prepareBpaTxtRecord(input: BpaTxtPreparationInput) {
   const rawCid = input.cidOriginal ?? record.cid;
   const codes = extractBpaCidCodes(rawCid);
   const originalPresent = String(rawCid ?? "").trim().length > 0;
-  // ECG é o nome abreviado do exame, não um diagnóstico. A exceção é
-  // restrita ao eletrocardiograma vigente sem relação restritiva de CID.
-  // Nunca libera outro texto inválido, outro SIGTAP ou um CID real incompatível.
+  // A relação procedimento × CID restringe CIDs informados, mas não torna
+  // o preenchimento obrigatório. A exigência explícita continua respeitada.
   const isLegacyEcgLabel = (value: unknown) =>
     digits(record.procedimento) === "0211020036" &&
-    reference === competence && procedure != null && procedure.cids.size === 0 &&
+    procedure != null && !input.cidRequired &&
     String(value ?? "").trim().toUpperCase() === "ECG";
   let ignoredEcgLabel = isLegacyEcgLabel(rawCid);
+  const cidIssue = (message: string) => {
+    if (input.allowPending && !input.cidRequired) warnings.push(message);
+    else errors.push(message);
+  };
   for (const explicit of input.explicitProcedureCids || []) {
     if (isLegacyEcgLabel(explicit)) {
       ignoredEcgLabel = true;
     } else if (String(explicit ?? "").trim() && !extractBpaCidCodes(explicit).length) {
-      errors.push(`CID inválido informado no procedimento (${String(explicit)}); corrija o código antes de exportar.`);
+      cidIssue(`CID inválido informado no procedimento (${String(explicit)}); revise o registro de origem.`);
     }
   }
-  if (originalPresent && !isLegacyEcgLabel(rawCid) && !/^[A-Z][0-9]{2}[A-Z0-9]?$/.test(String(rawCid).trim().toUpperCase().replace(/\./g, ""))) {
-    errors.push(`CID inválido (${String(rawCid)}); nenhum diagnóstico foi presumido.`);
+  if (originalPresent && !isLegacyEcgLabel(rawCid) && !codes.length) {
+    cidIssue(`CID inválido (${String(rawCid)}); nenhum diagnóstico foi presumido.`);
   }
-  if (ignoredEcgLabel) adjustments.push("Rótulo ECG ignorado no campo CID do eletrocardiograma; nenhum diagnóstico foi presumido.");
-  const cid = codes[0] || "";
+  if (ignoredEcgLabel) adjustments.push("Rótulo ECG ignorado no campo CID do eletrocardiograma.");
+  let cid = codes[0] || "";
+  if (cid && hasDictionary && !getCidFromBpaCatalog(input.catalog, cid)) {
+    cidIssue(`CID ${cid} não existe no catálogo oficial CID-10 da referência carregada.`);
+    if (input.allowPending && !input.cidRequired) cid = "";
+  }
+  if (cid && procedure?.cids.size && !procedure.cids.has(cid)) {
+    cidIssue(`CID ${cid} incompatível com o procedimento ${digits(record.procedimento)} na referência carregada.`);
+    if (input.allowPending && !input.cidRequired) cid = "";
+  }
+  if (!cid && input.cidRequired) errors.push("CID obrigatório ausente para este procedimento.");
   record.cid = cid;
-  if (cid && hasBpaCidDictionary(input.catalog)) {
-    if (!getCidFromBpaCatalog(input.catalog, cid)) errors.push(`CID ${cid} não existe no catálogo oficial CID-10 da competência.`);
-    else if (procedure?.cids.size && !procedure.cids.has(cid)) errors.push(`CID ${cid} incompatível com o procedimento ${digits(record.procedimento)} na competência.`);
-  }
 
   record.municipioIbge = input.declaredMunicipality;
   // Como antes da camada do TXT: município ausente não bloqueia a linha, só gera aviso.
@@ -189,5 +203,5 @@ export function prepareBpaTxtRecord(input: BpaTxtPreparationInput) {
     numero: address.numero, bairro: address.bairro, cep: address.cep,
   });
   adjustments.push(...address.adjustments);
-  return { record, errors: [...new Set(errors)], adjustments, warnings: [...municipalityWarnings, ...address.alerts] };
+  return { record, errors: [...new Set(errors)], adjustments, warnings: [...new Set([...warnings, ...municipalityWarnings, ...address.alerts])] };
 }
