@@ -3259,7 +3259,7 @@ const BpaExportar: React.FC = () => {
               };
 
               const conferenceRow = { ...rowConf, cid_usado: cidExibicao(txtPrepared.record.cid),
-                pendencias: [...txtPrepared.errors, ...txtPrepared.warnings.filter(w => w.startsWith("CID "))] };
+                pendencias: [...txtPrepared.errors, ...txtPrepared.warnings.filter(w => w.startsWith("CID ") || w.startsWith("Identificação — pendência autorizada:"))] };
               conferenceCandidatesRef.current.push(conferenceRow);
               if (conferenceEligible) {
                 confRows.push(rowConf);
@@ -4347,7 +4347,7 @@ ${rowsHtml}`;
                 <p className="text-xs text-muted-foreground">
                   Marque esta opção para permitir o download mesmo que existam dados obrigatórios faltando (CNS, Sexo,
                   Nascimento, Município) ou divergências SIGTAP na auditoria final. As pendências exportadas ficam
-                  registradas no relatório para auditoria; erros de tamanho ou deslocamento do TXT permanecem bloqueados.
+                  registradas no relatório para auditoria. CNS/CPF sem identificação válida não são inventados; o arquivo pode ser rejeitado pelo BPA/SIA. Erros de tamanho ou deslocamento do TXT permanecem bloqueados.
                 </p>
                 {results && (
                   <p className="text-xs font-medium text-amber-700 dark:text-amber-300">
