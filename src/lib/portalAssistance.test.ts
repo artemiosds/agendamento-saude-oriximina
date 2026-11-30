@@ -17,6 +17,7 @@ describe('inclusão digital orientada no portal', () => {
   });
   it('diferencia primeiro acesso de cadastro legado sem CPF', () => {
     expect(portalAssistanceRoute(base)).toBe('first');
+    expect(portalAssistanceRoute({...base,diagnosis:{...base.diagnosis,emailValid:false}})).toBe('first');
     expect(portalAssistanceRoute({...base,cpf:null})).toBe('legacy');
     expect(portalAssistanceRoute({...base,cpf:'123'})).toBe('legacy');
   });
