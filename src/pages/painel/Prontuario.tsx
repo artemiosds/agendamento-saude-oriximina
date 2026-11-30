@@ -5652,9 +5652,6 @@ const ProntuarioPage: React.FC = () => {
                   <Label>Procedimentos Realizados</Label>
                   <div className="flex flex-wrap gap-2">
                     <Button asChild type="button" variant="outline" size="sm"><a href="/painel/procedimentos-sigtap" target="_blank" rel="noopener noreferrer">Consultar SIGTAP</a></Button>
-                    <Button type="button" variant="outline" size="sm" onClick={() => setNovoProcOpen(true)}>
-                      <Plus className="h-3 w-3 mr-1" /> Novo Procedimento
-                    </Button>
                   </div>
                 </div>
                 {/* === Busca Unificada SIGTAP + CID-10 (índices GIN trigram) === */}
