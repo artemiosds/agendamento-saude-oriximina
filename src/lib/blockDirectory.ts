@@ -15,7 +15,7 @@ export function blockStatus(b:BlockRow,today:string):BlockStatus{
  return b.dataFim<today?'encerrado':b.dataInicio>today?'futuro':'vigente';
 }
 export function blockScope(b:BlockRow):BlockScope{return b.profissionalId?'profissional':b.unidadeId?'unidade':'global';}
-const types=['feriado','ferias','reuniao','indisponibilidade'];
+const types=['feriado','ponto_facultativo','ferias','reuniao','indisponibilidade'];
 export function buildBlockDirectory<T extends BlockRow>(rows:readonly T[],people:readonly DirectoryLabel[],units:readonly DirectoryLabel[],today:string,peopleConfirmed:boolean,unitsConfirmed:boolean){
  const personMap=new Map(people.map(p=>[p.id,p.nome]));
  const unitMap=new Map(units.map(u=>[u.id,u.nome]));
@@ -60,6 +60,6 @@ export function filterBlockDirectory<T extends BlockRow>(entries:readonly BlockE
     if(candidate>last||candidate===last&&m>Number(e.block.dataFim.slice(5,7)))return false;
    }
   }
-  return !term||normalizeBlock([e.block.titulo,e.person,e.unit,e.scope,e.block.tipo].join(' ')).includes(term);
+  return !term||normalizeBlock([e.block.titulo,e.person,e.unit,e.scope,e.block.tipo,e.block.tipo==='ponto_facultativo'?'Ponto facultativo':''].join(' ')).includes(term);
  });
 }
