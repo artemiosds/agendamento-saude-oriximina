@@ -39,6 +39,8 @@ describe('listagem administrativa do portal', () => {
   });
   it('valida identificadores antes de compor filtros de bloqueio', () => {
     expect(isPortalId('00000000-0000-4000-8000-000000000001')).toBe(true);
+    expect(isPortalId('p1770000000000')).toBe(true);
+    expect(isPortalId('legacy-patient_123456')).toBe(true);
     expect(isPortalId('x),id.not.is.null')).toBe(false);
   });
 });
