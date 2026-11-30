@@ -15,6 +15,12 @@ describe('diagnóstico individual do portal', () => {
       expect(portalAccountDiagnosis(patient,changed)).toEqual({state:'divergent',emailValid:true,emailConfirmed:null,lastSignIn:null});
     }
   });
+  it('reconhece conta exclusiva vinculada ao CPF, inclusive sem e-mail de contato', () => {
+    const cpfPatient = {...patient, cpf:'52998224725',email:null};
+    const cpfEvidence = {...evidence,accountEmail:'cpf52998224725@portal-cpf.sms-oriximina.invalid'};
+    expect(portalAccountDiagnosis(cpfPatient,cpfEvidence).state).toBe('verified');
+    expect(portalAccountDiagnosis(cpfPatient,{...cpfEvidence,staffCount:1}).state).toBe('divergent');
+  });
   it('não inventa datas de autenticação e mantém pacientes antigos', () => {
     expect(portalAccountDiagnosis(patient,{...evidence,confirmedAt:null,lastSignIn:'inválido'})).toEqual({state:'verified',emailValid:true,emailConfirmed:false,lastSignIn:null});
     expect(portalAccountDiagnosis({...patient,email:null,auth_user_id:null},null)).toEqual({state:'unlinked',emailValid:false,emailConfirmed:null,lastSignIn:null});
