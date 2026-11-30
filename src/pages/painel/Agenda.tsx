@@ -14,13 +14,13 @@ import TriageReconciliationPanel from "@/components/TriageReconciliationPanel";
 import { confirmCareArrival } from "@/services/careFlowService";
 import FilaPrioridadeToggle from "@/components/FilaPrioridadeToggle";
 import {agendaDefaultStatus,buildAgendaQueuePositions,AGENDA_APTO_STATUSES} from "@/lib/agendaQueuePosition";
-import {buildQueueView,clinicalRiskWeight,mergeQueuePatient,type QueueViewInfo,type QueueViewMode,WAITING_AGENDA_STATUSES} from "@/lib/queueViewFilter";
+import {buildQueueView,clinicalRiskWeight,mergeQueuePatient,queueViewEntry,arrivalSeconds,type QueueViewInfo,type QueueViewMode,WAITING_AGENDA_STATUSES} from "@/lib/queueViewFilter";
 import {useQueueViewMetadata} from "@/hooks/useQueueViewMetadata";
 import React, { useState, useMemo, useCallback, useEffect } from "react";
 const CadastroPacienteNaAgenda = React.lazy(() => import("@/components/agenda/CadastroPacienteNaAgenda"));
 import { formatCNS, maskCNS } from '@/lib/cnsUtils';
 import { getManchesterBadgeStyle } from '@/lib/manchesterProtocol';
-import { compareClinicalAndLegalPriority, hasTriageTea, legalPriorityKey } from '@/lib/queuePriority';
+import { compareAgendaClinicalAndLegalPriority, hasTriageTea, legalPriorityKey } from '@/lib/queuePriority';
 import { usePacienteNomeResolver } from "@/hooks/usePacienteNomeResolver";
 import { useActionLock } from "@/hooks/useActionLock";
 import { statusOcupaVaga } from "@/lib/appointmentCapacity";
@@ -928,22 +928,29 @@ const Agenda: React.FC = () => {
   }, [user, retornoForm.data, getAvailableSlots]);
 
 
-  const filtered = useMemo(() => {
-    // Peso da classificação de risco (Manchester) — menor = mais urgente
-    // 1=Vermelho, 2=Laranja, 3=Amarelo, 4=Verde, 5=Azul, 6=Sem classificação
-    const getPesoClassificacaoRisco = (ag: any): number => {
-      // Only a triage record can assign clinical risk. Cadastro/agenda priority cannot.
-      const raw = triageMap[ag.id]?.risco || "";
-      const r = String(raw).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-      if (!r) return 6;
-      if (r.includes("vermelho") || r.includes("emergencia") || r.includes("imediato")) return 1;
-      if (r.includes("laranja") || r.includes("muito urgente")) return 2;
-      if (r.includes("amarelo") || (r.includes("urgente") && !r.includes("nao") && !r.includes("pouco") && !r.includes("muito"))) return 3;
-      if (r.includes("verde") || r.includes("pouco urgente")) return 4;
-      if (r.includes("azul") || r.includes("nao urgente")) return 5;
-      return 6;
-    };
+  const [queueMode,setQueueMode]=useState<QueueViewMode>("all");
+  const queueToday=selectedDate===todayLocalStr();
+  const queueScope=JSON.stringify([user?.id,user?.role,user?.unidadeId,isGlobalAdmin,selectedDate,filterUnit,filterProf]);
+  useEffect(()=>setQueueMode("all"),[queueScope]);
+  const queueWaiting=useMemo(()=>queueToday&&user?agendamentosDoDia.filter(ag=>WAITING_AGENDA_STATUSES.has(String(ag.status||"").toLowerCase())&&(filterUnit==="all"||ag.unidadeId===filterUnit)&&(filterProf==="all"||ag.profissionalId===filterProf)&&(!isProfissional||ag.profissionalId===user.id)&&(user.usuario==="admin.sms"||!!user.unidadeId&&ag.unidadeId===user.unidadeId)):[],[agendamentosDoDia,queueToday,user,filterUnit,filterProf,isProfissional]);
+  const queueMetadata=useQueueViewMetadata(queueWaiting.map(ag=>({id:ag.id,patientId:ag.pacienteId,unitId:ag.unidadeId})),queueScope,queueToday&&!!user&&can("agenda","can_view"),triageMap);
+  const queueWaitingIds=useMemo(()=>new Set(queueWaiting.map(a=>a.id)),[queueWaiting]);
+  const liveArrival=useMemo(()=>new Map(fila.map(f=>[f.id,f])),[fila]);
+  const queueInfoById=useMemo(()=>{
+    const map=new Map<string,QueueViewInfo>();
+    for(const ag of queueWaiting){const m=queueMetadata.map.get(ag.id),pac=pacienteById.get(ag.pacienteId),f=liveArrival.get(ag.id);
+      const chegada=f?.pacienteId===ag.pacienteId&&f.unidadeId===ag.unidadeId?f.horaChegada:undefined;
+      map.set(ag.id,{waiting:true,patient:mergeQueuePatient(m?.patient,pac),patientKnown:!!pac||!!m?.patientKnown,
+        risk:clinicalRiskWeight(triageMap[ag.id]?.risco)<clinicalRiskWeight(m?.risk)?triageMap[ag.id]?.risco:m?.risk,
+        tea:!!m?.tea||!!triageMap[ag.id]?.tea,arrival:chegada||arrivalMap[ag.id],known:queueMetadata.complete&&!!m?.known});}
+    return map;
+  },[queueWaiting,queueMetadata,pacienteById,triageMap,liveArrival,arrivalMap]);
+  const queueInfo=useCallback((ag:(typeof agendamentosDoDia)[number]):QueueViewInfo=>queueInfoById.get(ag.id)||{waiting:false,patientKnown:false,known:false},[queueInfoById]);
+  // Precompute once from the same scoped metadata for list, filters and positions.
+  const agendaQueueKeys = useMemo(() => new Map(queueWaiting.map(ag =>
+    [ag.id, queueViewEntry(queueInfo(ag))] as const)), [queueWaiting, queueInfo]);
 
+  const filtered = useMemo(() => {
     // Status que indicam atendimento finalizado/encerrado (vão para o final do grupo)
     const CONCLUIDO_STATUSES = new Set([
       "concluido", "finalizado", "atendido", "atendimento_encerrado", "prontuario_finalizado",
@@ -995,14 +1002,6 @@ const Agenda: React.FC = () => {
       return String(ag.status || "").toLowerCase() === "apto_atendimento";
     };
 
-    // Chave de desempate: hora_chegada real (arrivalMap) → fallback hora agendada
-    const getArrivalKey = (ag: any): string => {
-      const chegada = arrivalMap[ag.id];
-      if (chegada) return String(chegada);
-      // Fallback: hora agendada formatada para comparar como string
-      return `99:${(ag.hora || "99:99")}`;
-    };
-
     const base = agendamentosDoDia
       .filter((a) => {
         if (quickPatientId && a.pacienteId !== quickPatientId) return false;
@@ -1016,8 +1015,7 @@ const Agenda: React.FC = () => {
         return true;
       });
 
-    // Todas as chaves clínicas são calculadas uma vez por item. O comparador
-    // conserva exatamente a sequência de critérios usada anteriormente.
+    // Chaves calculadas uma vez; somente a precedência administrativa muda.
     const sortKeys = new Map<string, {
       turno: number;
       concluido: number;
@@ -1025,7 +1023,8 @@ const Agenda: React.FC = () => {
       risco: number;
       prioridade: ReturnType<typeof legalPriorityKey>;
       apto: number;
-      chegada: string;
+      chegada: number;
+      hora: string;
     }>();
     for (const ag of base) {
       const pac = pacienteById.get(ag.pacienteId);
@@ -1035,10 +1034,11 @@ const Agenda: React.FC = () => {
         turno: getTurnoSortGroup(ag),
         concluido: isConcluido(ag) ? 1 : 0,
         chegou: isToday && !chegou ? 1 : 0,
-        risco: getPesoClassificacaoRisco(ag),
-        prioridade: legalPriorityKey(pac, !!triageMap[ag.id]?.tea),
+        risco: agendaQueueKeys.get(ag.id)?.risk ?? clinicalRiskWeight(triageMap[ag.id]?.risco),
+        prioridade: agendaQueueKeys.get(ag.id)?.legal ?? legalPriorityKey(pac, !!triageMap[ag.id]?.tea),
         apto: isApto(ag) ? 0 : 1,
-        chegada: getArrivalKey(ag),
+        chegada: agendaQueueKeys.get(ag.id)?.arrival ?? arrivalSeconds(arrivalMap[ag.id]) ?? Infinity,
+        hora: String(ag.hora || ""),
       });
     }
 
@@ -1051,18 +1051,18 @@ const Agenda: React.FC = () => {
         if (keyA.chegou !== keyB.chegou) return keyA.chegou - keyB.chegou;
 
         // Agendamentos sem chegada mantêm os turnos; pacientes presentes
-        // respeitam o risco clínico mesmo se chegaram em turnos diferentes.
+        // respeitam a prioridade da Agenda mesmo entre turnos diferentes.
         if ((!isToday || keyA.chegou === 1) && keyA.turno !== keyB.turno) return keyA.turno - keyB.turno;
 
-        // Risco clínico precede a prioridade automática pelo cadastro/triagem.
-        const prioridade = compareClinicalAndLegalPriority(keyA.risco, keyA.prioridade, keyB.risco, keyB.prioridade);
+        // Emergências primeiro; demais riscos respeitam o grupo legal.
+        const prioridade = compareAgendaClinicalAndLegalPriority(keyA.risco, keyA.prioridade, keyB.risco, keyB.prioridade);
         if (prioridade) return prioridade;
 
         // Status da fila — apto_atendimento sobe frente aos que aguardam triagem
         if (keyA.apto !== keyB.apto) return keyA.apto - keyB.apto;
 
         // 7. Desempate final — ordem real de chegada (fallback: hora agendada)
-        return keyA.chegada.localeCompare(keyB.chegada);
+        return keyA.chegada-keyB.chegada || keyA.hora.localeCompare(keyB.hora) || a.id.localeCompare(b.id);
       });
 
     let result = base;
@@ -1106,34 +1106,51 @@ const Agenda: React.FC = () => {
     return result;
 
 
-  }, [agendamentosDoDia, selectedDate, filterUnit, filterProf, isProfissional, user, deferredSearchTerm, statusFilter, tipoFilter, turnoFilter, pacienteById, triageMap, arrivalMap, nowMinutes, resolvePaciente, quickPatientId]);
+  }, [agendamentosDoDia, selectedDate, filterUnit, filterProf, isProfissional, user, deferredSearchTerm, statusFilter, tipoFilter, turnoFilter, pacienteById, triageMap, arrivalMap, nowMinutes, resolvePaciente, quickPatientId, agendaQueueKeys, queueInfoById]);
 
-  const [queueMode,setQueueMode]=useState<QueueViewMode>("all");
-  const queueToday=selectedDate===todayLocalStr();
-  const queueScope=JSON.stringify([user?.id,user?.role,user?.unidadeId,isGlobalAdmin,selectedDate,filterUnit,filterProf]);
-  useEffect(()=>setQueueMode("all"),[queueScope]);
-  const queueWaiting=useMemo(()=>queueToday&&user?agendamentosDoDia.filter(ag=>WAITING_AGENDA_STATUSES.has(String(ag.status||"").toLowerCase())&&(filterUnit==="all"||ag.unidadeId===filterUnit)&&(filterProf==="all"||ag.profissionalId===filterProf)&&(!isProfissional||ag.profissionalId===user.id)&&(user.usuario==="admin.sms"||!!user.unidadeId&&ag.unidadeId===user.unidadeId)):[],[agendamentosDoDia,queueToday,user,filterUnit,filterProf,isProfissional]);
-  const queueMetadata=useQueueViewMetadata(queueWaiting.map(ag=>({id:ag.id,patientId:ag.pacienteId,unitId:ag.unidadeId})),queueScope,queueToday&&!!user&&can("agenda","can_view"),triageMap);
-  const queueWaitingIds=useMemo(()=>new Set(queueWaiting.map(a=>a.id)),[queueWaiting]);
-  const liveArrival=useMemo(()=>new Map(fila.map(f=>[f.id,f])),[fila]);
-  const queueInfoById=useMemo(()=>{
-    const map=new Map<string,QueueViewInfo>();
-    for(const ag of queueWaiting){const m=queueMetadata.map.get(ag.id),pac=pacienteById.get(ag.pacienteId),f=liveArrival.get(ag.id);
-      const chegada=f?.pacienteId===ag.pacienteId&&f.unidadeId===ag.unidadeId?f.horaChegada:undefined;
-      map.set(ag.id,{waiting:true,patient:mergeQueuePatient(m?.patient,pac),patientKnown:!!pac||!!m?.patientKnown,
-        risk:clinicalRiskWeight(triageMap[ag.id]?.risco)<clinicalRiskWeight(m?.risk)?triageMap[ag.id]?.risco:m?.risk,
-        tea:!!m?.tea||!!triageMap[ag.id]?.tea,arrival:chegada||arrivalMap[ag.id],known:queueMetadata.complete&&!!m?.known});}
-    return map;
-  },[queueWaiting,queueMetadata,pacienteById,triageMap,liveArrival,arrivalMap]);
-  const queueInfo=useCallback((ag:(typeof filtered)[number]):QueueViewInfo=>queueInfoById.get(ag.id)||{waiting:false,patientKnown:false,known:false},[queueInfoById]);
   const queueStatusCompatible=statusFilter==="all"||(STATUS_FILTER_GROUPS[statusFilter]||[statusFilter]).some(s=>WAITING_AGENDA_STATUSES.has(s));
   useEffect(()=>{if(!queueStatusCompatible)setQueueMode("all");},[queueStatusCompatible]);
   const activeQueueMode=queueToday&&queueMetadata.complete&&queueStatusCompatible?queueMode:"all";
   const queueView=useMemo(()=>buildQueueView(filtered,queueInfo,activeQueueMode),[filtered,queueInfo,activeQueueMode]);
   const queueUrgency=useMemo(()=>buildQueueView(queueWaiting,queueInfo,"all").counts,[queueWaiting,queueInfo]);
-  const visibleAgenda=activeQueueMode==="all"?filtered:queueView.items;
+  // Priority is a subset of the already ordered list, not a second risk-first sort.
+  const visibleAgenda=useMemo(()=>{
+    if(activeQueueMode==="all")return filtered;
+    if(activeQueueMode!=="priority")return queueView.items;
+    const ids=new Set(queueView.items.map(ag=>ag.id));
+    return filtered.filter(ag=>ids.has(ag.id));
+  },[activeQueueMode,filtered,queueView.items]);
   const positionsReady=queueToday&&dayReady&&!retainingDaySnapshot&&queueMetadata.complete&&!!user&&can("agenda","can_view");
-  const queuePositions=useMemo(()=>buildAgendaQueuePositions(queueWaiting,queueInfo,positionsReady,selectedDate),[queueWaiting,queueInfo,positionsReady,selectedDate]);
+  const queuePositions=useMemo(()=>{
+    // Keep the shared helper's eligibility, unit/professional scope, totals and
+    // incomplete-data flags; only project the Agenda's own ordering onto numbers.
+    const positions=buildAgendaQueuePositions(queueWaiting,queueInfo,positionsReady,selectedDate);
+    const groups=new Map<string,typeof queueWaiting>();
+    const seen=new Set<string>();
+    for(const ag of queueWaiting){
+      if(!positions.has(ag.id)||seen.has(ag.id))continue;
+      seen.add(ag.id);
+      const scope=JSON.stringify([ag.unidadeId,ag.profissionalId,ag.data]);
+      const group=groups.get(scope)||[];
+      group.push(ag);
+      groups.set(scope,group);
+    }
+    for(const group of groups.values()){
+      group.sort((a,b)=>{
+        const ka=agendaQueueKeys.get(a.id)!,kb=agendaQueueKeys.get(b.id)!;
+        return compareAgendaClinicalAndLegalPriority(ka.risk,ka.legal,kb.risk,kb.legal)
+          ||Number(String(b.status).toLowerCase()==="apto_atendimento")-Number(String(a.status).toLowerCase()==="apto_atendimento")
+          ||(ka.arrival??Infinity)-(kb.arrival??Infinity)
+          ||String(a.hora||"").localeCompare(String(b.hora||""))||a.id.localeCompare(b.id);
+      });
+      let ready=0;
+      group.forEach((ag,index)=>{
+        const position=positions.get(ag.id)!;
+        positions.set(ag.id,{...position,present:index+1,ready:position.ready===null?null:++ready});
+      });
+    }
+    return positions;
+  },[queueWaiting,queueInfo,positionsReady,selectedDate,agendaQueueKeys]);
 
   const filteredPacienteKey = React.useMemo(
     () => [...new Set(filtered.map((f) => f.pacienteId))].sort().join(","),

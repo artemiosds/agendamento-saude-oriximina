@@ -65,3 +65,20 @@ export function compareClinicalAndLegalPriority(
 ): number {
   return aRisk - bRisk || compareLegalPriority(aLegal, bLegal);
 }
+
+/** Administrative Agenda display order only. Clinical triage keeps its own
+ * risk-first comparator; no risk classification is inferred or changed here. */
+export function compareAgendaClinicalAndLegalPriority(
+  aRisk: number,
+  aLegal: ReturnType<typeof legalPriorityKey>,
+  bRisk: number,
+  bLegal: ReturnType<typeof legalPriorityKey>,
+): number {
+  const risk = (value: number) => Number.isInteger(value) && value >= 1 && value <= 6 ? value : 6;
+  const a = risk(aRisk), b = risk(bRisk);
+  const aEmergency = a <= 2, bEmergency = b <= 2;
+  if (aEmergency !== bEmergency) return aEmergency ? -1 : 1;
+  if (aEmergency) return a - b || aLegal.tier - bLegal.tier;
+  // Within the same legal group, risk precedes arrival, never date of birth.
+  return aLegal.tier - bLegal.tier || a - b;
+}
