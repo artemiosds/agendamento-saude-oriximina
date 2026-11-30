@@ -790,3 +790,12 @@ select:focus-visible,
   .clinical-editor-footer button { flex:1 1 auto; min-width:0; }
   .clinical-editor-soap-field { padding:.625rem; }
 }
+
+/* Constrain the editor grid and long procedure descriptions at their source. */
+.clinical-editor-body { overflow-x:hidden; }
+.clinical-editor-body > div, .clinical-editor-body fieldset { min-width:0; max-width:100%; }
+.clinical-procedure-history button { max-width:100%; }
+.clinical-procedure-history button span { overflow-wrap:anywhere; }
+.clinical-editor-header { padding-top:.65rem; padding-bottom:.65rem; }
+.clinical-editor-header h2 { font-size:1rem; font-weight:700; letter-spacing:-.01em; }
+.clinical-editor .clinical-editor-soap-field { border-left:3px solid hsl(var(--primary)/.6); }

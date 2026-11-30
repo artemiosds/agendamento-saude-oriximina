@@ -33,7 +33,6 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { Skeleton } from "@/components/ui/skeleton";
 import FichaPacienteCabecalho from "@/components/FichaPacienteCabecalho";
 import CockpitTurno from "@/components/prontuario/CockpitTurno";
-import PassaporteClinico from "@/components/prontuario/PassaporteClinico";
 import BpaCadastroAviso from "@/components/prontuario/BpaCadastroAviso";
 import EvolucaoClinica from "@/components/prontuario/EvolucaoClinica";
 import { CLINICAL_SCALES, validClinicalMetric, type ClinicalScale } from "@/lib/clinicalEvolution";
@@ -1947,53 +1946,73 @@ const ProntuarioPage: React.FC = () => {
       .sort((a, b) => b.data_atendimento.localeCompare(a.data_atendimento));
   }, [form.paciente_id, prontuarios, editId]);
 
-  // Carrega histórico de procedimentos do paciente (sugestões)
+  const [procedureHistoryExpandedScope, setProcedureHistoryExpandedScope] = useState("");
+  const [procedureHistoryResultScope, setProcedureHistoryResultScope] = useState("");
+  const [procedureHistoryLoading, setProcedureHistoryLoading] = useState(false);
+  const [procedureHistoryError, setProcedureHistoryError] = useState(false);
+  const [procedureHistoryRetry, setProcedureHistoryRetry] = useState(0);
+  const procedureHistoryScope = dialogOpen && form.paciente_id
+    ? JSON.stringify([form.paciente_id, form.agendamento_id, editId, form.tipo_registro]) : "";
+  const procedureHistoryOpen = Boolean(procedureHistoryScope && procedureHistoryExpandedScope === procedureHistoryScope);
   useEffect(() => {
-    if (!form.paciente_id) { setPacienteProcHistory([]); return; }
+    if (!dialogOpen) setProcedureHistoryExpandedScope("");
+  }, [dialogOpen]);
+
+  // Load optional procedure suggestions only when requested; never publish stale patient results.
+  useEffect(() => {
+    if (!procedureHistoryOpen || !form.paciente_id) return;
+    let active = true;
+    setProcedureHistoryLoading(true);
+    setProcedureHistoryError(false);
+    setProcedureHistoryResultScope("");
     (async () => {
-      // 1. Suggest from Prontuario Procedures (Historical)
-      const { data: prontuarioData } = await (supabase as any)
-        .from("prontuario_procedimentos")
-        .select("procedimento_id, prontuarios!inner(paciente_id, data_atendimento)")
-        .eq("prontuarios.paciente_id", form.paciente_id)
-        .order("criado_em", { ascending: false })
-        .limit(25);
-        
-      // 2. Suggest from Global Production Table (Global History)
-      const { data: globalData } = await (supabase as any)
-        .from("procedimentos_realizados")
-        .select("procedimento_id, data_atendimento")
-        .eq("paciente_id", form.paciente_id)
-        .order("data_atendimento", { ascending: false })
-        .limit(25);
-
-      const historyRows = [...(globalData || []), ...(prontuarioData || [])];
-      const hydrated = await procedureService.getSpecific({
-        uuids: historyRows.map((row: any) => row.procedimento_id).filter(Boolean),
-      });
-      mergeProcedimentos(hydrated);
-      const hydratedByUuid = new Map(hydrated.map((item) => [item.uuid, item]));
-      const seen = new Map<string, { id: string; nome: string; ultima: string; isGlobal?: boolean }>();
-      
-      const processItem = (r: any, isGlobal = false) => {
-        const proc = hydratedByUuid.get(r.procedimento_id);
-        if (proc && !seen.has(proc.id)) {
-          const dt = (r.prontuarios?.data_atendimento || r.data_atendimento || '');
-          const ultima = dt ? new Date(dt + 'T12:00:00').toLocaleDateString('pt-BR') : '';
-          seen.set(proc.id, { id: proc.id, nome: proc.nome, ultima, isGlobal });
-        }
-      };
-
-      (globalData || []).forEach(r => processItem(r, true));
-      (prontuarioData || []).forEach(r => processItem(r));
-      
-      setPacienteProcHistory(Array.from(seen.values()));
+      try {
+        const [historical, global] = await Promise.all([
+          (supabase as any).from("prontuario_procedimentos")
+            .select("procedimento_id, prontuarios!inner(paciente_id, data_atendimento)")
+            .eq("prontuarios.paciente_id", form.paciente_id)
+            .order("criado_em", { ascending: false }).limit(25),
+          (supabase as any).from("procedimentos_realizados")
+            .select("procedimento_id, data_atendimento")
+            .eq("paciente_id", form.paciente_id)
+            .order("data_atendimento", { ascending: false }).limit(25),
+        ]);
+        if (!active) return;
+        if (historical.error || global.error) throw historical.error || global.error;
+        const prontuarioData = historical.data || [];
+        const globalData = global.data || [];
+        const historyRows = [...globalData, ...prontuarioData];
+        const hydrated = await procedureService.getSpecific({
+          uuids: historyRows.map((row: any) => row.procedimento_id).filter(Boolean),
+        });
+        if (!active) return;
+        mergeProcedimentos(hydrated);
+        const hydratedByUuid = new Map(hydrated.map((item) => [item.uuid, item]));
+        const seen = new Map<string, { id: string; nome: string; ultima: string; isGlobal?: boolean }>();
+        const processItem = (r: any, isGlobal = false) => {
+          const proc = hydratedByUuid.get(r.procedimento_id);
+          if (proc && !seen.has(proc.id)) {
+            const dt = r.prontuarios?.data_atendimento || r.data_atendimento || '';
+            const ultima = dt ? new Date(dt + 'T12:00:00').toLocaleDateString('pt-BR') : '';
+            seen.set(proc.id, { id: proc.id, nome: proc.nome, ultima, isGlobal });
+          }
+        };
+        globalData.forEach((r: any) => processItem(r, true));
+        prontuarioData.forEach((r: any) => processItem(r));
+        setPacienteProcHistory(Array.from(seen.values()));
+        setProcedureHistoryResultScope(procedureHistoryScope);
+      } catch {
+        if (active) setProcedureHistoryError(true);
+      } finally {
+        if (active) setProcedureHistoryLoading(false);
+      }
     })();
-  }, [form.paciente_id, mergeProcedimentos, examScope]);
+    return () => { active = false; };
+  }, [procedureHistoryOpen, procedureHistoryScope, procedureHistoryRetry, form.paciente_id, mergeProcedimentos, examScope]);
 
   // Último atendimento do mesmo profissional com este paciente (para "Repetir procedimentos")
   const { ultimoAtendProcs, repeatHistoryError } = usePreviousProcedures({
-    patientId: form.paciente_id, date: form.data_atendimento, editId, open: dialogOpen,
+    patientId: form.paciente_id, date: form.data_atendimento, editId, open: dialogOpen && procedureHistoryOpen,
     form, user, mergeProcedimentos,
   });
 
@@ -4578,14 +4597,13 @@ const ProntuarioPage: React.FC = () => {
           <DialogHeader className="clinical-editor-header pl-4 sm:pl-6 pr-14 py-3 border-b border-border shrink-0">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <DialogTitle className="font-display">{editId ? "Editar" : "Novo"} Prontuário</DialogTitle>
-              {user?.role === "profissional" && can("prontuario", "can_view") && form.paciente_id && <PassaporteClinico patientId={form.paciente_id} professionalId={user.id} profession={user.profissao || ""} enabled={dialogOpen} />}
               <AutosaveBadge indicator={autosaveIndicator} />
             </div>
           </DialogHeader>
           {user?.role === "profissional" && <CockpitTurno professionalId={user.id} unitId={user.unidadeId || ""} enabled={dialogOpen} paused={!!form.paciente_id} />}
 
           <div className="flex-1 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,21rem)] min-h-0 overflow-hidden">
-          <div className="flex flex-col min-h-0 overflow-hidden">
+          <div className="flex min-w-0 flex-col min-h-0 overflow-hidden">
           <div className="clinical-editor-body flex-1 min-w-0 overflow-y-auto px-3 sm:px-6 py-4 space-y-4" aria-busy={structureLoading || professionalConfigLoading}>
           {(structureLoading || professionalConfigLoading) && <p role="status" className="text-sm text-muted-foreground">Carregando campos do prontuário…</p>}
           <div className={structureLoading || professionalConfigLoading ? "invisible pointer-events-none" : "contents"}>
@@ -5558,6 +5576,22 @@ const ProntuarioPage: React.FC = () => {
               <p role="status" className="text-sm text-amber-700">Não foi possível consultar os procedimentos anteriores. Feche e abra o prontuário para tentar novamente.</p>
             )}
             {isProfBlocoVisible('procedimentos') && form.paciente_id && <BpaCadastroAviso patientId={form.paciente_id} />}
+            {isProfBlocoVisible('procedimentos') && form.paciente_id && (
+              <section className="clinical-procedure-history min-w-0 rounded-lg border border-border bg-card">
+                <button type="button" aria-expanded={procedureHistoryOpen} aria-controls="clinical-procedure-history"
+                  onClick={() => setProcedureHistoryExpandedScope(procedureHistoryOpen ? "" : procedureHistoryScope)}
+                  className="flex w-full items-center justify-between gap-3 p-3 text-left text-sm font-semibold text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  <span className="flex min-w-0 items-center gap-2"><History className="h-4 w-4 shrink-0 text-primary" /> Histórico de procedimentos</span>
+                  <ChevronDown aria-hidden="true" className={cn("h-4 w-4 shrink-0", procedureHistoryOpen && "rotate-180")} />
+                </button>
+                {procedureHistoryOpen && <div id="clinical-procedure-history" className="max-h-64 space-y-3 overflow-y-auto border-t border-border p-3">
+                  {procedureHistoryLoading && <p role="status" className="text-xs text-muted-foreground">Consultando procedimentos anteriores…</p>}
+                  {procedureHistoryError && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+                    Não foi possível carregar o histórico.
+                    <Button type="button" size="sm" variant="outline" onClick={() => setProcedureHistoryRetry(value => value + 1)}>Tentar novamente</Button>
+                  </div>}
+                  {!procedureHistoryLoading && !procedureHistoryError && procedureHistoryResultScope === procedureHistoryScope && pacienteProcHistory.length === 0 &&
+                    <p className="text-xs text-muted-foreground">Nenhum procedimento anterior encontrado.</p>}
             {/* Repetir procedimentos do último atendimento (mesmo profissional) */}
             {isProfBlocoVisible('procedimentos') && ultimoAtendProcs && (
               <div className="rounded-lg border border-primary/30 bg-primary/5 p-3 flex flex-wrap items-center justify-between gap-2">
@@ -5572,7 +5606,7 @@ const ProntuarioPage: React.FC = () => {
             )}
 
             {/* Histórico de Procedimentos do Paciente */}
-            {isProfBlocoVisible('procedimentos') && form.paciente_id && pacienteProcHistory.length > 0 && (
+            {isProfBlocoVisible('procedimentos') && form.paciente_id && procedureHistoryResultScope === procedureHistoryScope && pacienteProcHistory.length > 0 && (
               <div className="rounded-lg border border-primary/20 bg-primary/5 p-3">
                 <Label className="mb-2 flex items-center gap-2 text-primary">
                   <History className="h-4 w-4" /> Histórico do paciente
@@ -5584,7 +5618,7 @@ const ProntuarioPage: React.FC = () => {
                       type="button"
                       variant="outline"
                       size="sm"
-                      className="h-auto py-1 text-xs"
+                      className="h-auto max-w-full whitespace-normal break-words py-2 text-left text-xs [overflow-wrap:anywhere]"
                       onClick={() => {
                         if (!selectedProcIds.includes(h.id)) {
                           setSelectedProcIds((prev) => [...prev, h.id]);
@@ -5596,12 +5630,17 @@ const ProntuarioPage: React.FC = () => {
                         }
                       }}
                     >
-                      <Clock className="h-3 w-3 mr-1" /> {h.nome}
+                      <Clock className="h-3 w-3 mr-1 shrink-0" /> {h.nome}
                       <span className="ml-1 text-muted-foreground">({h.ultima})</span>
                     </Button>
                   ))}
                 </div>
               </div>
+            )}
+
+
+                </div>}
+              </section>
             )}
 
             {loadingScheduledExams && <p role="status">Carregando exames do agendamento…</p>}
