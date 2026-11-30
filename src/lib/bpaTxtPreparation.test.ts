@@ -9,12 +9,12 @@ const cns = "700000000000005";
 const cpf = "52998224725";
 const dictionary = ["Z000", "Z018", "M545", "F840"].map((code) => code.padEnd(4) + `Descrição ${code}`.padEnd(100)).join("\n");
 
-function catalog({ mandatoryCpf = false, cids = [] as string[], definitions = dictionary, details = true, month = competence, indigenousException = true } = {}) {
+function catalog({ procedureCode = procedure, mandatoryCpf = false, cids = [] as string[], definitions = dictionary, details = true, month = competence, indigenousException = true } = {}) {
   return parseBpaSigtapCatalog(month, {
-    procedimentos: procedure.padEnd(330) + month,
-    registros: `${procedure}02${month}`, ocupacoes: `${procedure}223605${month}`,
-    detalhes: details ? mandatoryCpf ? `${procedure}058${month}` : "" : undefined,
-    cids: cids.map((cid) => `${procedure}${cid.padEnd(4)}1${month}`).join("\n"),
+    procedimentos: procedureCode.padEnd(330) + month,
+    registros: `${procedureCode}02${month}`, ocupacoes: `${procedureCode}223605${month}`,
+    detalhes: details ? mandatoryCpf ? `${procedureCode}058${month}` : "" : undefined,
+    cids: cids.map((cid) => `${procedureCode}${cid.padEnd(4)}1${month}`).join("\n"),
     cidDefinitions: definitions,
     descricoesDetalhes: indigenousException
       ? "058" + "Excetuam-se a este regramento a população indígena, a qual poderá ser identificada por meio do Cartão Nacional de Saúde (CNS).".padEnd(4000) + month
@@ -108,6 +108,44 @@ describe("preparação isolada do TXT BPA-I", () => {
   it.each(["ECG", "Z999", "Z000 texto", "0000"])("rejeita CID inválido/inexistente %s sem criar diagnóstico", (cidOriginal) => {
     const result = prepareBpaTxtRecord({ ...input(), cidOriginal });
     expect(result.errors.some((error) => error.includes("CID"))).toBe(true);
+  });
+
+  it("aceita rótulo legado ECG apenas para eletrocardiograma sem restrição de CID", () => {
+    const source = input();
+    source.record = { ...source.record, procedimento: "0211020036", cid: "" };
+    source.catalog = catalog({ procedureCode: "0211020036" });
+    const result = prepareBpaTxtRecord({ ...source, cidOriginal: " ECG ", explicitProcedureCids: ["ECG"] });
+    expect(result.errors).toEqual([]);
+    expect(result.record.cid).toBe("");
+    expect(result.adjustments.join(" ")).toContain("Rótulo ECG");
+    expect(readRegistro03Field(buildRegistro03(result.record).line, "cid").trim()).toBe("");
+    expect(prepareBpaTxtRecord({ ...source, cidOriginal: "ECG", explicitProcedureCids: ["ABC"] }).errors.join(" ")).toContain("CID inválido informado");
+    expect(prepareBpaTxtRecord({ ...source, cidOriginal: "ABC" }).errors.join(" ")).toContain("CID inválido");
+    expect(prepareBpaTxtRecord({ ...source, cidOriginal: "M545", explicitProcedureCids: ["ECG"] }).record.cid).toBe("M545");
+    expect(prepareBpaTxtRecord({ ...source, cidOriginal: "Z999" }).errors.join(" ")).toContain("não existe");
+    expect(prepareBpaTxtRecord({ ...source, cidOriginal: "ECG", catalog: catalog({ procedureCode: "0211020036", cids: ["M545"] }) }).errors.join(" ")).toContain("CID inválido");
+    expect(prepareBpaTxtRecord({ ...source, cidOriginal: "ECG", record: { ...source.record, cnsPaciente: "", cpfPaciente: "" } }).errors.join(" ")).toContain("sem CNS válido e sem CPF válido");
+  });
+
+  it("emite 54 ECGs sintéticos, com CID em branco, três folhas e controle consistente", () => {
+    const source = input();
+    const ecg = "0211020036";
+    source.catalog = catalog({ procedureCode: ecg });
+    const lines = Array.from({ length: 54 }, (_, index) => {
+      const result = prepareBpaTxtRecord({ ...source, cidOriginal: "ECG",
+        record: { ...source.record, procedimento: ecg, cid: "", folha: Math.floor(index / 20) + 1, sequencia: index % 20 + 1 },
+      });
+      expect(result.errors).toEqual([]);
+      const line = buildRegistro03(result.record).line;
+      expect(readRegistro03Field(line, "cid").trim()).toBe("");
+      return line;
+    });
+    const control = calcularCampoControleBpa(lines.map(() => ({ procedimento: ecg, quantidade: 1 })));
+    const header = buildHeaderBpa({ competencia: competence, totalRegistros: lines.length, totalFolhas: 3, campoControle: control,
+      orgaoOrigem: "SMS", siglaOrigem: "SMS", documentoOrigem: "12345678000199", orgaoDestino: "SMS", indicadorDestino: "M", versaoSistema: "TESTE" }).line;
+    expect(auditBpaTxtFinal([header, ...lines, ""].join("\r\n"), competence)).toEqual([]);
+    expect(readRegistro03Field(lines[53], "folha")).toBe("003");
+    expect(readRegistro03Field(lines[53], "sequencia")).toBe("14");
   });
 
   it("confere a relação restritiva e aceita CID existente quando não há lista restritiva", () => {
