@@ -1,7 +1,7 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-const f = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), refresh: vi.fn(), log: vi.fn(), update: vi.fn(), apply: vi.fn(), callProps: [] as any[],
+const f = vi.hoisted(() => ({ customFields: [] as any[], rootRender: vi.fn(), cardRender: vi.fn(), from: vi.fn(), rpc: vi.fn(), refresh: vi.fn(), log: vi.fn(), update: vi.fn(), apply: vi.fn(), callProps: [] as any[],
   ag: [{ id: 'ag1', pacienteId: 'p1', pacienteNome: 'PACIENTE TESTE', unidadeId: 'u1', profissionalId: 'prof1', profissionalNome: 'PROF TESTE', data: '2026-10-23', hora: '08:00', status: 'aguardando_triagem' }],
   queue: [{ id: 'ag1', pacienteId: 'p1', pacienteNome: 'PACIENTE TESTE', unidadeId: 'u1', profissionalId: 'prof1', status: 'aguardando_triagem', horaChegada: '08:00' }],
   patients: [{ id: 'p1', nome: 'PACIENTE TESTE' }], toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
@@ -10,14 +10,14 @@ vi.mock('@/contexts/PacientesContext', () => ({ usePacientes: () => ({ pacientes
 vi.mock('@/contexts/AgendamentosContext', () => ({ useAgendamentos: () => ({ agendamentos: f.ag, updateAgendamento: f.update, applyCareFlowAgendamentoUpdate: f.apply, refreshAgendamentos: f.refresh }) }));
 vi.mock('@/contexts/FilaContext', () => ({ useFila: () => ({ fila: f.queue, updateFila: f.update, refreshFila: f.refresh }) }));
 vi.mock('@/contexts/OperacionalContext', () => ({ useOperacional: () => ({ logAction: f.log }) }));
-vi.mock('@/hooks/useCustomFields', () => ({ useCustomFields: () => ({ resolved: { fields: [] } }) }));
-vi.mock('@/components/TriageReconciliationPanel', () => ({ default: () => null }));
+vi.mock('@/hooks/useCustomFields', () => ({ useCustomFields: () => ({ resolved: { fields: f.customFields } }) }));
+vi.mock('@/components/TriageReconciliationPanel', () => ({ default: () => { f.rootRender(); return null; } }));
 vi.mock('@/components/ui/slider', () => ({ Slider: () => null }));
 vi.mock('@/components/ChamarPacienteButton', () => ({ default: (props: any) => {
   f.callProps.push(props);
   return <button type="button" data-testid="mock-chamar-paciente">{props.buttonLabel || 'Chamar'}</button>;
 } }));
-vi.mock('@/components/CondicaoBadges', () => ({ default: () => null }));
+vi.mock('@/components/CondicaoBadges', () => ({ default: () => { f.cardRender(); return null; } }));
 vi.mock('@/components/triagem/MedicamentoBusca', () => ({ default: () => null }));
 vi.mock('@/components/triagem/AlergiaBusca', () => ({ default: () => null }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { from: (...args: any[]) => f.from(...args), rpc: (...args: any[]) => f.rpc(...args) } }));
@@ -25,7 +25,7 @@ vi.mock('sonner', () => ({ toast: f.toast }));
 vi.mock("@/hooks/useQueueViewMetadata",()=>({useQueueViewMetadata:(targets:any[])=>({complete:true,map:new Map(targets.map(t=>[t.id,{patient:{dataNascimento:t.patientId==="p2"?"1930-01-01":"1990-01-01"},patientKnown:true,risk:t.patientId==="p3"?"vermelho":"",tea:false,known:true}]))})}));
 import Triagem from './Triagem';
 beforeEach(() => {
-  vi.clearAllMocks(); f.callProps.length = 0;
+  vi.clearAllMocks(); f.callProps.length = 0; f.customFields=[];
   f.from.mockImplementation(() => { const q: any = { select: () => q, eq: () => q, not: () => q, limit: () => q, maybeSingle: async () => ({ data: null, error: null }) }; return q; });
   f.refresh.mockResolvedValue(undefined); f.rpc.mockResolvedValue({ data: { already_processed: false, status: 'aguardando_triagem', agendamento: { id: 'ag1', status: 'aguardando_triagem' }, fila: { id: 'ag1' } }, error: null });
 });
@@ -168,3 +168,105 @@ it("filtra a fila da Triagem sem renumerar sua posição oficial nem executar a�
 });
 
 it("exibe procedimento agendado somente do vínculo exato da triagem",()=>{const original=f.ag;try{f.ag=[{...original[0],customData:{procedimentos_agendados:[{codigo:"0205010040",nome:"EXAME TESTE"}]}} as any];render(<Triagem/>);expect(screen.getByText("EXAME TESTE")).toBeTruthy();expect(screen.getByText("Procedimentos agendados")).toBeTruthy();expect(f.rpc).not.toHaveBeenCalled();}finally{f.ag=original;}});
+
+
+describe('Triagem: isolamento de renderização e dados do editor', () => {
+  it('50 cartões e a página não renderizam ao digitar vitais, textos ou selecionar risco e comorbidade', async () => {
+    const original = { ag: f.ag, queue: f.queue, patients: f.patients };
+    try {
+      f.ag = Array.from({length:50},(_,i)=>({...original.ag[0],id:`ag${i}`,pacienteId:`p${i}`,pacienteNome:`PACIENTE ${i}`}));
+      f.queue = f.ag.map(ag=>({...original.queue[0],id:ag.id,pacienteId:ag.pacienteId,pacienteNome:ag.pacienteNome}));
+      f.patients = f.ag.map(ag=>({id:ag.pacienteId,nome:ag.pacienteNome}));
+      render(<Triagem/>);
+      expect(f.cardRender).toHaveBeenCalledTimes(50);
+      fireEvent.click(screen.getAllByRole('button',{name:'Iniciar triagem'})[0]);
+      const peso = await screen.findByLabelText('Peso (kg)');
+      await waitFor(()=>expect(screen.getByRole('button',{name:'Puxar dados anteriores'})).toBeEnabled());
+      const parentRenders=f.rootRender.mock.calls.length, cardRenders=f.cardRender.mock.calls.length;
+      for(const value of ['6','63','63.5'])fireEvent.change(peso,{target:{value}});
+      for(const [label,value] of [['Altura (cm ou m)','170'],['Pressão Arterial','120/80'],['Temperatura (°C)','36.5'],['FC (bpm)','72'],['SatO2 (%)','98'],['Glicemia (mg/dL)','90']]){
+        fireEvent.change(screen.getByLabelText(label),{target:{value}});
+        expect(screen.getByLabelText(label)).toHaveValue(label.includes('Altura')||label.includes('Pressão')?value:Number(value));
+      }
+      fireEvent.change(screen.getByPlaceholderText('Queixa principal do paciente...'),{target:{value:'Queixa sem perda da última letra'}});
+      fireEvent.change(screen.getByPlaceholderText(/Detalhe a evolução/),{target:{value:'Histórico preenchido'}});
+      fireEvent.change(screen.getByPlaceholderText('Observações relevantes da triagem...'),{target:{value:'Observação preenchida'}});
+      fireEvent.click(screen.getByRole('checkbox',{name:'Hipertensão'}));
+      fireEvent.click(screen.getByRole('button',{name:/VERDE/i}));
+      expect(peso).toHaveValue('63.5');
+      expect(f.rootRender).toHaveBeenCalledTimes(parentRenders);
+      expect(f.cardRender).toHaveBeenCalledTimes(cardRenders);
+      expect(f.rpc).toHaveBeenCalledTimes(1); // only the authorized start
+      expect(screen.getByRole('dialog')).toHaveClass('backdrop-blur-none');
+    } finally { f.ag=original.ag;f.queue=original.queue;f.patients=original.patients; }
+  });
+
+  it('salva o último texto digitado sem aguardar timer ou blur e preserva o formulário no rascunho', async () => {
+    await open();
+    fireEvent.change(screen.getByLabelText('Peso (kg)'),{target:{value:'63,5'}});
+    fireEvent.change(screen.getByLabelText('Altura (cm ou m)'),{target:{value:'170'}});
+    fireEvent.change(screen.getByPlaceholderText('Queixa principal do paciente...'),{target:{value:'Última letra Z'}});
+    fireEvent.change(screen.getByPlaceholderText(/Detalhe a evolução/),{target:{value:'HDA completa Z'}});
+    fireEvent.change(screen.getByPlaceholderText('Observações relevantes da triagem...'),{target:{value:'Observação Z'}});
+    fireEvent.click(screen.getByRole('button',{name:'Salvar Rascunho'}));
+    await waitFor(()=>expect(f.toast.success).toHaveBeenCalledWith('Rascunho da triagem salvo!'));
+    expect(f.rpc).toHaveBeenLastCalledWith('salvar_rascunho_triagem_atendimento',expect.objectContaining({p_dados_triagem:expect.objectContaining({peso:63.5,altura:170,queixa:'Última letra Z',observacoes:'Observação Z',custom_data:expect.objectContaining({historico_queixa:'HDA completa Z'})})}));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(f.apply).toHaveBeenCalledTimes(1); // start only; draft doesn't release
+  });
+
+  it('mantém o editor aberto durante a confirmação e impede duas finalizações concorrentes', async () => {
+    await open();
+    let finish!: (value: any) => void;
+    f.rpc.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+    fireEvent.click(screen.getByRole('button',{name:'Finalizar Triagem'}));
+    fireEvent.click(screen.getByRole('button',{name:'Finalizar Triagem'}));
+    fireEvent.keyDown(screen.getByRole('dialog'),{key:'Escape'});
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(f.rpc).toHaveBeenCalledTimes(2); // start + one completion
+    finish({data:{already_processed:false,status:'apto_atendimento',agendamento:{id:'ag1',status:'apto_atendimento'},fila:{id:'ag1'}},error:null});
+    await waitFor(()=>expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+});
+
+it('preserva campos personalizados, Manchester e histórico importado apenas em campos vazios',async()=>{
+ f.customFields=[{id:'campo1',nome:'avaliacao_especifica',rotulo:'Avaliação específica',tipo:'checkbox',opcoes:[],obrigatorio:false,ativo:true,ordem:1,valorPadrao:'',mostrarListagem:false}];
+ f.from.mockImplementation((table:string)=>{
+   const data=table==='agendamentos'?[{id:'anterior'}]:null;
+   const q:any={select:()=>q,eq:()=>q,not:()=>q,in:()=>q,order:()=>q,limit:()=>q,
+     then:(resolve:any,reject:any)=>Promise.resolve({data,error:null}).then(resolve,reject),
+     maybeSingle:async()=>({data:table==='triage_records'?{alergias:['Alergia histórica'],medicamentos:['Medicamento histórico'],custom_data:{comorbidades:['Diabetes']},confirmado_em:'2026-10-20T08:00:00Z'}:null,error:null})};return q;
+ });
+ await open();
+ await screen.findByText('Alergia histórica');
+ expect(screen.getByText('Medicamento histórico')).toBeInTheDocument();
+ expect(screen.getByRole('checkbox',{name:'Diabetes'})).toBeChecked();
+ fireEvent.click(screen.getByRole('checkbox',{name:'Hipertensão'}));
+ fireEvent.click(screen.getByRole('checkbox',{name:'Avaliação específica'}));
+ fireEvent.click(screen.getByRole('button',{name:/LARANJA/i}));
+ fireEvent.click(screen.getByRole('button',{name:'Puxar dados anteriores'}));
+ await waitFor(()=>expect(f.toast.success).toHaveBeenCalledWith('Dados anteriores carregados nos campos vazios. Confira e confirme com o paciente.'));
+ expect(screen.getByRole('checkbox',{name:'Hipertensão'})).toBeChecked();
+ fireEvent.click(screen.getByRole('button',{name:'Salvar Rascunho'}));
+ await waitFor(()=>expect(f.rpc).toHaveBeenLastCalledWith('salvar_rascunho_triagem_atendimento',expect.objectContaining({p_dados_triagem:expect.objectContaining({classificacao_risco:'laranja',alergias:['Alergia histórica'],medicamentos:['Medicamento histórico'],custom_data:expect.objectContaining({avaliacao_especifica:true,comorbidades:['Diabetes','Hipertensão']})})})));
+});
+
+it('fechar e reabrir inicia uma ficha isolada, sem reaplicar respostas atrasadas de histórico',async()=>{
+ let returnHistory!: (value:any)=>void;
+ f.from.mockImplementation((table:string)=>{
+  const q:any={select:()=>q,eq:()=>q,not:()=>q,in:()=>q,order:()=>q,limit:()=>q,
+   then:(resolve:any,reject:any)=>Promise.resolve({data:table==='agendamentos'?[{id:'anterior'}]:null,error:null}).then(resolve,reject),
+   maybeSingle:()=>new Promise(resolve=>{returnHistory=resolve;})};return q;
+ });
+ await open();
+ await waitFor(()=>expect(returnHistory).toBeTypeOf('function'));
+ const stale=returnHistory;
+ fireEvent.change(screen.getByLabelText('Peso (kg)'),{target:{value:'65'}});
+ fireEvent.click(screen.getByRole('button',{name:'Close'}));
+ expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'Iniciar triagem'}));
+ await screen.findByLabelText('Peso (kg)');
+ expect(screen.getByLabelText('Peso (kg)')).toHaveValue('');
+ stale({data:{alergias:['DADO ATRASADO'],medicamentos:[],custom_data:{},confirmado_em:'2026-10-20'},error:null});
+ await waitFor(()=>expect(screen.queryByText('DADO ATRASADO')).not.toBeInTheDocument());
+});
