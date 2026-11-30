@@ -19,6 +19,7 @@ import { KeyRound, Loader2, Search, ShieldCheck, Ban, UserPlus, Unlock, Eye, Eye
 import { toast } from 'sonner';
 import { PORTAL_PERMISSOES_PADRAO, type PortalPermissoes } from '@/types';
 import { PORTAL_FILTERS, PORTAL_PAGE_SIZES, isPortalId, portalSearchExpression, maskPortalCpf, maskPortalEmail, portalPageRange, portalLastPage, portalLinkRate, type PortalFilter, type PortalPageSize, type PortalCounts } from '@/lib/portalAccessDirectory';
+import { portalCpfDigits, portalEmail, portalPasswordValid } from '../../../supabase/functions/_shared/portal-credentials';
 import type { PortalChange } from '../../../supabase/functions/_shared/portal-admin-config';
 
 interface Pac { id: string; nome: string; cpf: string | null; email: string | null; auth_user_id: string | null; unidade_id: string | null }
@@ -238,6 +239,7 @@ const PortalAcessos: React.FC = () => {
 
   const confirmar = async () => {
     if (!dlg || operation.current || !authorized || !user || (restrito && (!user.unidadeId || dlg.pac.unidade_id !== user.unidadeId))) return;
+    if (dlg.tipo === 'create_access' && !portalEmail(dlg.pac.email) && !portalPasswordValid(senha)) return toast.error('Use 8 a 72 caracteres, com letras e números.');
     if (senha.length < 8 || senha.length > 100) return toast.error('A senha deve ter entre 8 e 100 caracteres.');
     if (motivo.trim().length < 3 || motivo.trim().length > 500) return toast.error('Informe um motivo entre 3 e 500 caracteres.');
     setCredentialError(null);
@@ -355,7 +357,7 @@ const PortalAcessos: React.FC = () => {
                         <DropdownMenuTrigger asChild><Button size="sm" variant="ghost" disabled={salvando} aria-label={'Ações rápidas de ' + p.nome}><MoreHorizontal className="h-4 w-4"/></Button></DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
                           {p.auth_user_id ? <DropdownMenuItem onSelect={()=>abrir(p,'reset_password')}><KeyRound className="h-4 w-4 mr-2"/>Redefinir senha</DropdownMenuItem> :
-                            <DropdownMenuItem disabled={!p.email} onSelect={()=>abrir(p,'create_access')}><UserPlus className="h-4 w-4 mr-2"/>Criar acesso</DropdownMenuItem>}
+                            <DropdownMenuItem disabled={!settingsReady || !confirmed?.enabled || (!portalEmail(p.email) && !portalCpfDigits(p.cpf))} onSelect={()=>abrir(p,'create_access')}><UserPlus className="h-4 w-4 mr-2"/>Criar acesso</DropdownMenuItem>}
                           {p.auth_user_id && <DropdownMenuItem disabled={!settingsReady || settingsLoading} onSelect={()=>toggleBloqueio(p)}>{st==='bloqueado'?<Unlock className="h-4 w-4 mr-2"/>:<Ban className="h-4 w-4 mr-2"/>}{st==='bloqueado'?'Desbloquear':'Bloquear'}</DropdownMenuItem>}
                         </DropdownMenuContent>
                       </DropdownMenu>
@@ -445,7 +447,7 @@ const PortalAcessos: React.FC = () => {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{dlg?.tipo === 'reset_password' ? 'Redefinir senha' : 'Criar acesso ao portal'}</DialogTitle>
-            <DialogDescription>{dlg?.pac.nome} — login: {dlg?.pac.email}</DialogDescription>
+            <DialogDescription>{dlg?.pac.nome} — {dlg?.pac.email ? 'Login: ' + maskPortalEmail(dlg.pac.email) : 'Login pelo CPF cadastrado'}</DialogDescription>
           </DialogHeader>
           {credentialError && <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{credentialError}</div>}
           <div className="space-y-3">
@@ -460,7 +462,7 @@ const PortalAcessos: React.FC = () => {
                 </div>
                 <Button type="button" variant="outline" onClick={() => setSenha(gerarSenha())} title="Gerar senha"><Wand2 className="w-4 h-4" /></Button>
               </div>
-              <p className="text-xs text-muted-foreground mt-1">Entre 8 e 100 caracteres. Entregue a senha temporária somente ao paciente identificado.</p>
+              <p className="text-xs text-muted-foreground mt-1">Use letras e números, com 8 a 72 caracteres para login por CPF. Entregue a senha somente ao paciente identificado.</p>
             </div>
             <div>
               <Label>Motivo da alteração *</Label>
