@@ -1,5 +1,6 @@
 import React, { useMemo } from "react";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import IdentitySelect from "@/components/ui/identity-select";
+import { professionalOccupation } from "@/lib/professionalPresentation";
 
 interface FuncionarioLike {
   id: string;
@@ -43,7 +44,7 @@ export function buildProfissaoOptions(profissionais: FuncionarioLike[]): Profiss
     map.set(key, {
       key,
       value: profissao,
-      label: cbo ? profissao + " • CBO " + cbo : profissao + " • CBO não informado",
+      label: cbo ? professionalOccupation(p) + " • CBO " + cbo : profissao + " • CBO não informado",
       cboCodigo: cbo || undefined,
       total: 1,
     });
@@ -97,36 +98,27 @@ const ProfissaoCboSelect: React.FC<Props> = ({
     }];
   }, [options, value, cboValue, selectedKey]);
 
-  return (
-    <Select
-      value={selectedKey}
-      onValueChange={(key) => {
-        if (key === "none") {
-          onChange("");
-          onCboChange?.(null);
-          return;
-        }
-        const selected = selectionOptions.find((option) => option.key === key);
-        if (!selected) return;
-        onChange(selected.value);
-        onCboChange?.(selected.cboCodigo || null);
-      }}
-      disabled={disabled}
-    >
-      <SelectTrigger>
-        <SelectValue placeholder={placeholder} />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value="none">Qualquer profissão</SelectItem>
-        {selectionOptions.map((option) => (
-          <SelectItem key={option.key} value={option.key}>
-            {option.label}
-            {option.total > 1 ? " (" + option.total + " profissionais)" : option.total === 0 ? " (CBO anterior)" : ""}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
+  return <IdentitySelect
+    value={selectedKey}
+    disabled={disabled}
+    placeholder={placeholder}
+    searchPlaceholder="Buscar profissão, ocupação ou CBO…"
+    options={[
+      { value: "none", label: "Qualquer profissão" },
+      ...selectionOptions.map(option => ({
+        value: option.key,
+        label: option.label + (option.total > 1 ? " (" + option.total + " profissionais)" : option.total === 0 ? " (CBO anterior)" : ""),
+        keywords: [option.value, option.cboCodigo || ""],
+      })),
+    ]}
+    onValueChange={(key) => {
+      if (key === "none") { onChange(""); onCboChange?.(null); return; }
+      const selected = selectionOptions.find(option => option.key === key);
+      if (!selected) return;
+      onChange(selected.value);
+      onCboChange?.(selected.cboCodigo || null);
+    }}
+  />;
 };
 
 export default ProfissaoCboSelect;

@@ -1,3 +1,4 @@
+import ProfessionalPicker from '@/components/ProfessionalPicker';
 import { patientCpfError } from '@/lib/patientCpf';
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
@@ -45,7 +46,7 @@ const convertBrazilianToISO = (dateStr: string): string => {
 };
 
 interface PublicUnit { id: string; nome: string; endereco: string; telefone: string; whatsapp: string; ativo: boolean }
-interface PublicProf { id: string; nome: string; setor: string; unidade_id: string; sala_id: string; role: string; ativo: boolean; profissao: string; tempo_atendimento: number; pode_agendar_retorno: boolean }
+interface PublicProf { cbo_codigo?: string; cbo_descricao?: string; id: string; nome: string; setor: string; unidade_id: string; sala_id: string; role: string; ativo: boolean; profissao: string; tempo_atendimento: number; pode_agendar_retorno: boolean }
 interface PublicDisp { id: string; profissional_id: string; unidade_id: string; data_inicio: string; data_fim: string; dias_semana: number[]; hora_inicio: string; hora_fim: string; vagas_por_hora: number; vagas_por_dia: number; duracao_consulta: number }
 interface PublicBloqueio { id: string; data_inicio: string; data_fim: string; dia_inteiro: boolean; hora_inicio: string; hora_fim: string; profissional_id: string; unidade_id: string; tipo: string; titulo: string }
 interface PublicAg { id: string; profissional_id: string; unidade_id: string; data: string; hora: string; status: string; origem?: string }
@@ -572,14 +573,7 @@ const AgendarOnline: React.FC = () => {
                     </div>
                     <div>
                       <Label>Profissional *</Label>
-                      <Select value={form.profissionalId} onValueChange={v => setForm(p => ({ ...p, profissionalId: v, data: '', hora: '' }))}>
-                        <SelectTrigger><SelectValue placeholder="Selecione o profissional" /></SelectTrigger>
-                        <SelectContent>
-                          {profissionaisComDisponibilidade.map(p => (
-                            <SelectItem key={p.id} value={p.id}>{p.nome} — {p.profissao}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                      <ProfessionalPicker value={form.profissionalId} onValueChange={v => setForm(p => ({ ...p, profissionalId: v, data: '', hora: '' }))} professionals={profissionaisComDisponibilidade} includeCouncil={false} />
                     </div>
                     <div>
                       <Label>Tipo de Atendimento</Label>

@@ -1,3 +1,5 @@
+import ProfessionalOptionLabel from '@/components/ProfessionalOptionLabel';
+import { professionalDescription, professionalLabel, professionalSearchText, professionalCommandFilter } from '@/lib/professionalPresentation';
 import { AttendanceRoomDialog } from '@/components/agenda/AttendanceRoomDialog';
 import { startClinicalAttendance } from '@/services/clinicalAttendance';
 import AgendaProfessionalFilter from "./agenda/AgendaProfessionalFilter";
@@ -2947,7 +2949,7 @@ const Agenda: React.FC = () => {
                 <div className="mt-3 grid gap-1 text-sm sm:grid-cols-2">
                   <p><span className="text-muted-foreground">Horário:</span> <strong>{quickSelected.hora}</strong></p>
                   <p><span className="text-muted-foreground">Profissional:</span> <strong>{quickSelected.profissionalNome || quickProfessional?.nome || "Não informado"}</strong></p>
-                  <p><span className="text-muted-foreground">Especialidade:</span> {quickProfessional?.profissao || (quickProfessional as any)?.especialidade || quickProfessional?.cargo || "Não informada"}</p>
+                  <p><span className="text-muted-foreground">Especialidade:</span> {quickProfessional ? professionalDescription(quickProfessional) || "Não informada" : "Não informada"}</p>
                   <p><span className="text-muted-foreground">Atendimento:</span> {quickSelected.tipo || "Consulta"}</p>
                 </div>
                 <div className="mt-3"><AppointmentProcedureEditor key={JSON.stringify([user?.id,quickSelected.id,quickSelected.pacienteId,quickSelected.unidadeId])} appointment={quickSelected} allowed={canAgendaEdit&&!isProfissional&&!!user&&(isGlobalAdmin||user.unidadeId===quickSelected.unidadeId)} disabled={quickConfirming} onSaved={applyPlannedProceduresUpdate} onPending={setQuickProceduresPending}/></div>
@@ -3147,18 +3149,15 @@ const Agenda: React.FC = () => {
                           <Button
                             variant="outline"
                             role="combobox"
-                            className="w-full justify-between h-10 px-3 text-sm font-normal bg-background border-input"
+                            className="w-full justify-between gap-2 h-auto min-h-10 py-2 px-3 text-sm font-normal bg-background border-input"
                           >
-                            <span className="truncate">
-                              {newAg.profissionalId 
-                                ? profissionais.find(p => p.id === newAg.profissionalId)?.nome || "Selecionar"
-                                : "Selecionar"}
+                            <span className="min-w-0 flex-1 whitespace-normal text-left">{newAg.profissionalId ? <ProfessionalOptionLabel professional={profissionais.find(p => p.id === newAg.profissionalId)} /> : "Selecionar"}
                             </span>
                             <ChevronDown className="h-4 w-4 shrink-0 opacity-50" />
                           </Button>
                         </PopoverTrigger>
-                        <PopoverContent className="p-0 w-[var(--radix-popover-trigger-width)]" align="start">
-                          <Command>
+                        <PopoverContent className="p-0 w-[var(--radix-popover-trigger-width)] min-w-[min(30rem,calc(100vw-2rem))] max-w-[calc(100vw-2rem)]" align="start" collisionPadding={8}>
+                          <Command filter={professionalCommandFilter}>
                             <CommandInput placeholder="Buscar profissional..." className="h-9" />
                             <CommandList className="max-h-[300px]">
                               <CommandEmpty>Nenhum profissional encontrado.</CommandEmpty>
@@ -3168,16 +3167,14 @@ const Agenda: React.FC = () => {
                                     <CommandItem
                                       key={p.id}
                                       value={`${p.id} ${p.nome} ${p.profissao || ''}`}
+                                      keywords={[professionalSearchText(p)]}
                                       onSelect={() => {
                                         setNovoAgProfOpen(false);
                                         React.startTransition(() => setNewAg((prev) => ({ ...prev, profissionalId: p.id })));
                                       }}
                                       className="flex items-center justify-between cursor-pointer py-2"
                                     >
-                                      <div className="flex flex-col min-w-0">
-                                        <span className="font-medium truncate block max-w-[180px]">{p.nome}</span>
-                                        <span className="text-[10px] text-muted-foreground">{p.profissao || p.cargo}</span>
-                                      </div>
+                                      <ProfessionalOptionLabel professional={p} />
                                       {newAg.profissionalId === p.id && <Check className="h-4 w-4 text-primary" />}
                                     </CommandItem>
                                   ))}
@@ -4051,18 +4048,15 @@ const Agenda: React.FC = () => {
                     <Button
                       variant="outline"
                       role="combobox"
-                      className="w-full justify-between h-10 px-3 text-sm font-normal bg-background border-input"
+                      className="w-full justify-between gap-2 h-auto min-h-10 py-2 px-3 text-sm font-normal bg-background border-input"
                     >
-                      <span className="truncate">
-                        {editAg.profissionalId 
-                          ? profissionais.find(p => p.id === editAg.profissionalId)?.nome || "Selecionar"
-                          : "Selecionar"}
+                      <span className="min-w-0 flex-1 whitespace-normal text-left">{editAg.profissionalId ? <ProfessionalOptionLabel professional={profissionais.find(p => p.id === editAg.profissionalId)} /> : "Selecionar"}
                       </span>
                       <ChevronDown className="h-4 w-4 shrink-0 opacity-50" />
                     </Button>
                   </PopoverTrigger>
-                  <PopoverContent className="p-0 w-[var(--radix-popover-trigger-width)]" align="start">
-                    <Command>
+                  <PopoverContent className="p-0 w-[var(--radix-popover-trigger-width)] min-w-[min(30rem,calc(100vw-2rem))] max-w-[calc(100vw-2rem)]" align="start" collisionPadding={8}>
+                    <Command filter={professionalCommandFilter}>
                       <CommandInput placeholder="Buscar profissional..." className="h-9" />
                       <CommandList className="max-h-[300px]">
                         <CommandEmpty>Nenhum profissional encontrado.</CommandEmpty>
@@ -4081,15 +4075,13 @@ const Agenda: React.FC = () => {
                               <CommandItem
                                 key={p.id}
                                 value={`${p.nome} ${p.profissao || ''}`}
+                                      keywords={[professionalSearchText(p)]}
                                 onSelect={() => {
                                   setEditAg((prev) => prev ? ({ ...prev, profissionalId: p.id, hora: "" }) : null);
                                 }}
                                 className="flex items-center justify-between cursor-pointer py-2"
                               >
-                                <div className="flex flex-col min-w-0">
-                                  <span className="font-medium truncate block max-w-[180px]">{p.nome}</span>
-                                  <span className="text-[10px] text-muted-foreground">{p.profissao || p.cargo}</span>
-                                </div>
+                                <ProfessionalOptionLabel professional={p} />
                                 {editAg.profissionalId === p.id && <Check className="h-4 w-4 text-primary" />}
                               </CommandItem>
                             ))}
@@ -4307,7 +4299,7 @@ const Agenda: React.FC = () => {
                   <Campo
                     label="Profissional"
                     valor={
-                      prof ? `${prof.nome}${prof.profissao ? ` — ${prof.profissao}` : ""}` : detalheAg.profissionalNome
+                      prof ? professionalLabel(prof) : detalheAg.profissionalNome
                     }
                   />
                 </Secao>

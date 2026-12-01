@@ -1,3 +1,4 @@
+import ProfessionalPicker from '@/components/ProfessionalPicker';
 import { OperationalVirtualList } from "@/components/OperationalVirtualList";
 import { patientCpfError } from '@/lib/patientCpf';
 import React, { useState, useMemo, useCallback, useEffect, useRef } from "react";
@@ -1068,23 +1069,10 @@ const Pacientes: React.FC = () => {
               {filaDirecionamento === "profissional" ? (
                 <div>
                   <Label>Profissional (opcional)</Label>
-                  <Select
+                  <ProfessionalPicker
                     value={filaForm.profissionalId || "none"}
                     onValueChange={(v) => setFilaForm((p) => ({ ...p, profissionalId: v === "none" ? "" : v }))}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Selecione" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="none">Qualquer profissional</SelectItem>
-                      {profissionais.map((p) => (
-                        <SelectItem key={p.id} value={p.id}>
-                          {p.nome}
-                          {p.profissao ? ` — ${p.profissao}` : ""}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                   professionals={profissionais} emptyValue="none" emptyLabel="Qualquer profissional" />
                 </div>
               ) : (
                 <div>

@@ -1,3 +1,4 @@
+import { professionalDescription } from '@/lib/professionalPresentation';
 import { patientCpfError } from '@/lib/patientCpf';
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { formatCNS, maskCNS } from '@/lib/cnsUtils';
@@ -48,6 +49,8 @@ interface Professional {
   id: string;
   nome: string;
   profissao: string;
+  cbo_codigo?: string;
+  cbo_descricao?: string;
   tempo_atendimento: number;
   unidade_id: string;
 }
@@ -107,7 +110,7 @@ const AgendamentoExterno: React.FC = () => {
       const [quotasRes, unidadesRes, funcsRes, dispRes] = await Promise.all([
         supabase.from("quotas_externas").select("*").eq("profissional_externo_id", extUser.id),
         supabase.from("unidades").select("*").eq("ativo", true),
-        supabase.from("funcionarios").select("id, nome, profissao, tempo_atendimento, unidade_id").eq("ativo", true).eq("role", "profissional"),
+        supabase.from("funcionarios").select("id, nome, profissao, tempo_atendimento, unidade_id, cbo_codigo:custom_data->>cbo_codigo, cbo_descricao:custom_data->>cbo_descricao").eq("ativo", true).eq("role", "profissional"),
         supabase.from("disponibilidades").select("*"),
       ]);
       setQuotas(quotasRes.data || []);
@@ -501,8 +504,8 @@ const AgendamentoExterno: React.FC = () => {
                                   >
                                     <div className="flex items-start justify-between gap-2">
                                       <div className="min-w-0">
-                                        <p className="font-semibold text-foreground truncate">{p.nome}</p>
-                                        <p className="text-sm text-muted-foreground">{p.profissao}</p>
+                                        <p className="font-semibold text-foreground whitespace-normal break-words">{p.nome}</p>
+                                        <p className="text-sm text-muted-foreground">{professionalDescription(p, false)}</p>
                                       </div>
                                       <Badge
                                         variant={remaining <= 2 ? "destructive" : "default"}
@@ -669,7 +672,7 @@ const AgendamentoExterno: React.FC = () => {
                           </p>
                           <div className="text-sm text-muted-foreground mt-1 space-y-0.5">
                             <p>👤 {selectedPatient.nome}</p>
-                            <p>🩺 {selectedProf?.nome} ({selectedProf?.profissao})</p>
+                            <p>🩺 {selectedProf?.nome} ({selectedProf ? professionalDescription(selectedProf, false) : ""})</p>
                             <p>📅 {selectedDate.split("-").reverse().join("/")} às {selectedHora}</p>
                           </div>
                         </div>

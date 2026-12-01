@@ -99,7 +99,7 @@ serve(async (req) => {
 
       const [units, professionals, windows, blocks, appointments] = await Promise.all([
         supabase.from("unidades").select("id, nome, endereco, telefone, whatsapp, ativo").eq("ativo", true),
-        supabase.from("funcionarios").select("id, nome, setor, unidade_id, role, ativo, profissao").eq("role", "profissional").eq("ativo", true),
+        supabase.from("funcionarios").select("id, nome, setor, unidade_id, role, ativo, profissao, cbo_codigo:custom_data->>cbo_codigo, cbo_descricao:custom_data->>cbo_descricao").eq("role", "profissional").eq("ativo", true),
         supabase.from("disponibilidades").select("profissional_id, unidade_id, data_inicio, data_fim, dias_semana, hora_inicio, hora_fim, vagas_por_hora, vagas_por_dia, duracao_consulta")
           .lte("data_inicio", to).gte("data_fim", from),
         supabase.from("bloqueios").select("data_inicio, data_fim, dia_inteiro, hora_inicio, hora_fim, profissional_id, unidade_id")

@@ -1,3 +1,5 @@
+import { professionalLabel, professionalDescription } from '@/lib/professionalPresentation';
+import ProfessionalPicker from '@/components/ProfessionalPicker';
 import { patientCpfError } from '@/lib/patientCpf';
 import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
 
@@ -1397,20 +1399,7 @@ const FilaEspera: React.FC = () => {
           </SelectContent>
         </Select></div>
         <div className="space-y-1 min-w-0"><Label htmlFor="fila-profissional" className="text-xs font-semibold clinical-field-label">Profissional</Label>
-        <Select value={filterProf} onValueChange={(value) => { setFilterProf(value); if (value !== "all") setFilterEspecialidade("all"); }}>
-          <SelectTrigger id="fila-profissional" className="min-w-0 text-left text-foreground [&>span]:text-left [&>svg]:shrink-0">
-            <SelectValue placeholder="Profissional" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Todos Profissionais</SelectItem>
-            {profissionais.map((p) => (
-              <SelectItem key={p.id} value={p.id}>
-                {p.nome}
-                {p.profissao ? ` — ${p.profissao}` : ""}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select></div>
+        <ProfessionalPicker value={filterProf} onValueChange={(value) => { setFilterProf(value); if (value !== "all") setFilterEspecialidade("all"); }} professionals={profissionais} emptyValue="all" emptyLabel="Todos Profissionais" id="fila-profissional" /></div>
         <div className="space-y-1 min-w-0">
           <Label htmlFor="fila-profissao-filter" className="text-xs font-semibold clinical-field-label">Profissão / CBO (qualquer profissional)</Label>
           <Select value={filterEspecialidade} onValueChange={(value) => {
@@ -1503,24 +1492,11 @@ const FilaEspera: React.FC = () => {
               </div>
               <div>
                 <Label>Profissional *</Label>
-                <Select
+                <ProfessionalPicker
                   value={manualSlot.profissionalId}
                   onValueChange={(v) => setManualSlot((p) => ({ ...p, profissionalId: v, data: "", hora: "" }))}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Selecione" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {profissionais
-                      .filter((p) => !manualSlot.unidadeId || p.unidadeId === manualSlot.unidadeId)
-                      .map((p) => (
-                        <SelectItem key={p.id} value={p.id}>
-                          {p.nome}
-                          {p.profissao ? ` — ${p.profissao}` : ""}
-                        </SelectItem>
-                      ))}
-                  </SelectContent>
-                </Select>
+                 professionals={profissionais
+                      .filter((p) => !manualSlot.unidadeId || p.unidadeId === manualSlot.unidadeId)} />
               </div>
             </div>
             {manualCallDialog && manualSlot.profissionalId && manualSlot.unidadeId ? (
@@ -1858,26 +1834,13 @@ const FilaEspera: React.FC = () => {
             {modoDirecionamento === "profissional" ? (
               <div>
                 <Label>Profissional (opcional)</Label>
-                <Select
+                <ProfessionalPicker
                   value={form.profissionalId || "none"}
                   onValueChange={(v) => {
                     const professionalId = v === "none" ? "" : v;
                     setForm((p) => ({ ...p, profissionalId: professionalId, cboDestino: resolveProfessionalCbo(professionalId) }));
                   }}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Selecione" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">Qualquer profissional</SelectItem>
-                    {profissionais.map((p) => (
-                      <SelectItem key={p.id} value={p.id}>
-                        {p.nome}
-                        {p.profissao ? ` — ${p.profissao}` : ""}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                 professionals={profissionais} emptyValue="none" emptyLabel="Qualquer profissional" />
               </div>
             ) : (
               <div>
@@ -2127,26 +2090,13 @@ const FilaEspera: React.FC = () => {
                 {importDirecionamento === "profissional" ? (
                   <div>
                     <Label>Profissional Desejado</Label>
-                    <Select
+                    <ProfessionalPicker
                       value={importForm.profissionalId || "none"}
                       onValueChange={(v) => {
                         const professionalId = v === "none" ? "" : v;
                         setImportForm((p) => ({ ...p, profissionalId: professionalId, cboDestino: resolveProfessionalCbo(professionalId) }));
                       }}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Selecione" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="none">Qualquer profissional</SelectItem>
-                        {profissionais.map((p) => (
-                          <SelectItem key={p.id} value={p.id}>
-                            {p.nome}
-                            {p.profissao ? ` — ${p.profissao}` : ""}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                     professionals={profissionais} emptyValue="none" emptyLabel="Qualquer profissional" />
                   </div>
                 ) : (
                   <div>
@@ -2267,12 +2217,12 @@ const FilaEspera: React.FC = () => {
               : getWaitColor(waitMin, f.prioridade);
             const manchesterRisco = getManchesterConfig(triageByFilaId[f.id]?.risco);
             const profLabel = prof
-              ? `${prof.nome}${prof.profissao ? ` — ${prof.profissao}` : ""}`
+              ? professionalLabel(prof)
               : (f as any).especialidadeDestino
                 ? `Aberto para: ${getProfissaoLabel(profissionais, (f as any).especialidadeDestino)}`
                 : "Qualquer profissional";
             const professionalCbo = resolveProfessionalCbo(f.profissionalId) || String(f.customData?.cbo_destino || "");
-            const professionalCboLabel = [prof?.profissao || f.especialidadeDestino, professionalCbo ? `CBO ${professionalCbo}` : ""].filter(Boolean).join(" · ");
+            const professionalCboLabel = professionalDescription({ ...prof, profissao: prof?.profissao || f.especialidadeDestino, cbo_codigo: professionalCbo });
             const statusInfo = statusLabels[f.status];
             return (
               <FilaEsperaItemRow
@@ -2460,24 +2410,11 @@ const FilaEspera: React.FC = () => {
                 </div>
                 <div>
                   <Label>Profissional *</Label>
-                  <Select
+                  <ProfessionalPicker
                     value={rescheduleSlot.profissionalId}
                     onValueChange={(v) => setRescheduleSlot((p) => ({ ...p, profissionalId: v, data: "", hora: "" }))}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Selecione" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {profissionais
-                        .filter((p) => !rescheduleSlot.unidadeId || p.unidadeId === rescheduleSlot.unidadeId)
-                        .map((p) => (
-                          <SelectItem key={p.id} value={p.id}>
-                            {p.nome}
-                            {p.profissao ? ` — ${p.profissao}` : ""}
-                          </SelectItem>
-                        ))}
-                    </SelectContent>
-                  </Select>
+                   professionals={profissionais
+                        .filter((p) => !rescheduleSlot.unidadeId || p.unidadeId === rescheduleSlot.unidadeId)} />
                 </div>
               </div>
               {rescheduleOpen && rescheduleSlot.profissionalId && rescheduleSlot.unidadeId ? (
@@ -2633,7 +2570,7 @@ const FilaEspera: React.FC = () => {
                   <Campo
                     label="Profissional"
                     valor={
-                      prof ? `${prof.nome}${prof.profissao ? ` — ${prof.profissao}` : ""}` : "Qualquer profissional"
+                      prof ? professionalLabel(prof) : "Qualquer profissional"
                     }
                   />
                 </Secao>
