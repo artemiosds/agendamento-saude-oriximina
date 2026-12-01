@@ -5,7 +5,7 @@ import { useOperacional } from '@/contexts/OperacionalContext';
 import { usePermissions, ModuleName } from '@/contexts/PermissionsContext';
 import {
   LayoutDashboard, Calendar, Users, ClipboardList, FileText,
-  Settings, Building2, UserCog, ListOrdered, LogOut, Menu,
+  Settings, Building2, UserCog, ListOrdered, Menu,
   Activity, CalendarClock, CalendarOff, Stethoscope, ShieldCheck, HeartPulse,
   ClipboardList as ClipboardListIcon, BookOpen, Lock, History, Send, ChevronDown, Database, Search, Star, X, PanelLeftClose, PanelLeftOpen, ChevronRight
 } from 'lucide-react';
@@ -22,6 +22,7 @@ import QuickSearch from '@/components/QuickSearch';
 import { orderSidebarGroups,primarySidebarItem,suggestSidebarFavorites,sidebarMatches,sidebarRole,readSidebarPreferences } from '@/lib/sidebarWorkflow';
 import SidebarAgendaCount from '@/components/SidebarAgendaCount';
 import WhatsappPausedBanner from '@/components/WhatsappPausedBanner';
+import UserAccountMenu from '@/components/UserAccountMenu';
 
 // Mapeamento: cada item do menu exige um módulo + ação do PermissionsContext
 type MenuItem = {
@@ -268,7 +269,6 @@ const PainelLayout: React.FC = () => {
   const suggestedFavorites = suggestSidebarFavorites(visibleItems,defaultGroup?.items||[],role);
   const primaryItem=permLoading||licenseLoading?undefined:primarySidebarItem(visibleItems,role);
   const council=[user?.tipoConselho,user?.numeroConselho,user?.ufConselho].filter(Boolean).join(' ');
-  const initials=(user?.nome||'').trim().split(/\s+/).filter(Boolean).map(n=>n[0]).filter(Boolean).slice(0,2).join('').toUpperCase()||'U';
   // Reaproveita a estrela antiga de SIGTAP no atalho unificado, sem duplicar favoritos.
   const favoriteAliases = new Map(visibleItems.flatMap(item => (item.alternateTo || []).map(path => [path, itemDestination(item)] as const)));
   if (visibleByDestination.has('/painel/disponibilidade')) favoriteAliases.set('/painel/disponibilidade?aba=escala', '/painel/disponibilidade');
@@ -466,29 +466,6 @@ const PainelLayout: React.FC = () => {
           })}
         </nav>
 
-        <div className="shrink-0 p-3 border-t border-sidebar-border bg-sidebar">
-          <div className="flex gap-2.5 items-start mb-2">
-            <div aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sidebar-primary/15 text-sidebar-foreground font-semibold">{initials}</div>
-            <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold text-sidebar-foreground break-words line-clamp-2" title={user?.nome}>{user?.nome}</p>
-            <p className="text-xs text-sidebar-foreground/80">
-              {isMaster ? (isGlobalAdmin ? 'Master Global' : 'Master de unidade') : roleLabels[role] || user?.role}
-            </p>
-            {(user?.profissao||user?.cargo) && <p className="text-xs text-sidebar-foreground/85 break-words line-clamp-2">{user.profissao||user.cargo}</p>}
-            {council&&<p className="text-xs text-sidebar-foreground/85 break-words">{council}</p>}
-            <p className="flex items-center gap-1 text-xs text-sidebar-foreground/80"><Building2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0"/><span className="min-w-0 break-words line-clamp-2">{unitDisplayName}</span></p>
-            </div>
-          </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={handleLogout}
-            className="w-full min-h-11 justify-start border border-destructive/30 text-sidebar-foreground hover:bg-destructive/10 focus-visible:ring-destructive"
-          >
-            <LogOut className="w-4 h-4 mr-2" />
-            Sair do sistema
-          </Button>
-        </div>
       </aside>
 
       {/* Main content */}
@@ -520,9 +497,16 @@ const PainelLayout: React.FC = () => {
             sigtap={searchPaths.has('/painel/procedimentos-sigtap')}
           />}
           <ThemeToggle />
-          <span className="text-sm text-muted-foreground hidden md:block ml-2 truncate max-w-[240px]">
-            {user?.setor && `${user.setor} • `}{user?.cargo}
-          </span>
+          <UserAccountMenu
+            key={`${compactKey}:${location.key}`}
+            name={user?.nome || ''}
+            accessLabel={isMaster ? (isGlobalAdmin ? 'Master Global' : 'Master de unidade') : roleLabels[role] || user?.role || ''}
+            profession={user?.profissao || user?.cargo}
+            council={council}
+            unitName={unitDisplayName}
+            sector={user?.setor}
+            onLogout={handleLogout}
+          />
         </header>
 
         <WhatsappPausedBanner />
