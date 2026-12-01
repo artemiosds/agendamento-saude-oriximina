@@ -29,6 +29,8 @@ interface DocumentoGerado {
 interface Props {
   pacienteId: string;
   pacienteNome: string;
+  /** A lateral do prontuário organiza os dados e ações sem a tabela larga. */
+  layout?: 'table' | 'cards';
 }
 
 const STATUS_COLORS: Record<string, string> = {
@@ -38,7 +40,7 @@ const STATUS_COLORS: Record<string, string> = {
   anexado: 'bg-blue-100 text-blue-800',
 };
 
-const DocumentosHistorico: React.FC<Props> = ({ pacienteId, pacienteNome }) => {
+const DocumentosHistorico: React.FC<Props> = ({ pacienteId, pacienteNome, layout = 'table' }) => {
   const { user } = useAuth();
   const [docs, setDocs] = useState<DocumentoGerado[]>([]);
   const [loading, setLoading] = useState(true);
@@ -106,17 +108,79 @@ const DocumentosHistorico: React.FC<Props> = ({ pacienteId, pacienteNome }) => {
 
   const typeCounts = Object.entries(grouped).map(([tipo, items]) => `${items.length} ${tipo}`).join(' | ');
 
+  const cards = layout === 'cards';
+  const renderDocumentActions = (d: DocumentoGerado) => (
+    <>
+      {(() => {
+        const aut = (d.campos_formulario as any)?.autentique;
+        if (!aut?.document_id) return null;
+        const cls =
+          aut.status === 'signed' ? 'bg-green-100 text-green-800'
+          : aut.status === 'rejected' ? 'bg-red-100 text-red-800'
+          : 'bg-blue-100 text-blue-800';
+        const label =
+          aut.status === 'signed' ? 'Assinado (Autentique)'
+          : aut.status === 'rejected' ? 'Rejeitado' : 'Aguardando assinatura';
+        return (
+          <>
+            <Badge variant="outline" className={`${cls} mr-1`}><FileSignature className="w-3 h-3 mr-1" />{label}</Badge>
+            <Button type="button" variant="ghost" size={cards ? "sm" : "icon"} className={cards ? "h-8 gap-1.5 px-2" : "h-7 w-7"} title="Atualizar status Autentique"
+              onClick={async () => {
+                const { data } = await autentiqueService.statusDocumento(aut.document_id, d.id);
+                if ((data as any)?.success) { toast.success('Status atualizado'); loadDocs(); }
+              }}>
+              <RefreshCw className="w-3.5 h-3.5" />{cards && "Atualizar assinatura"}
+            </Button>
+            {aut.signed_url && (
+              <Button type="button" variant="ghost" size={cards ? "sm" : "icon"} className={cards ? "h-8 gap-1.5 px-2" : "h-7 w-7"} title="Baixar PDF assinado" asChild>
+                <a href={aut.signed_url} target="_blank" rel="noreferrer"><ExternalLink className="w-3.5 h-3.5" />{cards && "PDF assinado"}</a>
+              </Button>
+            )}
+          </>
+        );
+      })()}
+      <Button type="button" variant="ghost" size={cards ? "sm" : "icon"} className={cards ? "h-8 gap-1.5 px-2" : "h-7 w-7"} onClick={() => setPreviewDoc(d)} title="Visualizar">
+        <Eye className="w-3.5 h-3.5" />{cards && "Visualizar"}
+      </Button>
+      <Button type="button" variant="ghost" size={cards ? "sm" : "icon"} className={cards ? "h-8 gap-1.5 px-2" : "h-7 w-7"} onClick={() => handlePrint(d)} title="Imprimir">
+        <Printer className="w-3.5 h-3.5" />{cards && "Imprimir"}
+      </Button>
+      {d.status !== 'cancelado' && (
+        <Button type="button" variant="ghost" size={cards ? "sm" : "icon"} className={cards ? "h-8 gap-1.5 px-2 text-destructive" : "h-7 w-7 text-destructive"} onClick={() => setCancelDoc(d)} title="Excluir / Cancelar (com motivo)">
+          <XCircle className="w-3.5 h-3.5" />{cards && "Cancelar"}
+        </Button>
+      )}
+    </>
+  );
+
   if (loading) return <div className="flex items-center gap-2 text-sm text-muted-foreground p-2"><Loader2 className="w-4 h-4 animate-spin" /> Carregando documentos...</div>;
   if (docs.length === 0) return <p className="text-sm text-muted-foreground p-2">Nenhum documento gerado para este paciente.</p>;
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-center gap-2">
+    <div className="min-w-0 space-y-3">
+      <div className={cards ? "flex flex-wrap items-center gap-2" : "flex items-center gap-2"}>
         <FileText className="w-4 h-4 text-primary" />
         <span className="text-sm font-semibold">Documentos Gerados</span>
-        <span className="text-xs text-muted-foreground ml-auto">{typeCounts}</span>
+        <span className={cards ? "w-full break-words text-xs text-muted-foreground" : "text-xs text-muted-foreground ml-auto"}>{typeCounts}</span>
       </div>
 
+      {cards ? (
+        <div className="space-y-3" role="list" aria-label="Documentos gerados">
+          {docs.map(d => (
+            <article key={d.id} role="listitem" className="min-w-0 space-y-2 rounded-lg border border-border bg-card p-3">
+              <div className="flex items-start gap-2">
+                <h4 className="min-w-0 flex-1 break-words text-sm font-semibold capitalize">{d.tipo_documento || 'Documento'}</h4>
+                <Badge variant="outline" className={`shrink-0 ${STATUS_COLORS[d.status] || ''}`}>{d.status}</Badge>
+              </div>
+              <p className="break-words text-xs text-muted-foreground"><span className="font-medium">Profissional:</span> {d.profissional_nome}</p>
+              <p className="text-xs text-muted-foreground"><span className="font-medium">Data:</span> <time dateTime={d.created_at}>{new Date(d.created_at).toLocaleDateString('pt-BR')}</time></p>
+              <div className="flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-2">
+                {renderDocumentActions(d)}
+              </div>
+            </article>
+          ))}
+        </div>
+      ) : (
       <div className="border rounded-lg overflow-hidden">
         <table className="w-full text-sm">
           <thead className="bg-muted/50">
@@ -140,51 +204,15 @@ const DocumentosHistorico: React.FC<Props> = ({ pacienteId, pacienteNome }) => {
                   </Badge>
                 </td>
                 <td className="p-2 text-right space-x-1">
-                  {(() => {
-                    const aut = (d.campos_formulario as any)?.autentique;
-                    if (!aut?.document_id) return null;
-                    const cls =
-                      aut.status === 'signed' ? 'bg-green-100 text-green-800'
-                      : aut.status === 'rejected' ? 'bg-red-100 text-red-800'
-                      : 'bg-blue-100 text-blue-800';
-                    const label =
-                      aut.status === 'signed' ? 'Assinado (Autentique)'
-                      : aut.status === 'rejected' ? 'Rejeitado' : 'Aguardando assinatura';
-                    return (
-                      <>
-                        <Badge variant="outline" className={`${cls} mr-1`}><FileSignature className="w-3 h-3 mr-1" />{label}</Badge>
-                        <Button variant="ghost" size="icon" className="h-7 w-7" title="Atualizar status Autentique"
-                          onClick={async () => {
-                            const { data } = await autentiqueService.statusDocumento(aut.document_id, d.id);
-                            if ((data as any)?.success) { toast.success('Status atualizado'); loadDocs(); }
-                          }}>
-                          <RefreshCw className="w-3.5 h-3.5" />
-                        </Button>
-                        {aut.signed_url && (
-                          <Button variant="ghost" size="icon" className="h-7 w-7" title="Baixar PDF assinado" asChild>
-                            <a href={aut.signed_url} target="_blank" rel="noreferrer"><ExternalLink className="w-3.5 h-3.5" /></a>
-                          </Button>
-                        )}
-                      </>
-                    );
-                  })()}
-                  <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setPreviewDoc(d)} title="Visualizar">
-                    <Eye className="w-3.5 h-3.5" />
-                  </Button>
-                  <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handlePrint(d)} title="Imprimir">
-                    <Printer className="w-3.5 h-3.5" />
-                  </Button>
-                  {d.status !== 'cancelado' && (
-                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setCancelDoc(d)} title="Excluir / Cancelar (com motivo)">
-                      <XCircle className="w-3.5 h-3.5" />
-                    </Button>
-                  )}
+                  {renderDocumentActions(d)}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+
+      )}
 
       {/* Preview Dialog */}
       <Dialog open={!!previewDoc} onOpenChange={() => setPreviewDoc(null)}>

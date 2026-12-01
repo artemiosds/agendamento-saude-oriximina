@@ -323,7 +323,7 @@ const HistoricoPacientePanel: React.FC<HistoricoPacientePanelProps> = ({
   const hasDateFilter = Boolean(dateFrom || dateTo);
 
   return (
-    <aside className="hidden lg:flex flex-col h-full max-h-screen w-full border-l border-border bg-muted/20 overflow-hidden">
+    <aside className="hidden lg:flex flex-col min-w-0 min-h-0 h-full max-h-screen w-full border-l border-border bg-muted/20 overflow-hidden">
       {/* Patient Card */}
       <div className="p-4 border-b border-border bg-card/50 shrink-0">
         <div className="flex items-center gap-2">
@@ -629,6 +629,7 @@ const HistoricoPacientePanel: React.FC<HistoricoPacientePanelProps> = ({
                   key={`${pacienteId}-${documentosRefreshKey}`}
                   pacienteId={pacienteId}
                   pacienteNome={paciente?.nome || "Paciente"}
+                  layout="cards"
                 />
               </>
             )}

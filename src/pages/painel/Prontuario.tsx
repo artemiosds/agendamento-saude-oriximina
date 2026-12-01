@@ -4586,7 +4586,7 @@ const ProntuarioPage: React.FC = () => {
           </DialogHeader>
           {user?.role === "profissional" && <CockpitTurno professionalId={user.id} unitId={user.unidadeId || ""} enabled={dialogOpen} paused={!!form.paciente_id} />}
 
-          <div className="flex-1 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,21rem)] min-h-0 overflow-hidden">
+          <div className="flex-1 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_clamp(22rem,28vw,32rem)] min-h-0 overflow-hidden">
           <div className="flex min-w-0 flex-col min-h-0 overflow-hidden">
           <div className="clinical-editor-body flex-1 min-w-0 overflow-y-auto px-3 sm:px-6 py-4 space-y-4" aria-busy={structureLoading || professionalConfigLoading}>
           {(structureLoading || professionalConfigLoading) && <p role="status" className="text-sm text-muted-foreground">Carregando campos do prontuário…</p>}
