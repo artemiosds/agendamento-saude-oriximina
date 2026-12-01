@@ -348,7 +348,7 @@ it('imprime somente a lista filtrada, com o profissional selecionado e a unidade
     renderAgenda();
     const professional = screen.getByRole('combobox', { name: /Profissional · Todos os profissionais/ });
     fireEvent.click(professional);
-    const searchProfessional = await screen.findByPlaceholderText(/Buscar profissional, profissão ou conselho/);
+    const searchProfessional = await screen.findByPlaceholderText(/Buscar nome, ocupação, CBO ou conselho/);
     fireEvent.change(searchProfessional, { target: { value: 'profissional teste' } });
     await waitFor(() => expect(screen.queryByRole('option', { name: /Todos os profissionais/ })).not.toBeInTheDocument());
     fireEvent.click(screen.getByRole('option', { name: /PROFISSIONAL TESTE/ }));
