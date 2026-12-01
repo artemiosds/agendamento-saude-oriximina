@@ -8,7 +8,8 @@ import { useWebhookNotify } from '@/hooks/useWebhookNotify';
 import { useEnsurePortalAccess } from '@/hooks/useEnsurePortalAccess';
 import { toast } from 'sonner';
 import { filaEntryMatchesProfession } from '@/lib/filaSpecialtyMatch';
-import { carenessMessage, checkPatientProfessionCareness, createCarenessExceptionAppointment, requestCarenessException } from '@/services/patientProfessionCareness';
+import { carenessMessage, checkPatientProfessionCareness, createPolicyExceptionAppointment, requestCarenessException } from '@/services/patientProfessionCareness';
+import { ABSENCE_BLOCK_MESSAGE, checkQueueAbsenceBlock, requestAbsenceException, queueOverrideReason } from '@/services/queueAbsencePolicy';
 
 const RESERVA_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
 
@@ -54,7 +55,8 @@ export function useFilaAutomatica() {
    * sorted by priority then entry time.
    */
   const getNextInQueue = useCallback((profissionalId: string, unidadeId: string) => {
-    const profissao = funcionarios.find(fn => fn.id === profissionalId)?.profissao || '';
+    const professional = funcionarios.find(fn => fn.id === profissionalId);
+    const profissao = professional?.profissao || '';
     const priorityRank: Record<string, number> = {
       urgente: 0, gestante: 1, idoso: 2, alta: 3, pcd: 4, crianca: 5, normal: 6,
     };
@@ -63,7 +65,7 @@ export function useFilaAutomatica() {
       .filter(f =>
         f.status === 'aguardando' &&
         f.unidadeId === unidadeId &&
-        filaEntryMatchesProfession(f, profissionalId, profissao)
+        filaEntryMatchesProfession(f, profissionalId, profissao, String(professional?.customData?.cbo_codigo || ''))
       )
       .sort((a, b) => {
         // 1. Priority (lower rank = higher priority)
@@ -179,8 +181,24 @@ export function useFilaAutomatica() {
   const confirmarEncaixe = useCallback(async (filaId: string, slot: SlotInfo, user?: any) => {
     const filaItem = fila.find(f => f.id === filaId);
     if (!filaItem) return;
+    if (filaItem.customData?.origem_fluxo === 'abandono_ciclo' &&
+        (filaItem.unidadeId !== slot.unidadeId || !filaEntryMatchesProfession(filaItem, slot.profissionalId, funcionarios.find(f => f.id === slot.profissionalId)?.profissao, String(funcionarios.find(f => f.id === slot.profissionalId)?.customData?.cbo_codigo || '')))) {
+      toast.error('Este paciente deve ser agendado na unidade e especialidade do ciclo de origem.');
+      return;
+    }
     let carenessOverrideReason = '';
+    let absenceOverrideReason = '';
     try {
+      const blocked = await checkQueueAbsenceBlock(filaItem.pacienteId, slot.profissionalId);
+      if (blocked) {
+        if (!(authUser?.usuario === 'admin.sms' || (authUser?.role === 'master' && authUser.unidadeId === slot.unidadeId))) {
+          toast.error(ABSENCE_BLOCK_MESSAGE);
+          return;
+        }
+        const reason = requestAbsenceException();
+        if (reason === null) return;
+        absenceOverrideReason = reason;
+      }
       const carencia = await checkPatientProfessionCareness({ patientId: filaItem.pacienteId, professionalId: slot.profissionalId, unitId: slot.unidadeId });
       if (carencia.blocked) {
         if (authUser?.role !== 'master') {
@@ -207,6 +225,7 @@ export function useFilaAutomatica() {
     const appointment = {
       id: agId,
       pacienteId: filaItem.pacienteId,
+      prioridadePerfil: filaItem.prioridade || 'normal',
       pacienteNome: filaItem.pacienteNome,
       unidadeId: slot.unidadeId,
       salaId: slot.salaId || '',
@@ -223,15 +242,16 @@ export function useFilaAutomatica() {
       criadoPor: user?.id || 'sistema',
     };
     try {
-      if (carenessOverrideReason) {
+      if (carenessOverrideReason || absenceOverrideReason) {
         await addAgendamentoTransactionally(appointment, async normalized => {
-          await createCarenessExceptionAppointment({
+          await createPolicyExceptionAppointment({
             id: normalized.id, paciente_id: normalized.pacienteId, paciente_nome: normalized.pacienteNome,
             profissional_id: normalized.profissionalId, profissional_nome: normalized.profissionalNome,
             unidade_id: normalized.unidadeId, sala_id: normalized.salaId, setor_id: normalized.setorId,
             data: normalized.data, hora: normalized.hora, tipo: normalized.tipo, status: normalized.status,
             observacoes: normalized.observacoes, origem: normalized.origem, criado_por: normalized.criadoPor,
-          }, carenessOverrideReason);
+            prioridade_perfil: filaItem.prioridade || 'normal',
+          }, queueOverrideReason(absenceOverrideReason, carenessOverrideReason), !!carenessOverrideReason);
           return { appointment: normalized, created: true };
         });
       } else {
@@ -270,7 +290,7 @@ export function useFilaAutomatica() {
         agendamentoId: agId,
         data: slot.data,
         hora: slot.hora,
-        ...(carenessOverrideReason ? { motivo_alteracao: carenessOverrideReason } : {}),
+        ...((carenessOverrideReason || absenceOverrideReason) ? { motivo_alteracao: queueOverrideReason(absenceOverrideReason, carenessOverrideReason) } : {}),
       },
     });
 
@@ -293,7 +313,7 @@ export function useFilaAutomatica() {
     toast.success(`${filaItem.pacienteNome} encaixado na agenda!`);
     await refreshAgendamentos();
     await refreshFila();
-  }, [fila, authUser, consultarContato, unidades, addAgendamento, addAgendamentoTransactionally, updateFila, logAction, notify, refreshAgendamentos, refreshFila]);
+  }, [fila, authUser, funcionarios, consultarContato, unidades, addAgendamento, addAgendamentoTransactionally, updateFila, logAction, notify, refreshAgendamentos, refreshFila]);
 
   /**
    * Expire a reservation — return patient to "aguardando" and call next.

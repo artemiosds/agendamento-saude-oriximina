@@ -75,12 +75,13 @@ const priorityRank: Record<string, number> = {
 };
 
 const agendamentoColumns =
-  "id,paciente_id,paciente_nome,unidade_id,sala_id,setor_id,profissional_id,profissional_nome,data,hora,status,tipo,observacoes,origem,agendado_por_externo,google_event_id,sync_status,criado_em,criado_por,custom_data,procedimento_sigtap,nome_procedimento";
+  "id,paciente_id,paciente_nome,unidade_id,sala_id,setor_id,profissional_id,profissional_nome,data,hora,status,tipo,observacoes,origem,agendado_por_externo,google_event_id,sync_status,criado_em,criado_por,custom_data,procedimento_sigtap,nome_procedimento,prioridade_perfil";
 
 const mapAgendamentoRow = (a: any): Agendamento => ({
   id: a.id,
   procedimentoSigtap: a.procedimento_sigtap, nomeProcedimento: a.nome_procedimento,
   pacienteId: a.paciente_id,
+  prioridadePerfil: a.prioridade_perfil || "normal",
   pacienteNome: a.paciente_nome,
   unidadeId: a.unidade_id,
   salaId: a.sala_id || "",
@@ -690,7 +691,7 @@ export const AgendamentosSliceProvider: React.FC<{ children: React.ReactNode }> 
           sync_status: normalized.syncStatus || "pendente",
           criado_por: normalized.criadoPor || "",
           procedimento_sigtap: normalized.procedimentoSigtap, nome_procedimento: normalized.nomeProcedimento,
-          prioridade_perfil: "normal",
+          prioridade_perfil: normalized.prioridadePerfil || "normal",
           ...(normalized.customData ? { custom_data: normalized.customData } : {}),
         } as any);
         if (error) {

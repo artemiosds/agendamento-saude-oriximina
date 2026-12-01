@@ -16,6 +16,7 @@ import { useOperacional } from "@/contexts/OperacionalContext";
 import { auditService } from "@/services/auditService";
 import { generateSignature } from "@/lib/documentSignature";
 import { whatsappService } from "@/services/whatsappService";
+import { isPacienteBloqueadoParaProfissional, MSG_BLOQUEIO_FALTAS } from "@/lib/faltasUtils";
 import {
   canTransitionDiagnosticExam,
   getAvailableDiagnosticSlots,
@@ -252,6 +253,10 @@ export default function AgendaExames() {
     setSaving(true);
     const bookingScope = scopeKey;
     try {
+      if (await isPacienteBloqueadoParaProfissional(patient.id, responsible.id)) {
+        toast.error(MSG_BLOQUEIO_FALTAS);
+        return;
+      }
       // Validate current configuration and assignment before using the displayed slot.
       // A fresh read is not a substitute for a database-level atomic reservation.
       const [freshRows, unitResult, roomResult, responsibleResult] = await Promise.all([

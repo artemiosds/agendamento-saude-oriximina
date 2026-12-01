@@ -17,6 +17,7 @@ import { queryKeys } from "@/hooks/queries/queryKeys";
 import { setFilaSnapshot } from "@/contexts/_filaBridge";
 import type { Agendamento, FilaEspera } from "@/types";
 import { filaEntryMatchesProfession } from "@/lib/filaSpecialtyMatch";
+import { isPacienteBloqueadoParaProfissional, MSG_BLOQUEIO_FALTAS } from "@/lib/faltasUtils";
 
 /**
  * FilaContext — Fase 5 (Passo 3.1): dono próprio de `fila`, loader,
@@ -303,6 +304,7 @@ export const FilaSliceProvider: React.FC<{ children: React.ReactNode }> = ({
               f,
               profissionalId,
               funcionariosRef.current?.find((fn) => fn.id === profissionalId)?.profissao,
+              String(funcionariosRef.current?.find((fn) => fn.id === profissionalId)?.customData?.cbo_codigo || ""),
             ),
         )
         .sort((a, b) => {
@@ -320,6 +322,9 @@ export const FilaSliceProvider: React.FC<{ children: React.ReactNode }> = ({
       filaId: string,
       agData: Omit<Agendamento, "id" | "criadoEm">,
     ) => {
+      if (await isPacienteBloqueadoParaProfissional(agData.pacienteId, agData.profissionalId)) {
+        throw new Error(MSG_BLOQUEIO_FALTAS);
+      }
       const newAg: Agendamento = {
         ...agData,
         id: `ag${Date.now()}`,

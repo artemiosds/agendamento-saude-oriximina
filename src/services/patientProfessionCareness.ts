@@ -51,13 +51,19 @@ export function requestCarenessException(careness: ProfessionCareness): string |
 
 export async function createCarenessExceptionAppointment(payload: Record<string, unknown>, reason: string): Promise<void> {
   if (reason.trim().length < 3) throw new Error('A exceção Master exige um motivo de pelo menos 3 caracteres para auditoria.');
+  return createPolicyExceptionAppointment(payload, reason, true);
+}
+
+/** A função existente confirma permissão, unidade, vaga e auditoria na mesma transação. */
+export async function createPolicyExceptionAppointment(payload: Record<string, unknown>, reason: string, bypassCareness: boolean): Promise<void> {
+  if (reason.trim().length < (bypassCareness ? 3 : 5)) throw new Error('Informe a justificativa para auditoria.');
   const { data, error } = await (supabase as any).rpc('create_internal_appointment_with_policy_override', {
     p_payload: payload,
     p_override_reason: reason.trim(),
-    p_bypass_careness: true,
+    p_bypass_careness: bypassCareness,
     p_capacity_override: false,
   });
   if (error || !data?.created || data.id !== payload.id) {
-    throw new Error('O banco não confirmou a exceção de carência. Confira a autorização Master e a disponibilidade antes de tentar novamente.');
+    throw new Error('O banco não confirmou a exceção. Confira a autorização Master e a disponibilidade antes de tentar novamente.');
   }
 }

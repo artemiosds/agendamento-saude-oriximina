@@ -83,21 +83,25 @@ export async function isPacienteBloqueadoParaProfissional(
   pacienteId: string, 
   profissionalId?: string | null
 ): Promise<boolean> {
-  const { data: pac } = await supabase.from('pacientes').select('is_tfd, possui_ordem_judicial, status_falta').eq('id', pacienteId).single();
-  if (isPacienteIsentoBloqueio(pac)) return false;
+  const { data: pac, error: patientError } = await supabase.from('pacientes').select('is_tfd, possui_ordem_judicial, custom_data, status_falta').eq('id', pacienteId).maybeSingle();
+  if (patientError || !pac) throw new Error('Não foi possível verificar o bloqueio por faltas. Tente novamente antes de agendar.');
+  const customData = pac.custom_data && typeof pac.custom_data === 'object' && !Array.isArray(pac.custom_data)
+    ? pac.custom_data as Record<string, any> : {};
+  if (isPacienteIsentoBloqueio({ ...pac, custom_data: customData })) return false;
+  if (pac.status_falta === 'BLOQUEADO') return true;
 
   if (profissionalId) {
-    const { data: status } = await supabase
+    const { data: status, error: statusError } = await supabase
       .from('paciente_profissional_status')
       .select('status_falta')
       .eq('paciente_id', pacienteId)
       .eq('profissional_id', profissionalId)
       .maybeSingle();
-    
+    if (statusError) throw new Error('Não foi possível verificar o bloqueio por faltas. Tente novamente antes de agendar.');
     return status?.status_falta === 'BLOQUEADO';
   }
 
-  return pac?.status_falta === 'BLOQUEADO';
+  return false;
 }
 
 /** 

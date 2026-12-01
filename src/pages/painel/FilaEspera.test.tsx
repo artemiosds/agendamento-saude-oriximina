@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import FilaEspera from './FilaEspera';
 import { toast } from 'sonner';
 vi.mock('sonner',()=>({toast:{error:vi.fn(),success:vi.fn(),info:vi.fn(),warning:vi.fn()}}));
-const test=vi.hoisted(()=>({global:false,canManage:true,role:"master",rpc:vi.fn(),insert:vi.fn(),log:vi.fn(),employees:[] as any[],update:vi.fn(),remove:vi.fn(),add:vi.fn(),read:vi.fn(),confirm:vi.fn(),expire:vi.fn()}));
+const test=vi.hoisted(()=>({global:false,canManage:true,role:"master",absenceBlocked:false,rpc:vi.fn(),insert:vi.fn(),log:vi.fn(),employees:[] as any[],update:vi.fn(),remove:vi.fn(),add:vi.fn(),read:vi.fn(),confirm:vi.fn(),expire:vi.fn()}));
 const units=[{id:'u1',nome:'Unidade 1'},{id:'u2',nome:'Unidade 2'}];
 const patients=[{id:'p1',nome:'Paciente da unidade',cpf:'12345678901',dataNascimento:'1990-01-01'},{id:'p2',nome:'Paciente externo',cpf:'98765432100',dataNascimento:'1990-01-01'}];
 const rows=patients.map((p,i)=>({id:`f${i+1}`,pacienteId:p.id,pacienteNome:p.nome,unidadeId:`u${i+1}`,profissionalId:'',especialidadeDestino:'Fisioterapia',status:'aguardando',prioridade:'normal',horaChegada:'08:00',criadoEm:'2026-11-28T11:00:00Z',criadoPor:'master'}));
@@ -16,13 +16,14 @@ vi.mock('@/hooks/useUnidadeFilter',()=>({useUnidadeFilter:()=>({unidadesVisiveis
 vi.mock('@/hooks/useWebhookNotify',()=>({useWebhookNotify:()=>({notify:vi.fn()})}));
 vi.mock('@/hooks/useEnsurePortalAccess',()=>({useEnsurePortalAccess:()=>({ensurePortalAccess:vi.fn()})}));
 vi.mock('@/hooks/useFilaAutomatica',()=>({useFilaAutomatica:()=>({chamarProximoDaFila:vi.fn(),confirmarEncaixe:test.confirm,expirarReserva:test.expire,getNextInQueue:vi.fn()})}));
+vi.mock('@/services/queueAbsencePolicy',async(importOriginal)=>({...await importOriginal<typeof import('@/services/queueAbsencePolicy')>(),checkQueueAbsenceBlock:async()=>test.absenceBlocked}));
 vi.mock('@/components/ContactActionButton',()=>({default:()=>null}));
 vi.mock('@/components/prontuario/PassaporteClinico',()=>({default:()=>null}));
 vi.mock('@/components/CalendarioDisponibilidade',()=>({CalendarioDisponibilidade:({onSelectDate}:any)=><button onClick={()=>onSelectDate('2099-10-09')}>Data disponível de teste</button>}));
 vi.mock('@/integrations/supabase/client',()=>({supabase:{rpc:test.rpc,from:(table:string)=>{
  test.read(table);const builder:any={insert:test.insert,then:(resolve:(value:unknown)=>void)=>Promise.resolve(resolve({data:[],error:null}))};for(const key of ['select','eq','in','order','limit'])builder[key]=()=>builder;return builder;
 },channel:()=>({on:()=>({subscribe:()=>({})})}),removeChannel:vi.fn()}}));
-beforeEach(()=>{localStorage.clear();test.global=false;test.canManage=true;test.role="master";test.rpc.mockImplementation(async(name,args)=>name==="check_patient_profession_careness"?{data:{blocked:false},error:null}:name==="create_internal_appointment_with_policy_override"?{data:{id:args.p_payload.id,created:true},error:null}:{data:{available:true},error:null});test.insert.mockResolvedValue({error:null});test.employees=[];vi.clearAllMocks();});afterEach(cleanup);
+beforeEach(()=>{localStorage.clear();test.global=false;test.canManage=true;test.absenceBlocked=false;test.role="master";test.rpc.mockImplementation(async(name,args)=>name==="check_patient_profession_careness"?{data:{blocked:false},error:null}:name==="create_internal_appointment_with_policy_override"?{data:{id:args.p_payload.id,created:true},error:null}:{data:{available:true},error:null});test.insert.mockResolvedValue({error:null});test.employees=[];vi.clearAllMocks();});afterEach(cleanup);
 describe('fila compacta: filtros locais e isolamento preservados',()=>{
  it('recolhe os cinco filtros, mantém todos os contadores e não altera registros ao expandir',async()=>{
   render(<FilaEspera/>);await screen.findByText('Paciente da unidade');
@@ -82,6 +83,13 @@ it('mantém o paciente na fila quando a recepção confirma horário durante car
  expect(test.rpc).toHaveBeenCalledWith('check_patient_profession_careness',{p_patient_id:'p1',p_professional_id:'prof1',p_unit_id:'u1'});
  expect(test.insert).not.toHaveBeenCalled();expect(test.update).not.toHaveBeenCalled();expect(test.log).not.toHaveBeenCalled();
  expect(screen.getByRole('dialog')).toBeInTheDocument();
+});
+
+it('barra recepção por faltas antes de criar agendamento ou modificar fila',async()=>{
+ test.role='recepcao';test.absenceBlocked=true;
+ await confirmRescheduleForCareness();
+ await waitFor(()=>expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('Paciente bloqueado por faltas')));
+ expect(test.insert).not.toHaveBeenCalled();expect(test.update).not.toHaveBeenCalled();
 });
 
 it('registra a justificativa Master e só confirma a fila após a exceção no banco',async()=>{

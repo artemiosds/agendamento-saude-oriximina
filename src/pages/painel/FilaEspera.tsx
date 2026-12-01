@@ -1,7 +1,10 @@
 import { professionalLabel, professionalDescription } from '@/lib/professionalPresentation';
-import { carenessMessage, checkPatientProfessionCareness, createCarenessExceptionAppointment, requestCarenessException } from '@/services/patientProfessionCareness';
+import { carenessMessage, checkPatientProfessionCareness, createPolicyExceptionAppointment, requestCarenessException } from '@/services/patientProfessionCareness';
+import { ABSENCE_BLOCK_MESSAGE, checkQueueAbsenceBlock, requestAbsenceException, queueOverrideReason } from '@/services/queueAbsencePolicy';
 import ProfessionalPicker from '@/components/ProfessionalPicker';
 import { patientCpfError } from '@/lib/patientCpf';
+import { filaEntryMatchesProfession } from '@/lib/filaSpecialtyMatch';
+import { isPacienteIsentoBloqueio } from '@/lib/faltasUtils';
 import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
 
 import { usePacientes } from "@/contexts/PacientesContext";
@@ -569,6 +572,28 @@ const FilaEspera: React.FC = () => {
   const pageStart = (page - 1) * PAGE_SIZE;
 
   const paginatedFila = useMemo(() => filteredFila.slice(pageStart, pageStart + PAGE_SIZE), [filteredFila, pageStart]);
+  const [absenceBlocks, setAbsenceBlocks] = useState<Record<string, boolean>>({});
+  const visiblePatientIds = useMemo(() => [...new Set(paginatedFila.map(f => f.pacienteId).filter(Boolean))].sort().join(","), [paginatedFila]);
+  useEffect(() => {
+    if (!visiblePatientIds) { setAbsenceBlocks({}); return; }
+    let cancelled = false;
+    const ids = visiblePatientIds.split(",");
+    void (async () => {
+      const [patients, statuses] = await Promise.all([
+        supabase.from("pacientes").select("id,is_tfd,possui_ordem_judicial,custom_data,status_falta").in("id", ids),
+        supabase.from("paciente_profissional_status").select("paciente_id,profissional_id,status_falta").in("paciente_id", ids).eq("status_falta", "BLOQUEADO"),
+      ]);
+      if (cancelled) return;
+      if (patients.error || statuses.error) { setAbsenceBlocks({}); return; }
+      const result: Record<string, boolean> = {};
+      for (const patient of patients.data || []) {
+        if (!isPacienteIsentoBloqueio(patient as any))
+          result[patient.id] = patient.status_falta === "BLOQUEADO" || !!statuses.data?.some(s => s.paciente_id === patient.id);
+      }
+      setAbsenceBlocks(result);
+    })();
+    return () => { cancelled = true; };
+  }, [visiblePatientIds]);
 
   useEffect(() => {
     setPage(1);
@@ -1116,8 +1141,24 @@ const FilaEspera: React.FC = () => {
       toast.error("Selecione data e horário disponíveis.");
       return;
     }
+    if (rescheduleFilaItem.customData?.origem_fluxo === 'abandono_ciclo' &&
+        (rescheduleFilaItem.unidadeId !== rescheduleSlot.unidadeId || !filaEntryMatchesProfession(rescheduleFilaItem, rescheduleSlot.profissionalId, employeeMap.get(rescheduleSlot.profissionalId)?.profissao, String(employeeMap.get(rescheduleSlot.profissionalId)?.customData?.cbo_codigo || '')))) {
+      toast.error('Este paciente deve ser agendado na unidade e especialidade do ciclo de origem.');
+      return;
+    }
     let carenessOverrideReason = '';
+    let absenceOverrideReason = '';
     try {
+      const blocked = await checkQueueAbsenceBlock(rescheduleFilaItem.pacienteId, rescheduleSlot.profissionalId);
+      if (blocked) {
+        if (!(user?.usuario === 'admin.sms' || (user?.role === 'master' && user.unidadeId === rescheduleSlot.unidadeId))) {
+          toast.error(ABSENCE_BLOCK_MESSAGE);
+          return;
+        }
+        const reason = requestAbsenceException();
+        if (reason === null) return;
+        absenceOverrideReason = reason;
+      }
       const carencia = await checkPatientProfessionCareness({
         patientId: rescheduleFilaItem.pacienteId,
         professionalId: rescheduleSlot.profissionalId,
@@ -1175,8 +1216,8 @@ const FilaEspera: React.FC = () => {
       prioridade_perfil: rescheduleFilaItem.prioridade || "normal",
     };
     try {
-      if (carenessOverrideReason) {
-        await createCarenessExceptionAppointment(appointmentPayload, carenessOverrideReason);
+      if (carenessOverrideReason || absenceOverrideReason) {
+        await createPolicyExceptionAppointment(appointmentPayload, queueOverrideReason(absenceOverrideReason, carenessOverrideReason), !!carenessOverrideReason);
       } else {
         const { error } = await supabase.from("agendamentos").insert(appointmentPayload);
         if (error) throw error;
@@ -1196,7 +1237,7 @@ const FilaEspera: React.FC = () => {
         novaHora: rescheduleSlot.hora,
         profissional: prof?.nome,
         agendamentoId: agId,
-        ...(carenessOverrideReason ? { motivo_alteracao: carenessOverrideReason } : {}),
+        ...((carenessOverrideReason || absenceOverrideReason) ? { motivo_alteracao: queueOverrideReason(absenceOverrideReason, carenessOverrideReason) } : {}),
       },
       user,
       modulo: "fila_espera",
@@ -2274,6 +2315,7 @@ const FilaEspera: React.FC = () => {
                 reservaTime={reservaTime as any}
                 manchesterRisco={manchesterRisco as any}
                 absenceInfo={absenceHistory[f.pacienteId]}
+                absenceBlocked={!!absenceBlocks[f.pacienteId]}
                 prioridadeBadgeClass={prioridadeColors[f.prioridade] || prioridadeColors.normal}
                 prioridadeLabelText={prioridadeLabel[f.prioridade] || f.prioridade}
                 legalPriorityLabels={(() => {

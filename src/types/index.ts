@@ -157,6 +157,7 @@ export interface Paciente {
 
 
 export interface Agendamento {
+  prioridadePerfil?: string;
   procedimentoSigtap?: string;
   nomeProcedimento?: string;
   id: string;

@@ -4,7 +4,7 @@ import { useFilaAutomatica } from './useFilaAutomatica';
 import { toast } from 'sonner';
 
 const fixture = vi.hoisted(() => ({
-  role: 'recepcao', rpc: vi.fn(), bridge: vi.fn(),
+  role: 'recepcao', rpc: vi.fn(), bridge: vi.fn(), absenceBlocked: false, priority: 'normal',
   contact: { id: 'p1', telefone: '93999999999', email: 'paciente@example.com' } as Record<string, string> | null,
   reads: [] as Array<{ table: string; columns: string; id: string }>,
   notify: vi.fn(), updateFila: vi.fn(), addAgendamento: vi.fn(),
@@ -12,9 +12,13 @@ const fixture = vi.hoisted(() => ({
 }));
 
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1', unidadeId: 'unidade', usuario: 'recepcao', role: fixture.role } }) }));
+vi.mock('@/services/queueAbsencePolicy', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/services/queueAbsencePolicy')>(),
+  checkQueueAbsenceBlock: async () => fixture.absenceBlocked,
+}));
 vi.mock('@/contexts/FilaContext', () => ({ useFila: () => ({
   fila: [{ id: 'f1', pacienteId: 'p1', pacienteNome: 'Paciente', unidadeId: 'unidade',
-    profissionalId: 'prof', status: 'aguardando', prioridade: 'normal', criadoEm: '2026-09-22T10:00:00' }],
+    profissionalId: 'prof', status: 'aguardando', prioridade: fixture.priority, criadoEm: '2026-09-22T10:00:00' }],
   updateFila: fixture.updateFila, refreshFila: fixture.refreshFila,
 }) }));
 vi.mock('@/contexts/OperacionalContext', () => ({ useOperacional: () => ({
@@ -43,6 +47,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   fixture.reads = [];
   fixture.role = 'recepcao';
+  fixture.absenceBlocked = false;
+  fixture.priority = 'normal';
   fixture.rpc.mockImplementation(async (name, args) => name === 'check_patient_profession_careness' ? { data: { blocked: false }, error: null } : { data: { id: args.p_payload.id, created: true }, error: null });
   fixture.bridge.mockImplementation(async (appointment, persist) => persist(appointment));
   fixture.contact = { id: 'p1', telefone: '93999999999', email: 'paciente@example.com' };
@@ -84,6 +90,36 @@ describe('A1.2: contato pontual da fila', () => {
 });
 
 afterEach(() => vi.restoreAllMocks());
+
+describe('bloqueio de faltas na fila', () => {
+  it('impede recepção antes de criar agendamento ou alterar fila', async () => {
+    fixture.absenceBlocked = true;
+    const { result } = renderHook(() => useFilaAutomatica());
+    await act(async () => { await result.current.confirmarEncaixe('f1', slot); });
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('Paciente bloqueado por faltas'));
+    expect(fixture.addAgendamento).not.toHaveBeenCalled();
+    expect(fixture.updateFila).not.toHaveBeenCalled();
+  });
+  it('exige e audita justificativa do Master para exceção', async () => {
+    fixture.role = 'master'; fixture.absenceBlocked = true; fixture.priority = 'idoso';
+    vi.spyOn(window, 'confirm').mockReturnValue(true); vi.spyOn(window, 'prompt').mockReturnValue('Revisão autorizada');
+    const { result } = renderHook(() => useFilaAutomatica());
+    await act(async () => { await result.current.confirmarEncaixe('f1', slot); });
+    expect(fixture.rpc).toHaveBeenCalledWith('create_internal_appointment_with_policy_override', expect.objectContaining({
+      p_override_reason: 'Exceção por faltas: Revisão autorizada', p_bypass_careness: false,
+      p_payload: expect.objectContaining({ prioridade_perfil: 'idoso' }),
+    }));
+    expect(fixture.logAction).toHaveBeenCalledWith(expect.objectContaining({ detalhes: expect.objectContaining({ motivo_alteracao: 'Exceção por faltas: Revisão autorizada' }) }));
+  });
+  it('rejeita justificativa curta do Master', async () => {
+    fixture.role = 'master'; fixture.absenceBlocked = true;
+    vi.spyOn(window, 'confirm').mockReturnValue(true); vi.spyOn(window, 'prompt').mockReturnValue('abc');
+    const { result } = renderHook(() => useFilaAutomatica());
+    await act(async () => { await result.current.confirmarEncaixe('f1', slot); });
+    expect(fixture.addAgendamento).not.toHaveBeenCalled();
+    expect(fixture.updateFila).not.toHaveBeenCalled();
+  });
+});
 
 describe('carência antes de confirmar o encaixe', () => {
   const blocked = { data: { blocked: true, profession: 'Fonoaudiologia', release_date: '2027-01-10' }, error: null };

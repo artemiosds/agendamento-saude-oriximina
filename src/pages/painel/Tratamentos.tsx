@@ -1701,7 +1701,12 @@ const TratamentosUnidade: React.FC = () => {
         setAgendandoCiclo(false);
         return;
       }
-    } catch {}
+    } catch {
+      toast.error("Não foi possível verificar o bloqueio por faltas. Agendamento em lote cancelado.");
+      agendarCicloInFlightRef.current = false;
+      setAgendandoCiclo(false);
+      return;
+    }
 
     try {
       const carencia = await checkPatientProfessionCareness({ patientId: cycle.patient_id, professionalId: cycle.professional_id, unitId: cycle.unit_id });

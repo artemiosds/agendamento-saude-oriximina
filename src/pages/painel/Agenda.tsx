@@ -1462,7 +1462,10 @@ const Agenda: React.FC = () => {
           return;
         }
       }
-    } catch {}
+    } catch {
+      toast.error("Não foi possível verificar o bloqueio por faltas. Tente novamente antes de agendar.");
+      return;
+    }
 
     if (!pac || !prof || !newAg.hora) return;
     let carencyOverrideReason = "";
@@ -2380,6 +2383,15 @@ const Agenda: React.FC = () => {
 
   const handleAgendarRetorno = async () => {
     if (!retornoAg || !retornoForm.data || !retornoForm.hora || !user) return;
+    try {
+      if (await isPacienteBloqueadoParaProfissional(retornoAg.pacienteId, user.id)) {
+        toast.error("Paciente bloqueado por faltas injustificadas. Regularize na página de Pacientes Faltosos antes de agendar.");
+        return;
+      }
+    } catch {
+      toast.error("Não foi possível verificar o bloqueio por faltas. Tente novamente antes de agendar.");
+      return;
+    }
     const agId = `ag${Date.now()}`;
     const pac = pacientes.find((p) => p.id === retornoAg.pacienteId);
     const unidade = unidades.find((u) => u.id === user.unidadeId);

@@ -9,6 +9,14 @@ function props(overrides:Partial<FilaEsperaItemRowProps>={}):FilaEsperaItemRowPr
 }
 async function action(name:string){fireEvent.keyDown(screen.getByRole('button',{name:'Mais ações do paciente'}),{key:'ArrowDown'});fireEvent.click(await screen.findByRole('menuitem',{name}));}
 describe('cartão compacto da fila preserva ações e contexto',()=>{
+ it('sinaliza bloqueio informado ao cartão',()=>{
+  render(<FilaEsperaItemRow {...props({absenceBlocked:true})}/>);
+  expect(screen.getByText(/Bloqueado por faltas/)).toBeInTheDocument();
+ });
+ it('identifica apenas as entradas marcadas como abandono de ciclo',()=>{
+  render(<FilaEsperaItemRow {...props({f:{...props().f,customData:{origem_fluxo:'abandono_ciclo'}}})}/>);
+  expect(screen.getByText('Origem: Abandono de Ciclo')).toBeInTheDocument();
+ });
  it('destaca agendamento e chamada sem executar nenhuma ação durante renderização',()=>{
   const p=props();render(<FilaEsperaItemRow {...p}/>);
   expect(screen.getByLabelText('Posição 1')).toHaveTextContent('#1');
