@@ -1,15 +1,17 @@
 import { act, renderHook } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useFilaAutomatica } from './useFilaAutomatica';
+import { toast } from 'sonner';
 
 const fixture = vi.hoisted(() => ({
+  role: 'recepcao', rpc: vi.fn(), bridge: vi.fn(),
   contact: { id: 'p1', telefone: '93999999999', email: 'paciente@example.com' } as Record<string, string> | null,
   reads: [] as Array<{ table: string; columns: string; id: string }>,
   notify: vi.fn(), updateFila: vi.fn(), addAgendamento: vi.fn(),
   logAction: vi.fn(), refreshFila: vi.fn(), refreshAgendamentos: vi.fn(),
 }));
 
-vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1', unidadeId: 'unidade', usuario: 'recepcao' } }) }));
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1', unidadeId: 'unidade', usuario: 'recepcao', role: fixture.role } }) }));
 vi.mock('@/contexts/FilaContext', () => ({ useFila: () => ({
   fila: [{ id: 'f1', pacienteId: 'p1', pacienteNome: 'Paciente', unidadeId: 'unidade',
     profissionalId: 'prof', status: 'aguardando', prioridade: 'normal', criadoEm: '2026-09-22T10:00:00' }],
@@ -20,12 +22,12 @@ vi.mock('@/contexts/OperacionalContext', () => ({ useOperacional: () => ({
   configuracoes: { filaEspera: { modoEncaixe: 'assistido' } }, logAction: fixture.logAction,
 }) }));
 vi.mock('@/contexts/AgendamentosContext', () => ({ useAgendamentos: () => ({
-  addAgendamento: fixture.addAgendamento, refreshAgendamentos: fixture.refreshAgendamentos,
+  addAgendamento: fixture.addAgendamento, addAgendamentoTransactionally: fixture.bridge, refreshAgendamentos: fixture.refreshAgendamentos,
 }) }));
 vi.mock('@/hooks/useWebhookNotify', () => ({ useWebhookNotify: () => ({ notify: fixture.notify }) }));
 vi.mock('@/hooks/useEnsurePortalAccess', () => ({ useEnsurePortalAccess: () => ({ ensurePortalAccess: vi.fn().mockResolvedValue(undefined) }) }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() } }));
-vi.mock('@/integrations/supabase/client', () => ({ supabase: { from: (table: string) => ({
+vi.mock('@/integrations/supabase/client', () => ({ supabase: { rpc: fixture.rpc, from: (table: string) => ({
   select: (columns: string) => ({
     eq: (_: string, id: string) => {
       fixture.reads.push({ table, columns, id });
@@ -40,6 +42,9 @@ const slot = { data: '2026-09-25', hora: '13:30', profissionalId: 'prof',
 beforeEach(() => {
   vi.clearAllMocks();
   fixture.reads = [];
+  fixture.role = 'recepcao';
+  fixture.rpc.mockImplementation(async (name, args) => name === 'check_patient_profession_careness' ? { data: { blocked: false }, error: null } : { data: { id: args.p_payload.id, created: true }, error: null });
+  fixture.bridge.mockImplementation(async (appointment, persist) => persist(appointment));
   fixture.contact = { id: 'p1', telefone: '93999999999', email: 'paciente@example.com' };
 });
 
@@ -74,6 +79,58 @@ describe('A1.2: contato pontual da fila', () => {
     });
     expect(fixture.updateFila).not.toHaveBeenCalled();
     expect(fixture.addAgendamento).not.toHaveBeenCalled();
+    expect(fixture.notify).not.toHaveBeenCalled();
+  });
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('carência antes de confirmar o encaixe', () => {
+  const blocked = { data: { blocked: true, profession: 'Fonoaudiologia', release_date: '2027-01-10' }, error: null };
+  it('mantém fila e reserva intactas para recepção, mesmo com argumento user forjado', async () => {
+    fixture.rpc.mockResolvedValueOnce(blocked);
+    localStorage.setItem('fila_reserva_f1', 'reserva');
+    const { result } = renderHook(() => useFilaAutomatica());
+    await act(async () => { await result.current.confirmarEncaixe('f1', slot, { role: 'master' }); });
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('10/01/2027'));
+    expect(fixture.addAgendamento).not.toHaveBeenCalled(); expect(fixture.bridge).not.toHaveBeenCalled();
+    expect(fixture.updateFila).not.toHaveBeenCalled(); expect(fixture.notify).not.toHaveBeenCalled();
+    expect(localStorage.getItem('fila_reserva_f1')).toBe('reserva');
+    localStorage.removeItem('fila_reserva_f1');
+  });
+  it('não altera a fila quando a verificação falha', async () => {
+    fixture.rpc.mockResolvedValueOnce({ data: null, error: { code: '42501' } });
+    const { result } = renderHook(() => useFilaAutomatica());
+    await act(async () => { await result.current.confirmarEncaixe('f1', slot); });
+    expect(fixture.updateFila).not.toHaveBeenCalled(); expect(fixture.addAgendamento).not.toHaveBeenCalled();
+  });
+  it('exige justificativa Master de três caracteres antes de criar o agendamento', async () => {
+    fixture.role = 'master'; fixture.rpc.mockResolvedValueOnce(blocked);
+    vi.spyOn(window, 'confirm').mockReturnValue(true); vi.spyOn(window, 'prompt').mockReturnValue(' a ');
+    const { result } = renderHook(() => useFilaAutomatica());
+    await act(async () => { await result.current.confirmarEncaixe('f1', slot); });
+    expect(fixture.rpc).toHaveBeenCalledTimes(1); expect(fixture.updateFila).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('3 caracteres'));
+  });
+  it('usa a exceção autorizada pelo servidor e registra motivo_alteracao no log', async () => {
+    fixture.role = 'master'; fixture.rpc.mockResolvedValueOnce(blocked);
+    vi.spyOn(window, 'confirm').mockReturnValue(true); vi.spyOn(window, 'prompt').mockReturnValue(' Nova prescrição conferida ');
+    const { result } = renderHook(() => useFilaAutomatica());
+    await act(async () => { await result.current.confirmarEncaixe('f1', slot); });
+    expect(fixture.rpc).toHaveBeenCalledWith('create_internal_appointment_with_policy_override', expect.objectContaining({
+      p_payload: expect.objectContaining({ paciente_id: 'p1', profissional_id: 'prof', unidade_id: 'unidade' }),
+      p_override_reason: 'Nova prescrição conferida', p_bypass_careness: true, p_capacity_override: false,
+    }));
+    expect(fixture.logAction).toHaveBeenCalledWith(expect.objectContaining({ detalhes: expect.objectContaining({ motivo_alteracao: 'Nova prescrição conferida' }) }));
+    expect(fixture.updateFila).toHaveBeenCalledWith('f1', { status: 'encaixado' });
+    expect(fixture.addAgendamento).not.toHaveBeenCalled();
+  });
+  it('não confirma a fila quando a exceção é recusada pelo servidor', async () => {
+    fixture.role = 'master'; fixture.rpc.mockResolvedValueOnce(blocked).mockResolvedValueOnce({ data: null, error: { code: '42501' } });
+    vi.spyOn(window, 'confirm').mockReturnValue(true); vi.spyOn(window, 'prompt').mockReturnValue('Motivo conferido');
+    const { result } = renderHook(() => useFilaAutomatica());
+    await act(async () => { await result.current.confirmarEncaixe('f1', slot); });
+    expect(fixture.updateFila).not.toHaveBeenCalled(); expect(fixture.logAction).not.toHaveBeenCalled();
     expect(fixture.notify).not.toHaveBeenCalled();
   });
 });

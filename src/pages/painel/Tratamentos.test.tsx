@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import Tratamentos from "./Tratamentos";
 
-const { user, getCycles, getSessions, getCycleAppointments, updateSession, sessionEq, sessionNeq, latestSession, recalcAbsence, logAction, toast } = vi.hoisted(() => ({
+const { user, getCycles, getSessions, getCycleAppointments, updateSession, sessionEq, sessionNeq, latestSession, recalcAbsence, careCheck, logAction, toast } = vi.hoisted(() => ({
   user: { id: "prof-1", role: "profissional", unidadeId: "unit-1", usuario: "prof.teste" },
   getCycles: vi.fn(),
   getSessions: vi.fn(),
@@ -12,6 +12,7 @@ const { user, getCycles, getSessions, getCycleAppointments, updateSession, sessi
   sessionNeq: vi.fn(),
   latestSession: vi.fn(),
   recalcAbsence: vi.fn(),
+  careCheck: vi.fn(),
   logAction: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }));
@@ -57,7 +58,7 @@ vi.mock("@/services/treatmentAppointmentRecovery", () => ({
 }));
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
-    rpc: (name: string, params: unknown) => name === "atualizar_status_falta" ? recalcAbsence(params) : getCycles(name, params),
+    rpc: (name: string, params: unknown) => name === "check_patient_profession_careness" ? careCheck(params) : name === "atualizar_status_falta" ? recalcAbsence(params) : getCycles(name, params),
     from: (table: string) => ({
       update: updateSession,
       select: () => {
@@ -124,6 +125,7 @@ beforeEach(() => {
   sessionEq.mockReturnValue(updateQuery);
   sessionNeq.mockResolvedValue({ count: 1, error: null });
   latestSession.mockResolvedValue({ data: { status: "realizada" }, error: null });
+  careCheck.mockResolvedValue({ data: { blocked: false }, error: null });
   recalcAbsence.mockResolvedValue({ data: { ok: true }, error: null });
 });
 
@@ -252,4 +254,18 @@ describe("Sinalização das datas das sessões", () => {
     expect(screen.queryByRole("button", { name: "Lançar falta na sessão 1" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Remarcar" })).not.toBeInTheDocument();
   });
+});
+
+
+it("interrompe o lote antes de gravar qualquer sessão quando há carência", async () => {
+  careCheck.mockResolvedValue({ data: { blocked: true, profession: "Fisioterapia", release_date: "2027-01-10" }, error: null });
+  await openCycle();
+  const button = screen.getByRole("button", { name: /Agendar Todas as Sessões/ });
+  fireEvent.click(button);
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Paciente em carência pós-alta para Fisioterapia até 10/01/2027. Agendamento em lote cancelado."));
+  expect(careCheck).toHaveBeenCalledWith({ p_patient_id: "patient-1", p_professional_id: "prof-1", p_unit_id: "unit-1" });
+  expect(updateSession).not.toHaveBeenCalled();
+  expect(getCycles.mock.calls.some(([name]) => /schedule|reschedule|link_treatment/.test(name))).toBe(false);
+  expect(logAction).not.toHaveBeenCalled();
+  expect(button).toBeEnabled();
 });

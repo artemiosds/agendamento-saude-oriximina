@@ -1,5 +1,5 @@
 import { Textarea } from '@/components/ui/textarea';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -12,6 +12,7 @@ import { cn, nowMinutesInBrazil, todayLocalStr, dateStrToUtcDate } from '@/lib/u
 import { isAppointmentTimeSelectable, isTimeAfterSchedulingCutoff, isTimeWithinTurnWindow } from '@/lib/appointmentTimeSelection';
 import { toast } from 'sonner';
 import { isChunkLoadError, maybeReloadOnce } from '@/lib/chunkLoadRecovery';
+import { carenessMessage, checkPatientProfessionCareness, type ProfessionCareness } from '@/services/patientProfessionCareness';
 
 interface SessionInfo {
   id: string;
@@ -55,6 +56,8 @@ interface ModalAgendarSessaoProps {
   onRemarcar?: (newDate: string, newHora: string, salaId: string, reason?: string) => Promise<void>;
   mode?: 'agendar' | 'remarcar';
   isMaster?: boolean;
+  /** Actual Master role, separate from the existing manual-capacity flag. */
+  isCarenessMaster?: boolean;
   /** Datas já ocupadas por outras sessões ativas do mesmo ciclo (evita data duplicada). */
   cycleTakenDates?: string[];
 }
@@ -87,6 +90,7 @@ export const ModalAgendarSessao: React.FC<ModalAgendarSessaoProps> = ({
   onRemarcar,
   mode = 'agendar',
   isMaster = false,
+  isCarenessMaster = false,
   cycleTakenDates,
 }) => {
   const todayStr = todayLocalStr();
@@ -99,6 +103,14 @@ export const ModalAgendarSessao: React.FC<ModalAgendarSessaoProps> = ({
   const [reason, setReason] = useState('');
   const [conflicts, setConflicts] = useState<ConflictInfo[]>([]);
   const [loadingConflicts, setLoadingConflicts] = useState(false);
+  const [careness, setCareness] = useState<ProfessionCareness | null>(null);
+  const careRequest = useRef(0);
+  useEffect(() => {
+    careRequest.current++;
+    setCareness(null);
+    setSaving(false);
+    return () => { careRequest.current++; };
+  }, [open, session?.id, cycle?.patient_id, cycle?.professional_id, cycle?.unit_id, mode]);
 
   const [viewMonth, setViewMonth] = useState({ year: 2026, month: 0 });
 
@@ -312,7 +324,19 @@ export const ModalAgendarSessao: React.FC<ModalAgendarSessaoProps> = ({
       return;
     }
     setSaving(true);
+    const request = ++careRequest.current;
     try {
+      const checked = await checkPatientProfessionCareness({
+        patientId: cycle?.patient_id || '',
+        professionalId: cycle?.professional_id || '',
+        unitId: cycle?.unit_id || '',
+      });
+      if (request !== careRequest.current) return;
+      setCareness(checked.blocked ? checked : null);
+      if (checked.blocked) {
+        toast.error(`${carenessMessage(checked)} Não é permitido agendar novas sessões.`);
+        return;
+      }
       if (mode === 'remarcar' && onRemarcar) {
         await onRemarcar(selectedDate, selectedHora, selectedSala, reason.trim());
       } else {
@@ -320,6 +344,7 @@ export const ModalAgendarSessao: React.FC<ModalAgendarSessaoProps> = ({
       }
       onClose();
     } catch (err: any) {
+      if (request !== careRequest.current) return;
       console.error(err);
       if (isChunkLoadError(err)) {
         if (maybeReloadOnce(1200)) {
@@ -331,7 +356,7 @@ export const ModalAgendarSessao: React.FC<ModalAgendarSessaoProps> = ({
         toast.error(err?.message || 'Erro ao processar.');
       }
     } finally {
-      setSaving(false);
+      if (request === careRequest.current) setSaving(false);
     }
   };
 
@@ -347,6 +372,14 @@ export const ModalAgendarSessao: React.FC<ModalAgendarSessaoProps> = ({
           </DialogHeader>
 
           <div className="modal-body px-4 sm:px-6 py-4 space-y-4">
+          {careness?.blocked && <div role="alert" className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm space-y-2">
+            <p className="font-semibold flex items-center gap-2"><AlertTriangle className="h-4 w-4 shrink-0" />Carência pós-alta</p>
+            <p>{carenessMessage(careness)} A sessão foi mantida sem alterações.</p>
+            {isCarenessMaster && <>
+              <p>A exceção justificada do Master deve ser autorizada na Agenda. Depois, confira e vincule o agendamento à sessão na Gestão de Tratamentos.</p>
+              <Button variant="outline" size="sm" asChild><a href="/painel/agenda" target="_blank" rel="noopener noreferrer">Consultar exceção na Agenda</a></Button>
+            </>}
+          </div>}
           {/* Patient / Professional / Treatment info */}
           <div className="p-3 bg-muted/30 rounded-lg text-sm space-y-1">
             <p><strong>Paciente:</strong> {pacienteNome}</p>

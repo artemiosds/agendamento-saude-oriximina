@@ -8,6 +8,7 @@ import { useWebhookNotify } from '@/hooks/useWebhookNotify';
 import { useEnsurePortalAccess } from '@/hooks/useEnsurePortalAccess';
 import { toast } from 'sonner';
 import { filaEntryMatchesProfession } from '@/lib/filaSpecialtyMatch';
+import { carenessMessage, checkPatientProfessionCareness, createCarenessExceptionAppointment, requestCarenessException } from '@/services/patientProfessionCareness';
 
 const RESERVA_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
 
@@ -29,7 +30,7 @@ export function useFilaAutomatica() {
   // Trava de chamada (Configurações → Fila de espera → Modo de encaixe).
   // 'assistido' = chamada manual: a fila nunca avança sozinha.
   const modoEncaixe = configuracoes?.filaEspera?.modoEncaixe ?? 'assistido';
-  const { addAgendamento, refreshAgendamentos } = useAgendamentos();
+  const { addAgendamento, addAgendamentoTransactionally, refreshAgendamentos } = useAgendamentos();
   const { notify } = useWebhookNotify();
   const { ensurePortalAccess } = useEnsurePortalAccess();
 
@@ -178,6 +179,22 @@ export function useFilaAutomatica() {
   const confirmarEncaixe = useCallback(async (filaId: string, slot: SlotInfo, user?: any) => {
     const filaItem = fila.find(f => f.id === filaId);
     if (!filaItem) return;
+    let carenessOverrideReason = '';
+    try {
+      const carencia = await checkPatientProfessionCareness({ patientId: filaItem.pacienteId, professionalId: slot.profissionalId, unitId: slot.unidadeId });
+      if (carencia.blocked) {
+        if (authUser?.role !== 'master') {
+          toast.error(carenessMessage(carencia));
+          return;
+        }
+        const reason = requestCarenessException(carencia);
+        if (reason === null) return;
+        carenessOverrideReason = reason;
+      }
+    } catch (error) {
+      toast.error((error as Error).message);
+      return;
+    }
     let contato;
     try {
       contato = await consultarContato(filaItem.pacienteId, slot.unidadeId);
@@ -187,7 +204,7 @@ export function useFilaAutomatica() {
     }
 
     const agId = `ag${Date.now()}`;
-    await addAgendamento({
+    const appointment = {
       id: agId,
       pacienteId: filaItem.pacienteId,
       pacienteNome: filaItem.pacienteNome,
@@ -198,13 +215,32 @@ export function useFilaAutomatica() {
       profissionalNome: slot.profissionalNome,
       data: slot.data,
       hora: slot.hora,
-      status: 'confirmado',
+      status: 'confirmado' as const,
       tipo: slot.tipo || 'Consulta',
       observacoes: 'Encaixe automático da fila de espera',
-      origem: 'recepcao',
+      origem: 'recepcao' as const,
       criadoEm: new Date().toISOString(),
       criadoPor: user?.id || 'sistema',
-    });
+    };
+    try {
+      if (carenessOverrideReason) {
+        await addAgendamentoTransactionally(appointment, async normalized => {
+          await createCarenessExceptionAppointment({
+            id: normalized.id, paciente_id: normalized.pacienteId, paciente_nome: normalized.pacienteNome,
+            profissional_id: normalized.profissionalId, profissional_nome: normalized.profissionalNome,
+            unidade_id: normalized.unidadeId, sala_id: normalized.salaId, setor_id: normalized.setorId,
+            data: normalized.data, hora: normalized.hora, tipo: normalized.tipo, status: normalized.status,
+            observacoes: normalized.observacoes, origem: normalized.origem, criado_por: normalized.criadoPor,
+          }, carenessOverrideReason);
+          return { appointment: normalized, created: true };
+        });
+      } else {
+        await addAgendamento(appointment);
+      }
+    } catch (error) {
+      toast.error((error as Error).message || 'Não foi possível confirmar o encaixe. O paciente permanece na fila.');
+      return;
+    }
 
     await updateFila(filaId, { status: 'encaixado' });
 
@@ -234,6 +270,7 @@ export function useFilaAutomatica() {
         agendamentoId: agId,
         data: slot.data,
         hora: slot.hora,
+        ...(carenessOverrideReason ? { motivo_alteracao: carenessOverrideReason } : {}),
       },
     });
 
@@ -256,7 +293,7 @@ export function useFilaAutomatica() {
     toast.success(`${filaItem.pacienteNome} encaixado na agenda!`);
     await refreshAgendamentos();
     await refreshFila();
-  }, [fila, consultarContato, unidades, addAgendamento, updateFila, logAction, notify, refreshAgendamentos, refreshFila]);
+  }, [fila, authUser, consultarContato, unidades, addAgendamento, addAgendamentoTransactionally, updateFila, logAction, notify, refreshAgendamentos, refreshFila]);
 
   /**
    * Expire a reservation — return patient to "aguardando" and call next.

@@ -1,6 +1,6 @@
 import React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ModalAgendarSessao } from './ModalAgendarSessao';
 import { maybeReloadOnce } from '@/lib/chunkLoadRecovery';
 import { toast } from 'sonner';
@@ -12,11 +12,13 @@ vi.mock('@/lib/chunkLoadRecovery', async importOriginal => ({
 }));
 
 const fixture = vi.hoisted(() => ({
+  rpc: vi.fn(),
   appointments: [] as Array<{ id: string; data: string; profissional_id: string; profissional_nome: string; hora: string }>,
 }));
 
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
+    rpc: fixture.rpc,
     from: () => ({
       select: () => ({
         eq: () => ({ not: async () => ({ data: fixture.appointments }) }),
@@ -47,6 +49,7 @@ const baseProps = {
 };
 
 describe('ModalAgendarSessao', () => {
+  beforeEach(() => { fixture.rpc.mockResolvedValue({ data: { blocked: false }, error: null }); });
   afterEach(() => {
     cleanup();
     fixture.appointments = [];
@@ -161,5 +164,52 @@ describe('ModalAgendarSessao', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(message));
     expect(maybeReloadOnce).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it.each(['agendar', 'remarcar'] as const)('antecipa a carência ao %s sem chamar a operação de gravação', async mode => {
+    fixture.rpc.mockResolvedValue({ data: { blocked: true, profession: 'Fisioterapia', release_date: '2027-01-10' }, error: null });
+    const onConfirm = vi.fn(); const onRemarcar = vi.fn(); const onClose = vi.fn();
+    render(<ModalAgendarSessao {...baseProps} mode={mode} onConfirm={onConfirm} onRemarcar={onRemarcar} onClose={onClose}
+      session={{ id: 'session-1', session_number: 1, total_sessions: 12, scheduled_date: '2099-10-09', status: 'pendente_agendamento', appointment_id: null }} />);
+    fireEvent.change(screen.getByRole('dialog').querySelector('input[type="time"]')!, { target: { value: '09:00' } });
+    fireEvent.click(screen.getByRole('button', { name: mode === 'agendar' ? 'Confirmar Agendamento' : 'Confirmar Remarcação' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('10/01/2027'));
+    expect(fixture.rpc).toHaveBeenCalledWith('check_patient_profession_careness', { p_patient_id: 'patient-1', p_professional_id: 'professional-1', p_unit_id: 'unit-1' });
+    expect(onConfirm).not.toHaveBeenCalled(); expect(onRemarcar).not.toHaveBeenCalled(); expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('mantém a operação atômica e orienta o Master para a exceção auditada já existente', async () => {
+    fixture.rpc.mockResolvedValue({ data: { blocked: true, release_date: '2027-01-10' }, error: null });
+    const onConfirm = vi.fn();
+    render(<ModalAgendarSessao {...baseProps} onConfirm={onConfirm} isMaster isCarenessMaster
+      session={{ id: 'session-1', session_number: 1, total_sessions: 12, scheduled_date: '2099-10-09', status: 'pendente_agendamento', appointment_id: null }} />);
+    fireEvent.change(screen.getByRole('dialog').querySelector('input[type="time"]')!, { target: { value: '09:00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar Agendamento' }));
+    expect(await screen.findByRole('link', { name: 'Consultar exceção na Agenda' })).toHaveAttribute('href', '/painel/agenda');
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it('não interpreta o sinalizador antigo de capacidade como permissão Master de carência', async () => {
+    fixture.rpc.mockResolvedValue({ data: { blocked: true }, error: null });
+    render(<ModalAgendarSessao {...baseProps} isMaster
+      session={{ id: 'session-1', session_number: 1, total_sessions: 12, scheduled_date: '2099-10-09', status: 'pendente_agendamento', appointment_id: null }} />);
+    fireEvent.change(screen.getByRole('dialog').querySelector('input[type="time"]')!, { target: { value: '09:00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar Agendamento' }));
+    await screen.findByRole('alert');
+    expect(screen.queryByRole('link', { name: 'Consultar exceção na Agenda' })).not.toBeInTheDocument();
+  });
+
+  it('descarta a consulta pendente se o modal foi fechado antes da resposta', async () => {
+    let resolve!: (response: unknown) => void;
+    fixture.rpc.mockReturnValue(new Promise(done => { resolve = done; }));
+    const onConfirm = vi.fn(); const onClose = vi.fn();
+    const session = { id: 'session-1', session_number: 1, total_sessions: 12, scheduled_date: '2099-10-09', status: 'pendente_agendamento', appointment_id: null };
+    const view = render(<ModalAgendarSessao {...baseProps} session={session} onConfirm={onConfirm} onClose={onClose} />);
+    fireEvent.change(screen.getByRole('dialog').querySelector('input[type="time"]')!, { target: { value: '09:00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar Agendamento' }));
+    await waitFor(() => expect(fixture.rpc).toHaveBeenCalledTimes(1));
+    view.rerender(<ModalAgendarSessao {...baseProps} open={false} session={session} onConfirm={onConfirm} onClose={onClose} />);
+    await act(async () => { resolve({ data: { blocked: false }, error: null }); });
+    expect(onConfirm).not.toHaveBeenCalled(); expect(onClose).not.toHaveBeenCalled();
   });
 });

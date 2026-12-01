@@ -6033,6 +6033,7 @@ const ProntuarioPage: React.FC = () => {
         }}
         mode="agendar"
         isMaster={user?.role === 'master' || isProfissional}
+        isCarenessMaster={user?.role === 'master'}
       />
 
       <ModalAgendarSessao
@@ -6054,6 +6055,7 @@ const ProntuarioPage: React.FC = () => {
         }}
         mode="remarcar"
         isMaster={user?.role === 'master' || isProfissional}
+        isCarenessMaster={user?.role === 'master'}
       />
 
       <Dialog open={selectSessionOpen} onOpenChange={setSelectSessionOpen}>

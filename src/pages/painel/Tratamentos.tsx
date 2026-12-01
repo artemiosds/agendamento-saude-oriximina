@@ -1,4 +1,5 @@
 import { isPacienteIsentoBloqueio, isPacienteBloqueadoParaProfissional, MSG_BLOQUEIO_FALTAS } from "@/lib/faltasUtils";
+import { carenessMessage, checkPatientProfessionCareness } from '@/services/patientProfessionCareness';
 import { TreatmentSessionResolutionButton } from '@/components/tratamentos/TreatmentSessionResolutionButton';
 import { recoverMissingTreatmentAppointments } from "@/services/treatmentAppointmentRecovery";
 import { treatmentDateChangeReason } from "@/lib/treatmentDateChangeReason";
@@ -1703,6 +1704,11 @@ const TratamentosUnidade: React.FC = () => {
     } catch {}
 
     try {
+      const carencia = await checkPatientProfessionCareness({ patientId: cycle.patient_id, professionalId: cycle.professional_id, unitId: cycle.unit_id });
+      if (carencia.blocked) {
+        toast.error(`${carenessMessage(carencia)} Agendamento em lote cancelado.`);
+        return;
+      }
       for (const sess of pendentes) {
         try {
           // Um registro semelhante precisa de revisão explícita; não vinculamos histórico automaticamente.
@@ -3236,6 +3242,7 @@ const TratamentosUnidade: React.FC = () => {
           }}
           mode="agendar"
           isMaster={isMaster}
+          isCarenessMaster={isMaster}
           cycleTakenDates={sessions.filter((s) => s.id !== agendarSessaoTarget?.id && s.scheduled_date && !['cancelada', 'remarcada'].includes(s.status)).map((s) => s.scheduled_date as string)}
         />
 
@@ -3276,6 +3283,7 @@ const TratamentosUnidade: React.FC = () => {
           }}
           mode="remarcar"
           isMaster={isMaster}
+          isCarenessMaster={isMaster}
           cycleTakenDates={sessions.filter((s) => s.id !== remarcarTarget?.id && s.scheduled_date && !['cancelada', 'remarcada'].includes(s.status)).map((s) => s.scheduled_date as string)}
         />
 

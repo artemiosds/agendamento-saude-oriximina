@@ -1,4 +1,5 @@
 import { professionalLabel, professionalDescription } from '@/lib/professionalPresentation';
+import { carenessMessage, checkPatientProfessionCareness, createCarenessExceptionAppointment, requestCarenessException } from '@/services/patientProfessionCareness';
 import ProfessionalPicker from '@/components/ProfessionalPicker';
 import { patientCpfError } from '@/lib/patientCpf';
 import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
@@ -1115,6 +1116,26 @@ const FilaEspera: React.FC = () => {
       toast.error("Selecione data e horário disponíveis.");
       return;
     }
+    let carenessOverrideReason = '';
+    try {
+      const carencia = await checkPatientProfessionCareness({
+        patientId: rescheduleFilaItem.pacienteId,
+        professionalId: rescheduleSlot.profissionalId,
+        unitId: rescheduleSlot.unidadeId,
+      });
+      if (carencia.blocked) {
+        if (user?.role !== 'master') {
+          toast.error(carenessMessage(carencia));
+          return;
+        }
+        const reason = requestCarenessException(carencia);
+        if (reason === null) return;
+        carenessOverrideReason = reason;
+      }
+    } catch (error) {
+      toast.error((error as Error).message);
+      return;
+    }
     const { data: checkResult } = await supabase.rpc("check_slot_availability", {
       p_profissional_id: rescheduleSlot.profissionalId,
       p_unidade_id: rescheduleSlot.unidadeId,
@@ -1135,7 +1156,7 @@ const FilaEspera: React.FC = () => {
     const prof = employeeMap.get(rescheduleSlot.profissionalId);
     const pac = pacienteMap.get(rescheduleFilaItem.pacienteId);
     const agId = `ag${Date.now()}`;
-    const { error } = await supabase.from("agendamentos").insert({
+    const appointmentPayload = {
       id: agId,
       paciente_id: rescheduleFilaItem.pacienteId,
       paciente_nome: rescheduleFilaItem.pacienteNome,
@@ -1152,9 +1173,16 @@ const FilaEspera: React.FC = () => {
       setor_id: "",
       observacoes: `Reagendamento da fila de espera`,
       prioridade_perfil: rescheduleFilaItem.prioridade || "normal",
-    });
-    if (error) {
-      toast.error("Erro ao criar agendamento: " + error.message);
+    };
+    try {
+      if (carenessOverrideReason) {
+        await createCarenessExceptionAppointment(appointmentPayload, carenessOverrideReason);
+      } else {
+        const { error } = await supabase.from("agendamentos").insert(appointmentPayload);
+        if (error) throw error;
+      }
+    } catch (error) {
+      toast.error("Não foi possível criar o agendamento. O paciente permanece na fila.");
       return;
     }
     await updateFila(rescheduleFilaItem.id, { status: "encaixado" });
@@ -1168,6 +1196,7 @@ const FilaEspera: React.FC = () => {
         novaHora: rescheduleSlot.hora,
         profissional: prof?.nome,
         agendamentoId: agId,
+        ...(carenessOverrideReason ? { motivo_alteracao: carenessOverrideReason } : {}),
       },
       user,
       modulo: "fila_espera",
