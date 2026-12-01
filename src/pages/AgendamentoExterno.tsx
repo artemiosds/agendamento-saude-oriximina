@@ -110,12 +110,12 @@ const AgendamentoExterno: React.FC = () => {
       const [quotasRes, unidadesRes, funcsRes, dispRes] = await Promise.all([
         supabase.from("quotas_externas").select("*").eq("profissional_externo_id", extUser.id),
         supabase.from("unidades").select("*").eq("ativo", true),
-        supabase.from("funcionarios").select("id, nome, profissao, tempo_atendimento, unidade_id, cbo_codigo:custom_data->>cbo_codigo, cbo_descricao:custom_data->>cbo_descricao").eq("ativo", true).eq("role", "profissional"),
+        (supabase.from("funcionarios") as any).select("id, nome, profissao, tempo_atendimento, unidade_id, cbo_codigo:custom_data->>cbo_codigo, cbo_descricao:custom_data->>cbo_descricao").eq("ativo", true).eq("role", "profissional"),
         supabase.from("disponibilidades").select("*"),
       ]);
       setQuotas(quotasRes.data || []);
       setUnidades(unidadesRes.data || []);
-      setProfessionals(funcsRes.data || []);
+      setProfessionals((funcsRes.data || []) as Professional[]);
       setDisponibilidades(dispRes.data || []);
 
       const { data: appts } = await supabase.from("agendamentos").select("*")
