@@ -57,7 +57,7 @@ it('50 atendimentos: preserva os 47 registros válidos no TXT e imprime os 50 co
  expect(doc.querySelectorAll('[data-bpa-record]')).toHaveLength(50);
  expect(doc.body.textContent).toContain('Total de Atendimentos Realizados: 50');
  expect(doc.body.textContent).toContain('Aptos no Arquivo TXT: 47');expect(doc.body.textContent).toContain('Fora do TXT: 3');
- expect(doc.querySelectorAll('.bpa-pending')).toHaveLength(3);
+ expect(doc.querySelectorAll('.bpa-pending, .bpa-observation')).toHaveLength(0);expect(doc.querySelector('tbody')?.textContent).not.toContain('[PENDÊNCIA:');
 });
 it('habilita a conferência mesmo quando todos os registros estão pendentes e nenhum TXT é gerado',async()=>{
  f.total=3;f.missing=3;await generate();expect(f.blobs).toHaveLength(0);

@@ -90,8 +90,8 @@ export function buildBpaConferenceGroups(rows: readonly BpaConferenceRow[], opti
     </th></tr><tr><th>Nº</th><th>Atendimento</th><th>SIGTAP</th><th>${escape(cidHeader)}</th><th>Adicionais deste registro*</th><th>Conferido</th></tr></thead>
     <tbody>${entries.map(({ row: r }) => {
       const number = ++recordNumber;
-      const observation = (r.txt_exportado === undefined || (r.txt_exportado === true && !r.pendencias?.length)) ? '' : `<div class="bpa-observation${r.pendencias?.length || !r.txt_exportado ? ' bpa-pending' : ''}">${r.txt_exportado ? 'No TXT' : 'Fora do TXT'}${r.pendencias?.length ? ' · [PENDÊNCIA: ' + escape(r.pendencias.join(' | ')) + ']' : ''}</div>`;
-      return `<tr data-bpa-record="${number}"><td class="bpa-nowrap">${number}</td><td class="bpa-nowrap">${escape(r.data_atendimento)}</td><td class="bpa-nowrap bpa-code">${escape(r.codigo_sigtap || '—')}</td><td class="bpa-nowrap bpa-cid">${escape(r.cid_usado && r.cid_usado !== '—' ? r.cid_usado : 'Sem CID')}</td><td class="bpa-additional">${escape(r.cids_adicionais?.join(', ') || '—')}${observation}</td><td aria-label="Marcação de conferência"></td></tr>`;
+      const cidsExtras = Array.isArray(r.cids_adicionais) ? r.cids_adicionais.filter(Boolean) : [];
+      return `<tr data-bpa-record="${number}"><td class="bpa-nowrap">${number}</td><td class="bpa-nowrap">${escape(r.data_atendimento)}</td><td class="bpa-nowrap bpa-code">${escape(r.codigo_sigtap || '—')}</td><td class="bpa-nowrap bpa-cid">${escape(r.cid_usado && r.cid_usado !== '—' ? r.cid_usado : 'Sem CID')}</td><td class="bpa-additional bpa-nowrap">${escape(cidsExtras.join(', ') || '—')}</td><td aria-label="Marcação de conferência"></td></tr>`;
     }).join('')}</tbody></table>`).join('');
 }
 
@@ -117,7 +117,5 @@ export const BPA_CONFERENCE_CSS = `
   .bpa-rejected-header { border-top:2px solid #7f1d1d; padding-top:7px; break-after:avoid; page-break-after:avoid; color:#7f1d1d; font-family:Arial,sans-serif; }
   .bpa-rejected-header h3 { margin:0 0 4px; font-size:11pt; }
   .bpa-rejected-header p { margin:0 0 6px; font-size:8.5pt; line-height:1.3; }
-  .bpa-observation { font-size:8pt; margin-top:3px; }
-  .bpa-pending { color:#854d0e; border-left:2px solid #d6a64d; padding-left:4px; }
   .bpa-print-legend { font:8.5pt/1.3 Arial,sans-serif; color:#334155; margin:6px 0; }
 `;

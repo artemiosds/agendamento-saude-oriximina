@@ -4009,8 +4009,8 @@ const BpaExportar: React.FC = () => {
   <div><b>Responsável pela geração:</b> ${respo}</div>
   <div class="full"><b>Gerado em:</b> ${new Date().toLocaleString("pt-BR")}</div>
 </div>
-<p class="bpa-print-legend">Cada atendimento pode conter mais de um procedimento. Linhas sem indicação de pendência ou exclusão estão no TXT. As exceções são identificadas individualmente.</p>
-<p class="bpa-print-legend">* Adicionais: diagnósticos da fonte utilizada para o registro desta linha, não enviados no TXT. A observação não substitui a revisão do vínculo clínico. “Sem CID” indica campo CID em branco.</p>
+<p class="bpa-print-legend">Cada atendimento pode conter mais de um procedimento. O arquivo TXT gerado contempla os procedimentos validados conforme o resumo acima.</p>
+<p class="bpa-print-legend">* Adicionais: exibe outros diagnósticos (CIDs secundários) do paciente quando houver mais de um registrado. “Sem CID” indica campo em branco no atendimento de origem.</p>
 ${rowsHtml}`;
 
       const config = await loadDocumentConfig();

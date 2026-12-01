@@ -23,6 +23,7 @@ describe('conferência compacta BPA', () => {
   const doc=new DOMParser().parseFromString(html,'text/html');
   expect(doc.querySelector('script')).toBeNull();
   expect(doc.querySelector('.bpa-cid')?.textContent).toBe('Sem CID');
+  expect(doc.querySelector('.bpa-additional')?.textContent).toBe('—');
  });
  it('preserva os 338 registros mesmo agrupando as identificações', () => {
   const html=buildBpaConferenceGroups(Array.from({length:338},(_,i)=>({...row,paciente_cpf:String(i%56)})));
@@ -84,8 +85,8 @@ describe('conferência completa independente do TXT',()=>{
   expect(audit).toMatchObject({totalAtendimentos:n,totalRegistros:n,aptosNoTxt:n-3,comPendencias:3});
   const doc=new DOMParser().parseFromString(buildBpaConferenceGroups(audit.rows),'text/html');
   expect([...doc.querySelectorAll('[data-bpa-record]')].map(el=>Number(el.getAttribute('data-bpa-record')))).toEqual(Array.from({length:n},(_,i)=>i+1));
-  expect(doc.querySelectorAll('.bpa-pending')).toHaveLength(3);
-  expect(doc.body.textContent).toContain('[PENDÊNCIA: Paciente sem CNS]');
+  expect(doc.querySelectorAll('.bpa-pending, .bpa-observation')).toHaveLength(0);
+  expect(doc.body.textContent).not.toContain('[PENDÊNCIA:');
   expect(JSON.stringify(input)).toBe(snapshot);
  });
  it('mantém linhas válidas compactas e diferencia advertência de exclusão em 54 registros',()=>{
@@ -95,10 +96,12 @@ describe('conferência completa independente do TXT',()=>{
   expect(audit).toMatchObject({totalAtendimentos:54,totalRegistros:54,aptosNoTxt:53,comPendencias:1});
   const doc=new DOMParser().parseFromString(buildBpaConferenceGroups(audit.rows),'text/html');
   expect(doc.querySelectorAll('tbody tr')).toHaveLength(54);
-  expect(doc.querySelectorAll('.bpa-observation')).toHaveLength(2);
-  expect(doc.querySelector('[data-bpa-record="1"]')?.textContent).toContain('No TXT');
-  expect(doc.querySelector('[data-bpa-record="2"] .bpa-observation')).toBeNull();
-  expect(doc.querySelector('[data-bpa-record="54"]')?.textContent).toContain('Fora do TXT');
+  expect(doc.querySelectorAll('.bpa-observation, .bpa-pending')).toHaveLength(0);
+  for (const tr of doc.querySelectorAll('tbody tr')) {
+   expect(tr.textContent).not.toContain('No TXT');
+   expect(tr.textContent).not.toContain('Fora do TXT');
+   expect(tr.textContent).not.toContain('[PENDÊNCIA:');
+  }
  });
  it('permite imprimir quando todos estão pendentes e o TXT foi bloqueado',()=>{
   const audit=buildBpaConferenceAudit({candidates:[],sources:sources(3),pending:sources(3).map(source=>({...source,pendencias:['CBO não informado']})),txtAvailable:false});
@@ -117,7 +120,8 @@ describe('conferência completa independente do TXT',()=>{
   const audit=buildBpaConferenceAudit({candidates:candidates(1),sources:sources(1),pending:[{id:'pront-0',pendencias:['<script>ataque</script>']}],rejected:[{...row,_ctx:{pront_id:'fora-do-filtro'}}],txtAvailable:true});
   expect(audit.rows).toHaveLength(1);
   const doc=new DOMParser().parseFromString(buildBpaConferenceGroups(audit.rows),'text/html');expect(doc.querySelector('script')).toBeNull();
-  expect(doc.body.textContent).toContain('<script>ataque</script>');
+  expect(doc.body.textContent).not.toContain('<script>ataque</script>');
+  expect(audit.rows[0].pendencias).toContain('<script>ataque</script>');
  });
  it('numera pela ordem impressa mesmo quando a identificação agrupa entradas intercaladas',()=>{
   const rows=[{...row,paciente_cpf:'1'},{...row,paciente_cpf:'2'},{...row,paciente_cpf:'1'}];
