@@ -1,3 +1,4 @@
+import { isPacienteIsentoBloqueio, isPacienteBloqueadoParaProfissional } from "@/lib/faltasUtils";
 import ProfessionalOptionLabel from '@/components/ProfessionalOptionLabel';
 import { professionalDescription, professionalLabel, professionalSearchText, professionalCommandFilter } from '@/lib/professionalPresentation';
 import { AttendanceRoomDialog } from '@/components/agenda/AttendanceRoomDialog';
@@ -1451,7 +1452,6 @@ const Agenda: React.FC = () => {
 
     // Bloqueio por excesso de faltas — respeitando exceção administrativa (TFD/Ordem Judicial)
     try {
-      const { isPacienteIsentoBloqueio, isPacienteBloqueadoParaProfissional } = await import('@/lib/faltasUtils');
       const isento = isPacienteIsentoBloqueio(pac);
       if (isento) {
         toast.info("Paciente possui exceção administrativa (TFD/Ordem Judicial). Agendamento permitido.");

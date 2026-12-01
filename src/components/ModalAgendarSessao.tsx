@@ -11,6 +11,7 @@ import { Calendar, CalendarClock, ChevronLeft, ChevronRight, Loader2, AlertTrian
 import { cn, nowMinutesInBrazil, todayLocalStr, dateStrToUtcDate } from '@/lib/utils';
 import { isAppointmentTimeSelectable, isTimeAfterSchedulingCutoff, isTimeWithinTurnWindow } from '@/lib/appointmentTimeSelection';
 import { toast } from 'sonner';
+import { isChunkLoadError, maybeReloadOnce } from '@/lib/chunkLoadRecovery';
 
 interface SessionInfo {
   id: string;
@@ -320,7 +321,15 @@ export const ModalAgendarSessao: React.FC<ModalAgendarSessaoProps> = ({
       onClose();
     } catch (err: any) {
       console.error(err);
-      toast.error(err?.message || 'Erro ao processar.');
+      if (isChunkLoadError(err)) {
+        if (maybeReloadOnce(1200)) {
+          toast.info('O sistema foi atualizado. Recarregando a página para aplicar a versão mais recente...');
+        } else {
+          toast.info('Não foi possível carregar uma parte do sistema. Recarregue a página com Ctrl + F5 e tente novamente.');
+        }
+      } else {
+        toast.error(err?.message || 'Erro ao processar.');
+      }
     } finally {
       setSaving(false);
     }

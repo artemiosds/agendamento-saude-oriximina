@@ -2,6 +2,14 @@ import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ModalAgendarSessao } from './ModalAgendarSessao';
+import { maybeReloadOnce } from '@/lib/chunkLoadRecovery';
+import { toast } from 'sonner';
+
+vi.mock('sonner', () => ({ toast: { error: vi.fn(), info: vi.fn() } }));
+vi.mock('@/lib/chunkLoadRecovery', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/chunkLoadRecovery')>(),
+  maybeReloadOnce: vi.fn(() => true),
+}));
 
 const fixture = vi.hoisted(() => ({
   appointments: [] as Array<{ id: string; data: string; profissional_id: string; profissional_nome: string; hora: string }>,
@@ -42,6 +50,9 @@ describe('ModalAgendarSessao', () => {
   afterEach(() => {
     cleanup();
     fixture.appointments = [];
+    vi.restoreAllMocks();
+    vi.clearAllMocks();
+    vi.mocked(maybeReloadOnce).mockReturnValue(true);
   });
 
   it('permite outra hora em uma data com agendamento do mesmo paciente e profissional', async () => {
@@ -109,5 +120,46 @@ describe('ModalAgendarSessao', () => {
     expect(screen.getByRole('button', { name: 'Confirmar Agendamento' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar Agendamento' }));
     await waitFor(() => expect(onConfirm).toHaveBeenCalledWith('2099-10-09', '17:00', '', ''));
+  });
+
+  it.each(['Failed to fetch dynamically imported module: /assets/faltasUtils-old.js', 'Failed to fetch'])(
+    'informa atualização e solicita recarga protegida sem fechar ou repetir o agendamento: %s', async message => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const onConfirm = vi.fn().mockRejectedValue(new Error(message));
+      const onClose = vi.fn();
+      render(<ModalAgendarSessao {...baseProps} onConfirm={onConfirm} onClose={onClose}
+        session={{ id: 'session-1', session_number: 1, total_sessions: 12, scheduled_date: '2099-10-09', status: 'pendente_agendamento', appointment_id: null }} />);
+      fireEvent.change(screen.getByRole('dialog').querySelector('input[type="time"]')!, { target: { value: '09:00' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Confirmar Agendamento' }));
+      await waitFor(() => expect(maybeReloadOnce).toHaveBeenCalledWith(1200));
+      expect(toast.info).toHaveBeenCalledWith('O sistema foi atualizado. Recarregando a página para aplicar a versão mais recente...');
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+      expect(onClose).not.toHaveBeenCalled();
+    },
+  );
+
+  it('orienta atualização manual quando a proteção impede outra recarga automática', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(maybeReloadOnce).mockReturnValue(false);
+    render(<ModalAgendarSessao {...baseProps} onConfirm={vi.fn().mockRejectedValue(new Error('Importing a module script failed.'))}
+      session={{ id: 'session-1', session_number: 1, total_sessions: 12, scheduled_date: '2099-10-09', status: 'pendente_agendamento', appointment_id: null }} />);
+    fireEvent.change(screen.getByRole('dialog').querySelector('input[type="time"]')!, { target: { value: '09:00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar Agendamento' }));
+    await waitFor(() => expect(toast.info).toHaveBeenCalledWith(expect.stringContaining('Ctrl + F5')));
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('mantém a mensagem de bloqueio por faltas e o modal aberto sem recarregar', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const message = 'Paciente bloqueado por faltas injustificadas. Regularize com o responsável da unidade.';
+    const onClose = vi.fn();
+    render(<ModalAgendarSessao {...baseProps} onClose={onClose} onConfirm={vi.fn().mockRejectedValue(new Error(message))}
+      session={{ id: 'session-1', session_number: 1, total_sessions: 12, scheduled_date: '2099-10-09', status: 'pendente_agendamento', appointment_id: null }} />);
+    fireEvent.change(screen.getByRole('dialog').querySelector('input[type="time"]')!, { target: { value: '09:00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar Agendamento' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(message));
+    expect(maybeReloadOnce).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

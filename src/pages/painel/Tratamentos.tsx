@@ -1,3 +1,4 @@
+import { isPacienteIsentoBloqueio, isPacienteBloqueadoParaProfissional, MSG_BLOQUEIO_FALTAS } from "@/lib/faltasUtils";
 import { TreatmentSessionResolutionButton } from '@/components/tratamentos/TreatmentSessionResolutionButton';
 import { recoverMissingTreatmentAppointments } from "@/services/treatmentAppointmentRecovery";
 import { treatmentDateChangeReason } from "@/lib/treatmentDateChangeReason";
@@ -422,7 +423,6 @@ const TratamentosUnidade: React.FC = () => {
       return data ? { professionalName: data.profissional_nome || undefined } : null;
     },
     ensurePatientCanBeScheduled: async (patientId, professionalId) => {
-      const { isPacienteIsentoBloqueio, isPacienteBloqueadoParaProfissional, MSG_BLOQUEIO_FALTAS } = await import('@/lib/faltasUtils');
       let patient: any = pacientes.find((item) => item.id === patientId);
       const { data: flags } = await supabase
         .from('pacientes')
@@ -1693,7 +1693,6 @@ const TratamentosUnidade: React.FC = () => {
 
     // 1) Verificar se o paciente está bloqueado por faltas para este profissional
     try {
-      const { isPacienteBloqueadoParaProfissional } = await import('@/lib/faltasUtils');
       const bloqueado = await isPacienteBloqueadoParaProfissional(cycle.patient_id, cycle.professional_id);
       if (bloqueado) {
         toast.error("Paciente bloqueado por faltas injustificadas para este profissional. Agendamento em lote cancelado. Regularize na página de Pacientes Faltosos com o responsável da unidade.");

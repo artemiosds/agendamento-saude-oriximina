@@ -1,3 +1,4 @@
+import { isPacienteIsentoBloqueio, isPacienteBloqueadoParaProfissional } from "@/lib/faltasUtils";
 import { clinicalTreatmentContextKey, loadClinicalCycle, loadClinicalSessions, loadClinicalPts, loadClinicalPtsDetails } from "@/services/clinicalTreatmentQueries";
 import { ClinicalCyclePanel, ClinicalPtsPanel, type ClinicalTreatmentAction } from "@/components/prontuario/ClinicalTreatmentPanels";
 import type { CycleSession, ActiveCycle, ActivePTS, TreatmentContext, TreatmentRefreshTarget } from "@/lib/clinicalTreatmentTypes";
@@ -424,7 +425,6 @@ const ProntuarioPage: React.FC = () => {
       return data ? { professionalName: data.profissional_nome || undefined } : null;
     },
     ensurePatientCanBeScheduled: async (patientId, professionalId) => {
-      const { isPacienteIsentoBloqueio, isPacienteBloqueadoParaProfissional } = await import('@/lib/faltasUtils');
       const { data: patient, error } = await supabase.from('pacientes').select('is_tfd, possui_ordem_judicial').eq('id',patientId).single();
       if (error) throw error;
       if (!isPacienteIsentoBloqueio(patient) && await isPacienteBloqueadoParaProfissional(patientId, professionalId)) throw new Error('Paciente bloqueado por faltas injustificadas. Regularize com o responsável da unidade.');

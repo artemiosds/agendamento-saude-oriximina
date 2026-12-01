@@ -30,7 +30,9 @@ export default defineConfig(({ mode }) => ({
         manualChunks: {
           "vendor-react": ["react", "react-dom", "react-router-dom"],
           "vendor-query": ["@tanstack/react-query"],
-          "vendor-supabase": ["@supabase/supabase-js"],
+          // Absence checks must be ready before a scheduling action, rather
+          // than living in another hashed asset requested after a deployment.
+          "vendor-supabase": ["@supabase/supabase-js", "./src/lib/faltasUtils.ts"],
           "vendor-ui": ["framer-motion", "sonner"],
           "vendor-charts": ["recharts"],
           "vendor-icons": ["lucide-react"],
