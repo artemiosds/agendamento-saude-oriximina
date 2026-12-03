@@ -75,13 +75,32 @@ it('exporta por padrão 0301010048 com CBO 225120 na competência 202611 sem sub
  const lines=(await txt()).split('\r\n').slice(1,-1);
  expect(lines).toHaveLength(3);
  for(const line of lines){expect(readRegistro03Field(line,'procedimento')).toBe('0301010048');expect(readRegistro03Field(line,'cbo')).toBe('225120');}
- expect(screen.queryByLabelText(/Exportar com CBO incompatível/)).not.toBeInTheDocument();
+ const checkbox=screen.getByLabelText(/Exportar com CBO incompatível/);
+ expect(checkbox).toBeInTheDocument();expect(checkbox).toBeChecked();
+ fireEvent.click(checkbox);expect(checkbox).not.toBeChecked();
  fireEvent.click(screen.getAllByRole('button',{name:/Limpar [Ff]iltros/})[0]);
- expect(screen.queryByLabelText(/Exportar com CBO incompatível/)).not.toBeInTheDocument();
+ expect(screen.getByLabelText(/Exportar com CBO incompatível/)).toBeChecked();
+});
+it.each([false,true])('CBO incompatível desmarcado impede exportação mesmo com pendências gerais: %s',async allowPending=>{
+ f.total=3;f.missing=0;f.cbo='225120';f.procedure='0301010048';f.competencia='202610';
+ await generate([/Exportar com CBO incompatível/,...(allowPending?[/Exportar mesmo com pendências críticas/]:[])]);
+ expect(screen.getByLabelText(/Exportar com CBO incompatível/)).not.toBeChecked();
+ expect(f.blobs).toHaveLength(0);
+ expect(screen.getByText('CBO incompatível:').parentElement).toHaveTextContent('CBO incompatível: 3');
+ fireEvent.click(screen.getByRole('button',{name:'Imprimir Conferência (para revisar pendências)'}));
+ await waitFor(()=>expect(f.print).toHaveBeenCalled());
+ const doc=new DOMParser().parseFromString(f.print.mock.calls[0][0],'text/html');
+ expect(doc.querySelectorAll('[data-bpa-record]')).toHaveLength(3);
+});
+it('CBO compatível continua exportável com a exceção desmarcada',async()=>{
+ f.total=3;f.missing=0;
+ await generate([/Exportar com CBO incompatível/]);
+ expect(f.blobs).toHaveLength(1);expect((await txt()).split('\r\n').slice(1,-1)).toHaveLength(3);
 });
 it('49 atendimentos em 202610: gera 48 linhas e três folhas, retendo apenas o logradouro indeterminado',async()=>{
  f.total=49;f.missing=0;f.cbo='225120';f.procedure='0301010048';f.competencia='202610';f.unknownAddress=1;
  await generate();
+ expect(screen.getByLabelText(/Exportar com CBO incompatível/)).toBeChecked();
  expect(f.toast.error).not.toHaveBeenCalled();expect(f.blobs).toHaveLength(1);
  const content=await txt();const [header,...lines]=content.split('\r\n').slice(0,-1);
  expect(lines).toHaveLength(48);expect(header).toHaveLength(130);

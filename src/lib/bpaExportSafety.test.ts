@@ -39,8 +39,8 @@ describe("segurança da exportação BPA-I", () => {
     expect(result.rejeitados[1].rejeicoes.join(" ")).toContain("não vigente");
   });
 
-  it("trata divergência de CBO como aviso mesmo sem flag ou com flag antiga falsa", () => {
-    for (const permitirCboIncompativel of [undefined, false, true]) {
+  it("trata divergência de CBO como aviso com a exceção ativa ou no padrão", () => {
+    for (const permitirCboIncompativel of [undefined, true]) {
       const result = validarListaProcedimentosBpaI([{ codigo: "0301010048" }], { ...ctx, cbo: "225120", permitirCboIncompativel });
       expect(result.rejeitados).toHaveLength(0);
       expect(result.validos[0].avisos.join(" ")).toContain("Códigos de origem preservados");
@@ -48,7 +48,16 @@ describe("segurança da exportação BPA-I", () => {
     }
   });
 
-  it("preserva os demais bloqueios independentemente da flag antiga de CBO", () => {
+  it("rejeita CBO incompatível quando a exceção está desativada e mantém CBO compatível", () => {
+    const result = validarListaProcedimentosBpaI([{ codigo: "0301010048" }], { ...ctx, cbo: "225120", permitirCboIncompativel: false });
+    expect(result.validos).toHaveLength(0);
+    expect(result.rejeitados[0].rejeicoes.join(" ")).toContain("CBO incompatível com o procedimento:");
+    expect(result.rejeitados[0].avisos.join(" ")).not.toContain("Códigos de origem preservados");
+    const compativel = validarListaProcedimentosBpaI([{ codigo: "0301100039" }], { ...ctx, permitirCboIncompativel: false });
+    expect(compativel.validos).toHaveLength(1);
+  });
+
+  it("preserva os demais bloqueios com a exceção de CBO ativa", () => {
     const contextoExcecao = { ...ctx, permitirCboIncompativel: true };
     const cboIncompativel = validarListaProcedimentosBpaI([{ codigo: "0301010048" }], contextoExcecao);
     expect(cboIncompativel.validos).toHaveLength(1);

@@ -1414,7 +1414,7 @@ const BpaExportar: React.FC = () => {
       const validacaoCtxBase = {
         competencia: formData.competencia,
         catalogoOficial,
-        permitirCboIncompativel: true,
+        permitirCboIncompativel: formData.exportar_cbo_incompativel,
         restricoes: (bpaConfigValue.sigtap_restricoes || {}) as Record<string, any>,
         permitidosPorCbo: (bpaConfigValue.sigtap_permitidos_por_cbo || {}) as Record<string, string[]>,
         bloqueadosPorCbo: (bpaConfigValue.sigtap_bloqueados_por_cbo || {}) as Record<string, string[]>,
@@ -3084,6 +3084,7 @@ const BpaExportar: React.FC = () => {
               if (
                 validacaoLinhaFinal.rejeitados.length > 0 &&
                 formData.exportar_com_pendencias &&
+                !validacaoLinhaFinal.rejeitados.some(r => r.rejeicoes.some(m => m.startsWith("CBO incompatível com o procedimento:"))) &&
                 codigoAutorizavel
               ) {
                 // Pendência clínica/SIGTAP autorizada manualmente: a linha É exportada
@@ -3470,6 +3471,8 @@ const BpaExportar: React.FC = () => {
         if (!meta.instrumentos.has("02")) auditErrors.push(`${label}: instrumento de registro incompatível com BPA-I — ${instrumentoRotulo([...meta.instrumentos])}. Confira o procedimento no Resolver SIGTAP.`);
         if (!/^\d{6}$/.test(cboLinha) || /^0+$/.test(cboLinha)) {
           auditErrors.push(`${label}: CBO ausente ou inválido`);
+        } else if (!formData.exportar_cbo_incompativel && avaliarCboSigtap(meta, cboLinha) === "incompativel") {
+          auditErrors.push(`${label}: CBO incompatível com o procedimento`);
         }
 
         const nasc = readRegistro03Field(line, "dataNascimento");
@@ -3521,9 +3524,12 @@ const BpaExportar: React.FC = () => {
       // pela opção "Exportar mesmo com pendências críticas" e ficam registradas.
       const estruturaisFinais = auditErrors.slice(0, totalEstruturaisFinais);
       const pendenciasSigtapFinais = auditErrors.slice(totalEstruturaisFinais);
-      const bloqueiosFinais = formData.exportar_com_pendencias ? estruturaisFinais : auditErrors;
+      // A autorização geral não pode contrariar a escolha explícita sobre CBO.
+      const cboEstritoFinal = pendenciasSigtapFinais.filter(pend => pend.endsWith(": CBO incompatível com o procedimento"));
+      const bloqueiosFinais = formData.exportar_com_pendencias ? [...estruturaisFinais, ...cboEstritoFinal] : auditErrors;
       if (formData.exportar_com_pendencias) {
         for (const pend of pendenciasSigtapFinais) {
+          if (cboEstritoFinal.includes(pend)) continue;
           warnings.push(`Pendência autorizada (exportada): ${pend}`);
           details.critical.push({
             paciente_nome: pend.split(":")[0],
@@ -4317,13 +4323,27 @@ ${rowsHtml}`;
           </div></details>
 
           <details className="clinical-inset rounded-lg border group">
-            <summary className="flex items-center gap-2 p-3 cursor-pointer list-none [&::-webkit-details-marker]:hidden"><span className="clinical-dock-icon clinical-tone-slate"><ShieldAlert className="h-4 w-4" /></span><span className="flex-1 min-w-0"><strong className="block text-sm">Exceções de exportação</strong><span className="block text-xs text-muted-foreground">{[formData.exportar_com_pendencias, formData.incluir_agenda_sem_prontuario].filter(Boolean).length} opção(ões) ativa(s) · revise antes de gerar</span></span><ChevronDown className="h-4 w-4 shrink-0 group-open:rotate-180" /></summary>
+            <summary className="flex items-center gap-2 p-3 cursor-pointer list-none [&::-webkit-details-marker]:hidden"><span className="clinical-dock-icon clinical-tone-slate"><ShieldAlert className="h-4 w-4" /></span><span className="flex-1 min-w-0"><strong className="block text-sm">Exceções de exportação</strong><span className="block text-xs text-muted-foreground">{[formData.exportar_cbo_incompativel, formData.exportar_com_pendencias, formData.incluir_agenda_sem_prontuario].filter(Boolean).length} opção(ões) ativa(s) · revise antes de gerar</span></span><ChevronDown className="h-4 w-4 shrink-0 group-open:rotate-180" /></summary>
             <div className="flex flex-col gap-2 px-3 pb-3">
-            <p className="text-xs text-muted-foreground p-3 rounded-md bg-muted/40">
-              A produção BPA-I com CBO válido é gerada diretamente com os códigos registrados.
-              Divergências na relação CBO × procedimento são avisos de conferência e não exigem marcar opções.
-              CBO ausente ou inválido e os demais impedimentos continuam sendo verificados.
-            </p>
+            <div className="flex items-start gap-2 border border-amber-300 dark:border-amber-800 p-3 rounded-md bg-amber-50/60 dark:bg-amber-950/30">
+              <input
+                type="checkbox"
+                id="exportar_cbo_incompativel"
+                checked={formData.exportar_cbo_incompativel}
+                onChange={(e) => setFormData((prev) => ({ ...prev, exportar_cbo_incompativel: e.target.checked }))}
+                className="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"
+              />
+              <div className="grid gap-1.5 leading-none">
+                <label htmlFor="exportar_cbo_incompativel" className="text-sm font-medium leading-none">
+                  Exportar com CBO incompatível com o procedimento
+                </label>
+                <p className="text-xs text-amber-900 dark:text-amber-200">
+                  Ativa por padrão para permitir a exportação com o CBO válido registrado, mesmo quando ele não consta na relação SIGTAP do procedimento.
+                  O relatório identifica essas linhas, que podem ser rejeitadas pelo SIA/SUS. Desmarque para excluir as incompatibilidades do TXT.
+                  CBO ausente ou inválido, idade, instrumento BPA-I, CID e demais validações continuam sendo verificados.
+                </p>
+              </div>
+            </div>
             <div className="flex items-start gap-2 border p-3 rounded-md bg-card">
               <input
                 type="checkbox"
@@ -4877,7 +4897,12 @@ ${rowsHtml}`;
             <Alert variant="destructive">
               <AlertCircle className="h-4 w-4" />
               <AlertTitle>Erro na Geração</AlertTitle>
-              <AlertDescription>{results.error}</AlertDescription>
+              <AlertDescription>
+                {results.error}
+                {!!results.resumo?.rejeitados.some(r => r.motivo.includes("CBO incompatível com o procedimento:")) && (
+                  <div className="mt-2">CBO incompatível: <b>{results.resumo.rejeitados.filter(r => r.motivo.includes("CBO incompatível com o procedimento:")).length}</b></div>
+                )}
+              </AlertDescription>
             </Alert>
           ) : (
             <>
@@ -5066,6 +5091,9 @@ ${rowsHtml}`;
                       <div>
                         Divergências de CBO (avisos): <b className="text-amber-700 dark:text-amber-300">{results.resumo.cboDivergenciasExportadas.length}</b>
                       </div>
+                      {results.resumo.rejeitados.some(r => r.motivo.includes("CBO incompatível com o procedimento:")) && (
+                        <div>CBO incompatível: <b className="text-destructive">{results.resumo.rejeitados.filter(r => r.motivo.includes("CBO incompatível com o procedimento:")).length}</b></div>
+                      )}
                       <div>
                         CBO ausente/inválido: <b>{results.resumo.rejeitados.filter((r) => r.motivo.includes("CBO do profissional inválido ou ausente")).length}</b>
                       </div>
