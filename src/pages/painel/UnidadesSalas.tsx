@@ -9,6 +9,7 @@ import { queryKeys } from '@/hooks/queries/queryKeys';
 import { useOperacional } from '@/contexts/OperacionalContext';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -88,7 +89,7 @@ const UnidadesSalas: React.FC = () => {
   const [roomFilter,setRoomFilter]=useState<RoomKind>('todas');
   const [roomState,setRoomState]=useState<RoomState>('all');
   const [roomSearch,setRoomSearch]=useState('');
-  const [roomLayout,setRoomLayout]=useState<'cards'|'list'>('list');
+  const [roomLayout,setRoomLayout]=useState<'cards'|'list'>('cards');
   const [section,setSection]=useState<'overview'|'rooms'|'video'>('overview');
   const [detail,setDetail]=useState<{id:string;scope:string}|null>(null);
   const [unitMeta,setUnitMeta]=useState<Map<string,UnitMetadata & {logoUrl:string}>>(new Map());
@@ -105,6 +106,7 @@ const UnidadesSalas: React.FC = () => {
   const devices=useMemo(()=>new Set(Object.keys(roomConfigs)),[roomConfigs]);
   const examNames=useMemo(()=>new Map(Object.entries(roomConfigs).map(([id,config])=>[id,config.exames.map(exam=>exam.tipoExame).join(' ')])),[roomConfigs]);
   const summary=summarizeStructure(visibleUnits,visibleRooms,devices,unitMeta,configReady);
+  const singleVisibleUnit=directoryReady&&visibleUnits.length===1?visibleUnits[0]:undefined;
   const filteredRooms=filterStructureRooms(visibleRooms,visibleUnits,devices,roomFilter,roomState,roomSearch,configReady,examNames);
   const canReadStaff=!!user?.id&&!permissionsLoading&&can('unidades_salas','can_view')&&can('usuarios','can_view');
   const canReadAgenda=!!user?.id&&!permissionsLoading&&can('unidades_salas','can_view')&&can('agenda','can_view');
@@ -377,13 +379,13 @@ const UnidadesSalas: React.FC = () => {
     const isList = roomLayout === 'list';
     const openDetails = () => setDetail({id:room.id,scope:visibleScope});
     return (
-      <Card key={room.id} className="clinical-premium min-w-0 h-full">
+      <Card key={room.id} className="clinical-premium min-w-0 h-full border-t-2 border-t-primary/60">
         <CardContent className={`p-3 min-w-0 ${isList ? 'flex flex-wrap sm:flex-nowrap sm:items-center gap-x-4 gap-y-2' : 'flex flex-col gap-2 h-full'}`}>
           <div className={`flex items-start gap-2.5 min-w-0 ${isList?'flex-1 basis-52':''}`}>
             <span className={`clinical-dock-icon ${diagnosticConfig?'clinical-tone-violet':'clinical-tone-blue'}`}>{diagnosticConfig?<Activity className="w-4 h-4" aria-hidden="true"/>:<DoorOpen className="w-4 h-4" aria-hidden="true"/>}</span>
             <div className="flex-1 min-w-0">
               <h3><button type="button" className="text-sm font-semibold text-left text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring rounded break-words" onClick={openDetails}>{room.nome}</button></h3>
-              <p className="text-xs text-muted-foreground break-words">{unit?.nomeExibicao||unit?.nome||'Unidade não identificada'}</p>
+              {!singleVisibleUnit&&<p className="text-xs text-muted-foreground break-words">{unit?.nomeExibicao||unit?.nome||'Unidade não identificada'}</p>}
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
                 <span className={`inline-flex items-center gap-1 font-medium ${room.ativo?'text-emerald-700 dark:text-emerald-300':'text-muted-foreground'}`}><span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${room.ativo?'bg-emerald-600 dark:bg-emerald-400':'bg-muted-foreground'}`}/>{room.ativo?'Ativa':'Inativa'}</span>
                 <span className={`rounded-md px-1.5 py-0.5 font-medium ${diagnosticConfig?'bg-violet-50 text-violet-800 dark:bg-violet-950 dark:text-violet-200':'bg-muted text-muted-foreground'}`}>{diagnosticConfig?`Aparelho · ${diagnosticConfig.exames.length} exame(s)`:configReady?'Consultório':'Finalidade não confirmada'}</span>
@@ -392,7 +394,7 @@ const UnidadesSalas: React.FC = () => {
             </div>
           </div>
           <div className={`flex flex-wrap items-center gap-2 ${isList?'sm:justify-end':'mt-auto pt-2 border-t'}`}>
-            {canReadStaff&&<span className="inline-flex min-w-0 flex-1 items-center gap-1.5 text-xs text-muted-foreground"><Users className="w-3.5 h-3.5 shrink-0" aria-hidden="true"/>{staffReady?(roomStaff.get(room.id)?.length||0):'—'} funcionário(s) vinculado(s)</span>}
+            {canReadStaff&&<span className="inline-flex min-w-0 flex-1 items-center gap-1.5 text-xs text-muted-foreground"><Users className="w-3.5 h-3.5 shrink-0" aria-hidden="true"/>{staffReady?`${roomStaff.get(room.id)?.length||0} profissional(is) vinculado(s)`:'Conferindo equipe vinculada'}</span>}
             <div className="ml-auto flex items-center gap-1.5 shrink-0">
               <Button type="button" size="sm" variant="outline" className="clinical-record-action h-8 gap-1.5" title="Consultar detalhes" aria-label={`Consultar detalhes de ${room.nome}`} onClick={openDetails}><Eye className="w-3.5 h-3.5"/>Detalhes</Button>
               {canWrite('can_edit',room.unidadeId)&&<Button type="button" size="icon" variant="outline" className="clinical-record-action clinical-action-edit h-8 w-8" disabled={saving} title="Editar sala" aria-label={`Editar sala ${room.nome}`} onClick={()=>openEditRoom(room)}><Pencil className="w-3.5 h-3.5"/></Button>}
@@ -454,24 +456,36 @@ const UnidadesSalas: React.FC = () => {
 
       {directoryState!=='ready'&&<div role={directoryState==='error'?'alert':'status'} className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">{directoryState==='error'?'Não foi possível confirmar o cadastro de unidades e salas.':'Carregando estrutura física...'}{directoryState==='error'&&<Button size="sm" variant="outline" onClick={()=>void refreshStructure()}>Tentar novamente</Button>}</div>}
       {configState==='error'&&<div role="alert" className="flex items-center gap-2 text-sm text-destructive">Não foi possível confirmar as configurações de exames.<Button size="sm" variant="outline" onClick={()=>setConfigReload(v=>v+1)}>Tentar novamente</Button></div>}
-      {directoryReady&&isGlobalAdmin && <UnitScopeNavigator units={allowedUnits} value={unitId} onChange={setUnitId} />}
+      {directoryReady&&isGlobalAdmin&&allowedUnits.length>1 && <UnitScopeNavigator units={allowedUnits} value={unitId} onChange={setUnitId} />}
+      {singleVisibleUnit&&<section aria-label="Identificação da unidade" className="clinical-premium p-4 sm:p-5 flex flex-wrap items-center gap-4">
+        <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+          {configReady&&safeStructureLogo(unitMeta.get(singleVisibleUnit.id)?.logoUrl||'')?<img src={safeStructureLogo(unitMeta.get(singleVisibleUnit.id)?.logoUrl||'')} alt={`Logo de ${singleVisibleUnit.nome}`} className="max-h-14 max-w-14 object-contain"/>:<Building2 className="h-8 w-8" aria-hidden="true"/>}
+        </span>
+        <div className="flex-1 min-w-[12rem] space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2"><h2 className="text-xl sm:text-2xl font-semibold font-display break-words">{singleVisibleUnit.nomeExibicao||singleVisibleUnit.nome}</h2><Badge variant="outline" className={singleVisibleUnit.ativo?'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300':'text-muted-foreground'}>{singleVisibleUnit.ativo?'Ativa':'Inativa'}</Badge></div>
+          {singleVisibleUnit.nomeExibicao&&singleVisibleUnit.nomeExibicao!==singleVisibleUnit.nome&&<p className="text-sm text-muted-foreground break-words">{singleVisibleUnit.nome}</p>}
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground"><span className="inline-flex items-center gap-1.5"><ClipboardList className="h-3.5 w-3.5"/>CNES: {configReady?unitMeta.get(singleVisibleUnit.id)?.cnes||'Não informado':'Conferindo'}</span><span className="inline-flex items-center gap-1.5"><Phone className="h-3.5 w-3.5"/>{singleVisibleUnit.telefone||singleVisibleUnit.whatsapp||'Contato não informado'}</span></div>
+        </div>
+        <div className="flex flex-wrap gap-2"><Button variant="outline" className="gap-2" onClick={()=>setUnitProfile({id:singleVisibleUnit.id,scope:visibleScope})}><Eye className="h-4 w-4"/>Ver perfil</Button>{canWrite('can_edit',singleVisibleUnit.id)&&<Button disabled={saving} className="gap-2" onClick={()=>openEditUnit(singleVisibleUnit)}><Pencil className="h-4 w-4"/>Editar unidade</Button>}</div>
+      </section>}
       <section className="operational-metrics grid grid-cols-1 min-[380px]:grid-cols-2 sm:grid-cols-4 gap-2" aria-label="Indicadores da estrutura física">
         {[
-          {label:'Unidades cadastradas',value:summary.units,extra:summary.activeUnits+' ativa(s)',Icon:Building2,tone:'blue',active:section==='overview',action:()=>selectMetric('overview'),disabled:false},
+          {label:singleVisibleUnit?'Consultórios cadastrados':'Unidades cadastradas',value:singleVisibleUnit?summary.consultories:summary.units,extra:singleVisibleUnit?'Estrutura da unidade selecionada':summary.activeUnits+' ativa(s)',Icon:Building2,tone:'blue',active:singleVisibleUnit?section==='rooms'&&roomFilter==='consultorios':section==='overview',action:()=>singleVisibleUnit?selectMetric('rooms','consultorios'):selectMetric('overview'),disabled:!!singleVisibleUnit&&!configReady},
           {label:'Salas cadastradas',value:summary.rooms,extra:summary.activeRooms+' ativa(s)',Icon:DoorOpen,tone:'teal',active:section==='rooms'&&roomFilter==='todas',action:()=>selectMetric('rooms'),disabled:false},
           {label:'Aparelhos / exames',value:summary.devices,extra:'Classificação cadastrada',Icon:Activity,tone:'violet',active:section==='rooms'&&roomFilter==='aparelhos',action:()=>selectMetric('rooms','aparelhos'),disabled:!configReady},
           {label:'Unidades com vídeo',value:summary.videoUnits,extra:'Configuração local, não status da TV',Icon:Tv,tone:'slate',active:section==='video',action:()=>selectMetric('video'),disabled:!configReady}
         ].map(({label,value,extra,Icon,tone,active,action,disabled})=><button type="button" key={label} disabled={disabled||!directoryReady} onClick={action} aria-pressed={active} className={`clinical-premium p-3 flex items-center gap-2 text-left min-w-0 disabled:opacity-60 focus-visible:ring-2 focus-visible:ring-ring ${active?'ring-1 ring-primary/60':''}`}><span className={`clinical-dock-icon clinical-tone-${tone}`}><Icon className="w-4 h-4" aria-hidden="true"/></span><span className="flex-1 min-w-0"><strong className="block text-xl tabular-nums">{directoryReady?value??'—':'—'}</strong><span className="block text-xs font-medium">{label}</span><span className="block text-[11px] text-muted-foreground">{directoryReady?extra:'Consulta em atualização'}</span></span><ChevronRight className="w-4 h-4 shrink-0 text-muted-foreground"/></button>)}
       </section>
       <nav className="clinical-hub-tabs" aria-label="Seções de estrutura">
-        <Button type="button" variant="ghost" className="clinical-hub-tab gap-1.5 flex-1" aria-pressed={section==='overview'} onClick={()=>selectMetric('overview')}><Building2 className="w-4 h-4"/>Visão geral</Button>
-        <Button type="button" variant="ghost" className="clinical-hub-tab gap-1.5 flex-1" aria-pressed={section==='rooms'&&roomFilter!=='aparelhos'} onClick={()=>selectMetric('rooms')}><DoorOpen className="w-4 h-4"/>Salas</Button>
-        <Button type="button" variant="ghost" className="clinical-hub-tab gap-1.5 flex-1" aria-pressed={section==='rooms'&&roomFilter==='aparelhos'} disabled={!configReady} onClick={()=>selectMetric('rooms','aparelhos')}><Activity className="w-4 h-4"/>Aparelhos</Button>
-        <Button type="button" variant="ghost" className="clinical-hub-tab gap-1.5 flex-1" aria-pressed={section==='video'} disabled={!configReady} onClick={()=>selectMetric('video')}><Tv className="w-4 h-4"/>Unidades com vídeo</Button>
+        {!singleVisibleUnit&&<Button type="button" variant="ghost" className="clinical-hub-tab gap-1.5 flex-1" aria-pressed={section==='overview'} onClick={()=>selectMetric('overview')}><Building2 className="w-4 h-4"/>Visão geral</Button>}
+        <Button type="button" variant="ghost" className="clinical-hub-tab gap-1.5 flex-1" aria-pressed={singleVisibleUnit?section!=='video':section==='rooms'} onClick={()=>selectMetric('rooms')}><DoorOpen className="w-4 h-4"/>Salas e consultórios</Button>
+        {singleVisibleUnit&&canReadStaff&&<Button variant="ghost" className="clinical-hub-tab gap-1.5 flex-1" asChild><Link to={`/painel/funcionarios?unidade=${encodeURIComponent(singleVisibleUnit.id)}`}><Users className="w-4 h-4"/>Equipe</Link></Button>}
+        {singleVisibleUnit&&can('disponibilidade','can_view')&&<Button variant="ghost" className="clinical-hub-tab gap-1.5 flex-1" asChild><Link to={`/painel/disponibilidade?unidade=${encodeURIComponent(singleVisibleUnit.id)}`}><CalendarDays className="w-4 h-4"/>Horários</Link></Button>}
+        <Button type="button" variant="ghost" className="clinical-hub-tab gap-1.5 flex-1" aria-pressed={section==='video'} disabled={!configReady} onClick={()=>selectMetric('video')}><Tv className="w-4 h-4"/>Painel TV</Button>
       </nav>
 
       {/* Unidades: a single unit uses the full available width. */}
-      {directoryReady&&section!=='rooms'&&<section className="space-y-2" aria-label="Unidades cadastradas">
+      {directoryReady&&!singleVisibleUnit&&section!=='rooms'&&<section className="space-y-2" aria-label="Unidades cadastradas">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-semibold font-display flex items-center gap-2">{section==='video'?<Tv className="w-4 h-4 text-primary"/>:<Building2 className="w-4 h-4 text-primary"/>}{section==='video'?'Unidades com vídeo configurado':'Unidades'}</h2>
           <span className="text-xs text-muted-foreground">{section==='video'?(configReady?summary.videoUnits:'—'):summary.units} na seleção</span>
@@ -497,7 +511,8 @@ const UnidadesSalas: React.FC = () => {
 
       </section>}
 
-      {section==='video'&&configReady&&summary.videoUnits===0&&<Card><CardContent className="p-4 text-sm text-muted-foreground">Nenhuma unidade com vídeo configurado na seleção. Na visão geral, utilize a ação Vídeo para configurar.</CardContent></Card>}
+      {singleVisibleUnit&&section==='video'&&<section aria-label="Configurações do Painel TV" className="clinical-premium p-4 space-y-3"><div><h2 className="font-semibold flex items-center gap-2"><Tv className="h-5 w-5 text-primary"/>Painel TV</h2><p className="text-sm text-muted-foreground mt-1">{!configReady?'Conferindo configuração de vídeo.':unitMeta.get(singleVisibleUnit.id)?.videoConfigured?'Vídeo configurado para esta unidade.':'Nenhum vídeo configurado para esta unidade.'} A configuração não indica se a TV está ligada.</p></div><div className="flex flex-wrap gap-2"><Button variant="outline" onClick={()=>window.open(linkTV(singleVisibleUnit.id),'_blank','noopener,noreferrer')}><ExternalLink className="h-4 w-4 mr-2"/>Abrir Painel TV</Button><Button variant="outline" onClick={()=>copiarLink(singleVisibleUnit.id)}><Copy className="h-4 w-4 mr-2"/>Copiar link da TV</Button>{canWrite('can_edit',singleVisibleUnit.id)&&<Button disabled={saving} onClick={()=>abrirVideo(singleVisibleUnit.id,singleVisibleUnit.nome)}><Video className="h-4 w-4 mr-2"/>Configurar vídeos</Button>}</div></section>}
+      {!singleVisibleUnit&&section==='video'&&configReady&&summary.videoUnits===0&&<Card><CardContent className="p-4 text-sm text-muted-foreground">Nenhuma unidade com vídeo configurado na seleção. Na visão geral, utilize a ação Vídeo para configurar.</CardContent></Card>}
       {directoryReady&&section!=='video'&&<section className="space-y-3" aria-label="Salas e consultórios">
         {roomControls}
         {roomFilter!=='todas'&&!configReady?<p className="text-sm text-muted-foreground">Aguarde a confirmação das configurações de exames.</p>:filteredRooms.length===0?<Card><CardContent className="p-4 text-sm text-muted-foreground">Nenhuma sala encontrada para os filtros selecionados.</CardContent></Card>:roomLayout==='list'?<OperationalTable rows={filteredRooms} rowKey={room=>room.id} label="Salas e consultórios" columns={[
