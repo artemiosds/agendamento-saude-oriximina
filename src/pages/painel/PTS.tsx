@@ -1,3 +1,5 @@
+import PtsOverview, { PtsGoalSummary } from '@/components/pts/PtsOverview';
+import { readAllPtsPages, reviewState } from '@/lib/ptsOverview';
 import ProcedureCidPicker from "@/components/prontuario/ProcedureCidPicker";
 import { loadProcedureCidOptions, resolveManualProcedureCid, normalizeProcedureCid } from "@/lib/procedureCidSelection";
 import { instrumentoBadge } from '@/lib/sigtapInstruments';
@@ -153,8 +155,7 @@ const suggestReviewDate = (days: number = 30): string => {
 };
 
 const isOverdueReview = (pts: PTSRecord): boolean => {
-  if (!pts.data_proxima_revisao) return false;
-  return pts.data_proxima_revisao < new Date().toISOString().split('T')[0];
+  return reviewState(pts, todayLocalStr()) === 'overdue';
 };
 
 const prioridadeColor = (p: string): string => {
@@ -193,7 +194,8 @@ const PTS: React.FC = () => {
   // List state
   const [ptsList, setPtsList] = useState<PTSRecord[]>([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
+  const [listError, setListError] = useState(false);
+  const listRequest = useRef(0);
 
   // Dialog state
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -533,29 +535,29 @@ const PTS: React.FC = () => {
   };
 
   const loadPts = useCallback(async () => {
+    const request = ++listRequest.current;
     setLoading(true);
-    let query = supabase.from('pts').select('*').order('created_at', { ascending: false });
-    if (user?.usuario !== 'admin.sms' && user?.unidadeId) {
-      query = query.eq('unit_id', user.unidadeId);
+    setListError(false);
+    setPtsList([]);
+    try {
+      const data = await readAllPtsPages<PTSRecord>((from, to) => {
+        let query = supabase.from('pts').select('*').order('created_at', { ascending: false }).order('id');
+        if (user?.usuario !== 'admin.sms' && user?.unidadeId) query = query.eq('unit_id', user.unidadeId);
+        if (!isMaster && user?.role === 'profissional') query = query.eq('professional_id', user.id);
+        return query.range(from, to) as unknown as PromiseLike<{ data: PTSRecord[] | null; error: unknown }>;
+      });
+      if (request === listRequest.current) setPtsList(data);
+    } catch {
+      if (request === listRequest.current) setListError(true);
+    } finally {
+      if (request === listRequest.current) setLoading(false);
     }
-    if (!isMaster && user?.role === 'profissional') {
-      query = query.eq('professional_id', user.id);
-    }
-    const { data } = await query;
-    if (data) setPtsList(data as unknown as PTSRecord[]);
-    setLoading(false);
-  }, [isMaster, user]);
+  }, [isMaster, user?.id, user?.usuario, user?.unidadeId, user?.role]);
 
-  useEffect(() => { loadPts(); }, [loadPts]);
-
-  const filtered = useMemo(() => {
-    if (!search) return ptsList;
-    const q = search.toLowerCase();
-    return ptsList.filter(p => {
-      const pac = pacientes.find(px => px.id === p.patient_id);
-      return pac?.nome.toLowerCase().includes(q) || p.diagnostico_funcional.toLowerCase().includes(q);
-    });
-  }, [ptsList, search, pacientes]);
+  useEffect(() => {
+    void loadPts();
+    return () => { listRequest.current += 1; };
+  }, [loadPts]);
 
   const canEditPts = useCallback((pts: PTSRecord) => {
     if (isMaster) return true;
@@ -1333,19 +1335,15 @@ const PTS: React.FC = () => {
         <div className="flex-1 min-w-[9rem]">
           <p className="clinical-hub-eyebrow">Planejamento terapêutico assistencial</p>
           <h1 className="clinical-hub-name text-xl font-bold font-display">PTS — Projeto Terapêutico Singular</h1>
-          <p className="clinical-patient-sub text-xs mt-1">{loading ? 'Carregando projetos…' : ptsList.length.toLocaleString('pt-BR') + ' projeto(s) carregado(s)'}</p>
+          <p className="clinical-patient-sub text-xs mt-1">{loading ? 'Carregando projetos…' : listError ? 'Falha ao carregar projetos' : ptsList.length.toLocaleString('pt-BR') + ' projeto(s) carregado(s)'}</p>
         </div>
         <Button type="button" className="clinical-hub-new" onClick={openNewDialog}>
           <Plus className="w-4 h-4 mr-1" /> Novo PTS
         </Button>
       </header>
 
-      {/* Search */}
-      <div className="relative">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-        <Input placeholder="Buscar por paciente ou diagnóstico..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9" />
-      </div>
-
+      {listError ? <div role="alert" className="clinical-premium p-4 flex flex-wrap items-center gap-3 text-sm">Não foi possível carregar os PTS. Nenhum total parcial será exibido.<Button variant="outline" onClick={() => void loadPts()}>Tentar novamente</Button></div> : <PtsOverview key={`${user?.id}|${user?.unidadeId}|${user?.role}|${user?.usuario}`} records={ptsList} patients={pacientes} professionals={funcionarios} loading={loading}>
+        {(filtered, summaries) => <>
       {/* List */}
       {loading ? (
         <div className="flex justify-center py-12"><Loader2 className="w-6 h-6 animate-spin text-primary" /></div>
@@ -1387,6 +1385,7 @@ const PTS: React.FC = () => {
                         Próx. revisão: {new Date(pts.data_proxima_revisao + 'T12:00:00').toLocaleDateString('pt-BR')}
                       </p>
                     )}
+                    <PtsGoalSummary pts={pts} summary={summaries?.get(pts.id)} ready={!!summaries} />
                   </div>
                   <div className="flex gap-1 shrink-0">
                     {editable && (
@@ -1425,6 +1424,9 @@ const PTS: React.FC = () => {
           })}
         </div>
       )}
+
+        </>}
+      </PtsOverview>}
 
       {/* CREATE / EDIT DIALOG */}
       <Dialog open={dialogOpen} onOpenChange={v => { if (!v) { setDialogOpen(false); setEditingPts(null); } }}>
