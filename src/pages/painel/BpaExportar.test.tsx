@@ -55,8 +55,8 @@ it('50 atendimentos: preserva os 47 registros válidos no TXT e imprime os 50 co
  fireEvent.click(screen.getByRole('button',{name:'Imprimir Conferência'}));
  await waitFor(()=>expect(f.print).toHaveBeenCalledTimes(1));const doc=new DOMParser().parseFromString(f.print.mock.calls[0][0],'text/html');
  expect(doc.querySelectorAll('[data-bpa-record]')).toHaveLength(50);
- expect(doc.body.textContent).toContain('Total de Atendimentos Realizados: 50');
- expect(doc.body.textContent).toContain('Aptos no Arquivo TXT: 47');expect(doc.body.textContent).toContain('Fora do TXT: 3');
+ expect(doc.body.textContent).toContain('Atendimentos: 50');
+ expect(doc.body.textContent).not.toContain('Aptos no Arquivo TXT');expect(doc.body.textContent).toContain('Fora do TXT: 3');
  expect(doc.querySelectorAll('.bpa-pending, .bpa-observation')).toHaveLength(0);expect(doc.querySelector('tbody')?.textContent).not.toContain('[PENDÊNCIA:');
 });
 it('habilita a conferência mesmo quando todos os registros estão pendentes e nenhum TXT é gerado',async()=>{
@@ -64,7 +64,7 @@ it('habilita a conferência mesmo quando todos os registros estão pendentes e n
  fireEvent.click(screen.getByRole('button',{name:'Imprimir Conferência (para revisar pendências)'}));
  await waitFor(()=>expect(f.print).toHaveBeenCalledTimes(1));
  const doc=new DOMParser().parseFromString(f.print.mock.calls[0][0],'text/html');expect(doc.querySelectorAll('[data-bpa-record]')).toHaveLength(3);
- expect(doc.body.textContent).toContain('Aptos no Arquivo TXT: 0');
+ expect(doc.body.textContent).not.toContain('Aptos no Arquivo TXT');
 });
 
 it('preserva a exceção de CBO incompatível sem alterar os demais campos ou ampliar o TXT por padrão',async()=>{
