@@ -85,8 +85,7 @@ export function buildBpaConferenceGroups(rows: readonly BpaConferenceRow[], opti
     <colgroup><col style="width:5%"><col style="width:12%"><col style="width:17%"><col style="width:13%"><col style="width:43%"><col style="width:10%"></colgroup>
     <thead><tr><th colspan="6" class="bpa-patient">
       <div><strong>${escape(row.paciente_nome)}</strong> · Nasc.: <span class="bpa-nowrap">${escape(row.data_nascimento)}</span> · Sexo: ${escape(row.sexo)}</div>
-      <div>CNS: <span class="bpa-nowrap">${escape(row.paciente_cns)}</span> · CPF: <span class="bpa-nowrap">${escape(row.paciente_cpf)}</span></div>
-      <div>Endereço: ${escape([row.tipo_logradouro, row.logradouro].filter(Boolean).join(' '))}, <span class="bpa-nowrap">${escape(row.numero || '—')}</span> · Bairro: ${escape(row.bairro)}</div>
+      <div>CNS: <span class="bpa-nowrap">${escape(row.paciente_cns)}</span> · CPF: <span class="bpa-nowrap">${escape(row.paciente_cpf)}</span> · Endereço: ${escape([row.tipo_logradouro, row.logradouro].filter(Boolean).join(' '))}, <span class="bpa-nowrap">${escape(row.numero || '—')}</span> · Bairro: ${escape(row.bairro)}</div>
     </th></tr><tr><th>Nº</th><th>Atendimento</th><th>SIGTAP</th><th>${escape(cidHeader)}</th><th>Adicionais deste registro*</th><th>Conferido</th></tr></thead>
     <tbody>${entries.map(({ row: r }) => {
       const number = ++recordNumber;
@@ -96,14 +95,14 @@ export function buildBpaConferenceGroups(rows: readonly BpaConferenceRow[], opti
 }
 
 export const BPA_CONFERENCE_CSS = `
-  .bpa-group-table { width:100%; border-collapse:collapse; table-layout:fixed; margin:8px 0; font-family:Arial,sans-serif; }
+  .bpa-group-table { width:100%; border-collapse:collapse; table-layout:fixed; margin:4px 0; font-family:Arial,sans-serif; }
   .bpa-group-table thead { display:table-header-group; }
   .bpa-group-table tr { break-inside:avoid; page-break-inside:avoid; }
-  .bpa-group-table th, .bpa-group-table td { border:1px solid #bccbd5; padding:4px 5px; font-size:9.5pt; line-height:1.25; vertical-align:middle; text-align:center; color:#18394c; }
+  .bpa-group-table th, .bpa-group-table td { border:1px solid #bccbd5; padding:2px 4px; font-size:9pt; line-height:1.2; vertical-align:middle; text-align:center; color:#18394c; }
   .bpa-group-table thead th { background:#18394c; color:#fff; print-color-adjust:exact; -webkit-print-color-adjust:exact; }
-  .bpa-group-table .bpa-patient { background:#eaf0f4; color:#18394c; text-align:left; padding:6px 8px; font-size:9pt; }
-  .bpa-group-table .bpa-patient div { line-height:1.3; }
-  .bpa-group-table .bpa-patient strong { font-size:10pt; }
+  .bpa-group-table .bpa-patient { background:#eaf0f4; color:#18394c; text-align:left; padding:3px 6px; font-size:8.5pt; }
+  .bpa-group-table .bpa-patient div { line-height:1.2; overflow-wrap:break-word; }
+  .bpa-group-table .bpa-patient strong { font-size:9pt; }
   .bpa-group-table .bpa-additional { text-align:left; overflow-wrap:break-word; }
   .bpa-group-table .bpa-cid, .bpa-group-table .bpa-code { font-weight:700; }
   .bpa-group-table .bpa-nowrap { white-space:nowrap; overflow-wrap:normal; word-break:normal; hyphens:none; }
@@ -117,5 +116,5 @@ export const BPA_CONFERENCE_CSS = `
   .bpa-rejected-header { border-top:2px solid #7f1d1d; padding-top:7px; break-after:avoid; page-break-after:avoid; color:#7f1d1d; font-family:Arial,sans-serif; }
   .bpa-rejected-header h3 { margin:0 0 4px; font-size:11pt; }
   .bpa-rejected-header p { margin:0 0 6px; font-size:8.5pt; line-height:1.3; }
-  .bpa-print-legend { font:8.5pt/1.3 Arial,sans-serif; color:#334155; margin:6px 0; }
+  .bpa-print-legend { font:8pt/1.2 Arial,sans-serif; color:#334155; margin:3px 0; }
 `;

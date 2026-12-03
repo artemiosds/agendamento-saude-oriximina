@@ -3977,39 +3977,42 @@ const BpaExportar: React.FC = () => {
 <style>
   /* Sobrescreve o @page do shell institucional para paisagem */
   @page { size: A4 landscape; }
+  /* Ajustes exclusivos desta impressão: o shell dos demais documentos é preservado. */
+  .doc-header { padding-bottom:4px; margin-bottom:3px; }
+  .doc-header .logo-slot img { height:32px !important; max-height:32px !important; max-width:100px !important; width:auto !important; }
+  .doc-header .header-text { margin-top:2px; }
+  .doc-header h1 { font-size:11pt; }
+  .doc-header .subtitle { font-size:9pt; }
+  .doc-title-bar { font-size:11pt; margin:2px 0 3px; padding:3px 0; }
+  .doc-emit { margin-bottom:3px; }
   .bpa-meta {
-    margin: 0 0 10px;
-    padding: 6px 10px;
+    margin: 0 0 4px;
+    padding: 4px 6px;
     border: 1px solid #D6E2EC;
     background: #F2F6F9;
     border-radius: 4px;
-    font-size: 9pt;
-    line-height: 1.35;
+    font-size: 8.5pt;
+    line-height: 1.2;
     color: #1f2937;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 2px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 12px;
   }
   .bpa-meta b { color: #0c4a6e; }
-  .bpa-meta .full { grid-column: 1 / -1; }
+  .bpa-meta > div { width:calc(50% - 6px); min-width:0; overflow-wrap:break-word; }
+  .bpa-meta .full { width:100%; }
   ${BPA_CONFERENCE_CSS}
 </style>
 <div class="bpa-meta">
   <div><b>Unidade:</b> ${esc(ctx.unidade_nome)}</div>
-  <div><b>CNES:</b> ${esc(ctx.cnes || "—")}</div>
-  <div><b>Competência:</b> ${esc(ctx.competencia)}</div>
   <div><b>Profissional:</b> ${esc(ctx.profissional_nome)}</div>
-  <div><b>CNS:</b> ${esc(ctx.cns_prof || "—")}</div>
-  <div><b>CBO:</b> ${esc(ctx.cbo || "—")}</div>
-  <div class="full"><b>Bloco de atendimento:</b> ${esc(generatedBlockLabel.current)}</div>
-  <div><b>Total de Atendimentos Realizados:</b> ${audit.totalAtendimentos}</div>
-  <div><b>Total de linhas na conferência:</b> ${audit.totalRegistros}</div>
-  <div><b>Aptos no Arquivo TXT:</b> ${audit.aptosNoTxt}</div>
-  <div><b>Fora do TXT:</b> ${audit.comPendencias}</div>
-  <div><b>Responsável pela geração:</b> ${respo}</div>
-  <div class="full"><b>Gerado em:</b> ${new Date().toLocaleString("pt-BR")}</div>
+  <div><b>CNES:</b> ${esc(ctx.cnes || "—")} · <b>CNS:</b> ${esc(ctx.cns_prof || "—")}</div>
+  <div><b>CBO:</b> ${esc(ctx.cbo || "—")} · <b>Competência:</b> ${esc(ctx.competencia)}</div>
+  <div><b>Bloco de atendimento:</b> ${esc(generatedBlockLabel.current)}</div>
+  <div><b>Atendimentos:</b> ${audit.totalAtendimentos} · <b>Linhas:</b> ${audit.totalRegistros} · <b>Fora do TXT:</b> ${audit.comPendencias}</div>
+  <div class="full"><b>Responsável pela geração:</b> ${respo}</div>
 </div>
-<p class="bpa-print-legend">Cada atendimento pode conter mais de um procedimento. O arquivo TXT gerado contempla os procedimentos validados conforme o resumo acima.</p>
+<p class="bpa-print-legend">Cada atendimento pode conter mais de um procedimento. A conferência inclui todos os registros; o TXT segue a validação da exportação.</p>
 <p class="bpa-print-legend">* Adicionais: exibe outros diagnósticos (CIDs secundários) do paciente quando houver mais de um registrado. “Sem CID” indica campo em branco no atendimento de origem.</p>
 ${rowsHtml}`;
 
