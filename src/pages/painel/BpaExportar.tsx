@@ -750,7 +750,7 @@ const BpaExportar: React.FC = () => {
     procedimento_padrao: "0301010072",
     municipio_padrao: "150530",
     exportar_com_pendencias: false,
-    exportar_cbo_incompativel: false,
+    exportar_cbo_incompativel: true,
     incluir_agenda_sem_prontuario: false,
     // Filtros avançados (opcionais). Vazio/"todos" = comportamento atual.
     data_especifica: "",
@@ -1205,7 +1205,7 @@ const BpaExportar: React.FC = () => {
       procedimento_padrao: "0301010072",
       municipio_padrao: "150530",
       exportar_com_pendencias: false,
-      exportar_cbo_incompativel: false,
+      exportar_cbo_incompativel: true,
       incluir_agenda_sem_prontuario: false,
       data_especifica: "",
       turno: "todos",
@@ -4326,7 +4326,7 @@ ${rowsHtml}`;
                   Exportar com CBO incompatível com o procedimento
                 </label>
                 <p className="text-xs text-amber-900 dark:text-amber-200">
-                  Exceção manual apenas para CBO válido que não consta na relação SIGTAP do procedimento.
+                  Ativa por padrão para permitir a exportação com o CBO válido registrado, mesmo quando ele não consta na relação SIGTAP do procedimento.
                   O relatório identifica essas linhas, que podem ser rejeitadas pelo SIA/SUS. Idade, instrumento BPA-I,
                   CID e demais validações continuam obrigatórios.
                 </p>

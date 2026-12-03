@@ -1,7 +1,8 @@
 import React from 'react';
 import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
-const f=vi.hoisted(()=>({missing:3,total:50,cbo:'225125',missingSex:0,agenda:false,blobs:[] as Blob[],print:vi.fn(),toast:{error:vi.fn(),info:vi.fn(),success:vi.fn(),warning:vi.fn()},queries:[] as string[]}));
+import { readRegistro03Field } from '@/lib/bpaTxtLayout';
+const f=vi.hoisted(()=>({procedure:'0301010072',missing:3,total:50,cbo:'225125',missingSex:0,agenda:false,blobs:[] as Blob[],print:vi.fn(),toast:{error:vi.fn(),info:vi.fn(),success:vi.fn(),warning:vi.fn()},queries:[] as string[]}));
 vi.mock('@/contexts/AuthContext',()=>({useAuth:()=>({user:{id:'master',usuario:'admin.sms',role:'master',nome:'AUDITOR TESTE'}})}));
 vi.mock('@/contexts/PermissionsContext',()=>({usePermissions:()=>({can:()=>true,loading:false})}));
 vi.mock('@/components/bpa/BpaResolverSigtapModal',()=>({default:()=>null}));
@@ -11,7 +12,7 @@ vi.mock('sonner',()=>({toast:f.toast}));
 vi.mock('@/lib/bpaSigtapCatalog',async original=>{
  const actual=await original<typeof import('@/lib/bpaSigtapCatalog')>();
  return {...actual,loadBpaSigtapCatalog:async(comp:string)=>actual.parseBpaSigtapCatalog(comp,{
-  procedimentos:'0301010072'.padEnd(261)+'I'+''.padEnd(68)+comp,registros:`030101007202${comp}`,ocupacoes:`0301010072225125${comp}`,detalhes:'',cidDefinitions:'Z000'+'Exame medico geral'.padEnd(100),
+  procedimentos:f.procedure.padEnd(261)+'I'+''.padEnd(68)+comp,registros:`${f.procedure}02${comp}`,ocupacoes:`${f.procedure}225125${comp}`,detalhes:'',cidDefinitions:'Z000'+'Exame medico geral'.padEnd(100),
  })};
 });
 vi.mock('@/integrations/supabase/client',()=>({supabase:{rpc:async()=>({data:[{profissional_id:'prof1'}],error:null}),from:(table:string)=>{
@@ -24,7 +25,7 @@ vi.mock('@/integrations/supabase/client',()=>({supabase:{rpc:async()=>({data:[{p
    if(table==='unidades')rows=[{id:'u1',nome:'UNIDADE TESTE',ativo:true,custom_data:{cnes:'1234567',cnpj:'12345678000199'}}];
    if(table==='funcionarios')rows=[{id:'prof1',nome:'PROFISSIONAL TESTE',profissao:'Médico',cbo:f.cbo,cns:'700000000000005'}];
    if(table==='pacientes')rows=Array.from({length:f.total+(f.agenda?1:0)},(_,i)=>({id:i===f.total?'p-extra':`p${i}`,nome:`PACIENTE TESTE ${i}`,cns:(i===f.total||i<f.total-f.missing)?'700000000000005':'',cpf:'',data_nascimento:'1990-01-01',sexo:(i===f.total||i<f.total-f.missingSex)?'F':'',municipio:'150530',nacionalidade:'010',endereco:'Rua Teste',tipo_logradouro:'Rua',logradouro:'Teste',numero:'10',bairro:'CENTRO',cep:'68270000'}));
-   if(table==='prontuarios')rows=Array.from({length:f.total},(_,i)=>({id:`00000000-0000-4000-8000-${String(i+1).padStart(12,'0')}`,paciente_id:`p${i}`,paciente_nome:`PACIENTE TESTE ${i}`,profissional_id:'prof1',unidade_id:'u1',data_atendimento:'2026-11-23',status:'finalizado',hipotese:'Z000',custom_data:{procedimento_sigtap:'0301010072'}}));
+   if(table==='prontuarios')rows=Array.from({length:f.total},(_,i)=>({id:`00000000-0000-4000-8000-${String(i+1).padStart(12,'0')}`,paciente_id:`p${i}`,paciente_nome:`PACIENTE TESTE ${i}`,profissional_id:'prof1',unidade_id:'u1',data_atendimento:'2026-11-23',status:'finalizado',hipotese:'Z000',custom_data:{procedimento_sigtap:f.procedure}}));
    if(table==='agendamentos'&&f.agenda)rows=[{id:'ag-extra',paciente_id:'p-extra',paciente_nome:'PACIENTE EXTRA',profissional_id:'prof1',profissional_nome:'PROFISSIONAL TESTE',unidade_id:'u1',data:'2026-11-23',hora:'08:00',status:'concluido',custom_data:{}}];
    if(table==='logradouros_dne')rows=[{codigo:'081',descricao:'Rua'}];
    for(const [key,value] of filters)if(Array.isArray(value))rows=rows.filter(row=>value.includes(row[key]));
@@ -34,7 +35,7 @@ vi.mock('@/integrations/supabase/client',()=>({supabase:{rpc:async()=>({data:[{p
 }}}));
 import BpaExportar from './BpaExportar';
 beforeEach(()=>{
- vi.clearAllMocks();f.total=50;f.missing=3;f.cbo='225125';f.missingSex=0;f.agenda=false;f.blobs=[];f.queries=[];localStorage.clear();
+ vi.clearAllMocks();f.procedure='0301010072';f.total=50;f.missing=3;f.cbo='225125';f.missingSex=0;f.agenda=false;f.blobs=[];f.queries=[];localStorage.clear();
  vi.stubGlobal('requestAnimationFrame',(callback:FrameRequestCallback)=>{callback(0);return 1;});
  Element.prototype.scrollIntoView=vi.fn();
  vi.stubGlobal('URL',class extends URL {static createObjectURL(blob:Blob|MediaSource){f.blobs.push(blob as Blob);return 'blob:bpa-test';}static revokeObjectURL() {}});
@@ -67,10 +68,21 @@ it('habilita a conferência mesmo quando todos os registros estão pendentes e n
  expect(doc.body.textContent).not.toContain('Aptos no Arquivo TXT');
 });
 
-it('preserva a exceção de CBO incompatível sem alterar os demais campos ou ampliar o TXT por padrão',async()=>{
- f.total=3;f.missing=0;f.cbo='223605';
+it('exporta por padrão 0301010048 com CBO 225120 na competência 202611 sem substituir os códigos',async()=>{
+ f.total=3;f.missing=0;f.cbo='225120';f.procedure='0301010048';
+ await generate();
+ expect(f.blobs).toHaveLength(1);
+ const lines=(await txt()).split('\r\n').slice(1,-1);
+ expect(lines).toHaveLength(3);
+ for(const line of lines){expect(readRegistro03Field(line,'procedimento')).toBe('0301010048');expect(readRegistro03Field(line,'cbo')).toBe('225120');}
+ expect(screen.getByLabelText(/Exportar com CBO incompatível/)).toBeChecked();
+ fireEvent.click(screen.getAllByRole('button',{name:/Limpar [Ff]iltros/})[0]);
+ expect(screen.getByLabelText(/Exportar com CBO incompatível/)).toBeChecked();
+});
+it('permite optar pela verificação estrita do CBO antes de gerar',async()=>{
+ f.total=3;f.missing=0;f.cbo='225120';f.procedure='0301010048';
  await generate([/Exportar com CBO incompatível/]);
- expect(f.blobs).toHaveLength(1);expect((await txt()).split('\r\n').slice(1,-1)).toHaveLength(3);
+ expect(f.blobs).toHaveLength(0);
 });
 it('preserva a autorização de pendências não estruturais na opção existente',async()=>{
  f.total=3;f.missing=0;f.missingSex=1;
