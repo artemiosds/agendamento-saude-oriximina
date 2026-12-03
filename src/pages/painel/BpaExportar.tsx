@@ -925,7 +925,7 @@ const BpaExportar: React.FC = () => {
       codigosIbge: string[];
       inconsistencias: string[];
       producaoMultipla: string[];
-      cboExcecoesExportadas: string[];
+      cboDivergenciasExportadas: string[];
     } | null;
 
     error: string | null;
@@ -1313,7 +1313,7 @@ const BpaExportar: React.FC = () => {
       codigosIbge: [] as string[],
       inconsistencias: [] as string[],
       producaoMultipla: [] as string[],
-      cboExcecoesExportadas: [] as string[],
+      cboDivergenciasExportadas: [] as string[],
     };
     const municipiosSet = new Set<string>();
     const ibgeSet = new Set<string>();
@@ -1414,7 +1414,7 @@ const BpaExportar: React.FC = () => {
       const validacaoCtxBase = {
         competencia: formData.competencia,
         catalogoOficial,
-        permitirCboIncompativel: formData.exportar_cbo_incompativel,
+        permitirCboIncompativel: true,
         restricoes: (bpaConfigValue.sigtap_restricoes || {}) as Record<string, any>,
         permitidosPorCbo: (bpaConfigValue.sigtap_permitidos_por_cbo || {}) as Record<string, string[]>,
         bloqueadosPorCbo: (bpaConfigValue.sigtap_bloqueados_por_cbo || {}) as Record<string, string[]>,
@@ -2937,16 +2937,15 @@ const BpaExportar: React.FC = () => {
           }
 
           if (!codigoLogradouro && temEndereco) {
-            // Campo 200–202 é opcional no layout: sem correspondência segura no
-            // catálogo DNE o código fica em branco (nunca inventado), o texto é
-            // preservado e o atendimento NÃO é retido — apenas auditado.
+            // Não inventar código DNE. A linha permanece na conferência,
+            // mas fica fora do TXT até regularização do logradouro.
             stats.missingLogradouro++;
             const motivoDne = enderecoBpa.alerts.join(" ") || "Sem correspondência segura no catálogo DNE.";
-            warnings.push(`${ident}: ${motivoDne} Código DNE enviado em branco; atendimento mantido.`);
+            warnings.push(`${ident}: ${motivoDne} Linha mantida na conferência e fora do TXT até regularização do logradouro.`);
             resumoIntegridade.inconsistencias.push(`${ident}: ${motivoDne}`);
             details.missingLogradouro.push({
               ...itemDetail,
-              pendencia: "Código de Logradouro em branco (informativo)",
+              pendencia: "Código de Logradouro indeterminado",
               valor_atual: String(enderecoOriginal),
               motivo: motivoDne,
             });
@@ -3221,6 +3220,15 @@ const BpaExportar: React.FC = () => {
                 },
               });
 
+              // Impedimento cadastral por linha: não altera os dados nem impede
+              // a geração das demais linhas válidas. Não pode ser ignorado pela
+              // opção de exportar pendências não estruturais.
+              if (!codigoLogradouro && temEndereco) {
+                txtPrepared.errors.push("Código de logradouro indeterminado; regularize o endereço do paciente.");
+              } else if (!temEndereco) {
+                txtPrepared.errors.push("Logradouro/endereço ausente no cadastro do paciente.");
+              }
+
               const rowConf = {
                 txt_exportado: false,
                 pendencias: [...txtPrepared.errors],
@@ -3264,9 +3272,6 @@ const BpaExportar: React.FC = () => {
               if (conferenceEligible) {
                 confRows.push(rowConf);
                 conferenceCount++;
-                if (formData.exportar_cbo_incompativel && catalogoOficial.get(proc) && avaliarCboSigtap(catalogoOficial.get(proc)!, cbo) === "incompativel") {
-                  resumoIntegridade.cboExcecoesExportadas.push(`${nome_pac || ident} (${data_atend}): ${proc} / CBO ${cbo}`);
-                }
               }
               if (txtPrepared.errors.length) {
                 // Somente impedimentos restantes após aplicar as exceções autorizadas.
@@ -3295,6 +3300,9 @@ const BpaExportar: React.FC = () => {
                   continue;
                 }
                 errosEstruturais.push({ ...issue, paciente: ident, data: data_atend, linha: exportedCount + 2, procedimento: proc });
+              }
+              if (catalogoOficial.get(proc) && avaliarCboSigtap(catalogoOficial.get(proc)!, cbo) === "incompativel") {
+                resumoIntegridade.cboDivergenciasExportadas.push(`${nome_pac || ident} (${data_atend}): ${proc} / CBO ${cbo}`);
               }
               linhasProducao.push(l);
               rowConf.txt_exportado = true;
@@ -3462,8 +3470,6 @@ const BpaExportar: React.FC = () => {
         if (!meta.instrumentos.has("02")) auditErrors.push(`${label}: instrumento de registro incompatível com BPA-I — ${instrumentoRotulo([...meta.instrumentos])}. Confira o procedimento no Resolver SIGTAP.`);
         if (!/^\d{6}$/.test(cboLinha) || /^0+$/.test(cboLinha)) {
           auditErrors.push(`${label}: CBO ausente ou inválido`);
-        } else if (!formData.exportar_cbo_incompativel && avaliarCboSigtap(meta, cboLinha) === "incompativel") {
-          auditErrors.push(`${label}: CBO incompatível com o procedimento`);
         }
 
         const nasc = readRegistro03Field(line, "dataNascimento");
@@ -3876,7 +3882,7 @@ const BpaExportar: React.FC = () => {
         ["Data de geração", new Date().toLocaleString("pt-BR")],
         ["Total de linhas encontradas", results.totalFound],
         ["Válidas (exportadas)", results.exportedCount],
-        ["CBO exportado por exceção", results.resumo?.cboExcecoesExportadas.length || 0],
+        ["Divergências de CBO (avisos)", results.resumo?.cboDivergenciasExportadas.length || 0],
         ["Pendentes", results.pendRows.length],
         ["Fonte Prontuário", results.confRows.length],
         ["Fonte PTS", 0],
@@ -4311,27 +4317,13 @@ ${rowsHtml}`;
           </div></details>
 
           <details className="clinical-inset rounded-lg border group">
-            <summary className="flex items-center gap-2 p-3 cursor-pointer list-none [&::-webkit-details-marker]:hidden"><span className="clinical-dock-icon clinical-tone-slate"><ShieldAlert className="h-4 w-4" /></span><span className="flex-1 min-w-0"><strong className="block text-sm">Exceções de exportação</strong><span className="block text-xs text-muted-foreground">{[formData.exportar_cbo_incompativel, formData.exportar_com_pendencias, formData.incluir_agenda_sem_prontuario].filter(Boolean).length} opção(ões) ativa(s) · revise antes de gerar</span></span><ChevronDown className="h-4 w-4 shrink-0 group-open:rotate-180" /></summary>
+            <summary className="flex items-center gap-2 p-3 cursor-pointer list-none [&::-webkit-details-marker]:hidden"><span className="clinical-dock-icon clinical-tone-slate"><ShieldAlert className="h-4 w-4" /></span><span className="flex-1 min-w-0"><strong className="block text-sm">Exceções de exportação</strong><span className="block text-xs text-muted-foreground">{[formData.exportar_com_pendencias, formData.incluir_agenda_sem_prontuario].filter(Boolean).length} opção(ões) ativa(s) · revise antes de gerar</span></span><ChevronDown className="h-4 w-4 shrink-0 group-open:rotate-180" /></summary>
             <div className="flex flex-col gap-2 px-3 pb-3">
-            <div className="flex items-start gap-2 border border-amber-300 dark:border-amber-800 p-3 rounded-md bg-amber-50/60 dark:bg-amber-950/30">
-              <input
-                type="checkbox"
-                id="exportar_cbo_incompativel"
-                checked={formData.exportar_cbo_incompativel}
-                onChange={(e) => setFormData((prev) => ({ ...prev, exportar_cbo_incompativel: e.target.checked }))}
-                className="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"
-              />
-              <div className="grid gap-1.5 leading-none">
-                <label htmlFor="exportar_cbo_incompativel" className="text-sm font-medium leading-none">
-                  Exportar com CBO incompatível com o procedimento
-                </label>
-                <p className="text-xs text-amber-900 dark:text-amber-200">
-                  Ativa por padrão para permitir a exportação com o CBO válido registrado, mesmo quando ele não consta na relação SIGTAP do procedimento.
-                  O relatório identifica essas linhas, que podem ser rejeitadas pelo SIA/SUS. Idade, instrumento BPA-I,
-                  CID e demais validações continuam obrigatórios.
-                </p>
-              </div>
-            </div>
+            <p className="text-xs text-muted-foreground p-3 rounded-md bg-muted/40">
+              A produção BPA-I com CBO válido é gerada diretamente com os códigos registrados.
+              Divergências na relação CBO × procedimento são avisos de conferência e não exigem marcar opções.
+              CBO ausente ou inválido e os demais impedimentos continuam sendo verificados.
+            </p>
             <div className="flex items-start gap-2 border p-3 rounded-md bg-card">
               <input
                 type="checkbox"
@@ -5072,10 +5064,7 @@ ${rowsHtml}`;
                         Procedimento de outro instrumento de registro em folha individual (BPA-I): <b>{results.resumo.rejeitados.filter((r) => isInstrumentRejection(r.motivo)).length}</b>
                       </div>
                       <div>
-                        CBO incompatível: <b>{results.resumo.rejeitados.filter((r) => r.motivo.includes("CBO incompatível")).length}</b>
-                      </div>
-                      <div>
-                        CBO exportado por exceção: <b className="text-amber-700 dark:text-amber-300">{results.resumo.cboExcecoesExportadas.length}</b>
+                        Divergências de CBO (avisos): <b className="text-amber-700 dark:text-amber-300">{results.resumo.cboDivergenciasExportadas.length}</b>
                       </div>
                       <div>
                         CBO ausente/inválido: <b>{results.resumo.rejeitados.filter((r) => r.motivo.includes("CBO do profissional inválido ou ausente")).length}</b>
@@ -5094,13 +5083,13 @@ ${rowsHtml}`;
                       </div>
                     </div>
 
-                    {results.resumo.cboExcecoesExportadas.length > 0 && (
+                    {results.resumo.cboDivergenciasExportadas.length > 0 && (
                       <div className="pt-2 border-t text-xs space-y-1">
                         <div className="font-semibold text-amber-700 dark:text-amber-300">
-                          Linhas exportadas com exceção de CBO (sujeitas à rejeição pelo SIA/SUS):
+                          Divergências de CBO nas linhas exportadas (aviso para conferência):
                         </div>
                         <div className="max-h-32 overflow-auto space-y-0.5">
-                          {results.resumo.cboExcecoesExportadas.map((item, index) => (
+                          {results.resumo.cboDivergenciasExportadas.map((item, index) => (
                             <div key={index} className="text-muted-foreground">• {item}</div>
                           ))}
                         </div>

@@ -57,7 +57,7 @@ export interface BpaValidacaoContexto {
   codigosConhecidos?: Set<string>;
   /** Tabela oficial do mês, incluindo instrumento e ocupações vinculadas. */
   catalogoOficial?: BpaSigtapCatalog;
-  /** Exceção manual apenas para a relação CBO × procedimento no BPA-I. */
+  /** @deprecated Compatibilidade de chamadas antigas; divergência de CBO é sempre aviso. */
   permitirCboIncompativel?: boolean;
   /** codigo SIGTAP → CIDs vinculados (sigtap_procedimento_cids). */
   cidsVinculados?: Map<string, Set<string>>;
@@ -283,11 +283,10 @@ export function validarProcedimentoBpaI(
   }
   if (oficial && cbo.length === 6 && !/^0+$/.test(cbo) && avaliarCboSigtap(oficial, cbo) === "incompativel") {
     const motivo = `CBO incompatível com o procedimento: ${codigo}, CBO ${cbo}, competência ${competencia}`;
-    if (ctx.permitirCboIncompativel) {
-      avisos.push(`${motivo}. Exportação autorizada por opção manual; sujeita à rejeição pelo SIA/SUS`);
-    } else {
-      rejeicoes.push(motivo);
-    }
+    // Preserve os códigos reais. O confronto da relação CBO × procedimento
+    // informa a conferência, sem exigir intervenção do operador para exportar.
+    // Instrumento, vigência, CBO inválido e demais impedimentos são independentes.
+    avisos.push(`${motivo}. Códigos de origem preservados no TXT; confira a divergência antes de transmitir ao SIA/SUS`);
   }
   if (bloqueadoExplicito) {
     rejeicoes.push(`Procedimento ${codigo} bloqueado para o CBO ${cbo} na configuração do Master`);

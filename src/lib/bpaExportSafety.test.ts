@@ -27,23 +27,32 @@ describe("segurança da exportação BPA-I", () => {
     expect(isBpaAttendanceInCompetence("2026-08-31", comp, "2026-08-30")).toBe(false);
   });
 
-  it("preserva válido e rejeita separadamente instrumento, CBO e vigência", () => {
+  it("preserva produção com CBO válido e rejeita separadamente instrumento e vigência", () => {
     const result = validarListaProcedimentosBpaI([
       { codigo: "0301100039" }, { codigo: "0301100268" },
       { codigo: "0301010048" }, { codigo: "0301109999" },
     ], ctx);
-    expect(result.validos.map((item) => item.codigo)).toEqual(["0301100039"]);
-    expect(result.rejeitados).toHaveLength(3);
+    expect(result.validos.map((item) => item.codigo)).toEqual(["0301100039", "0301010048"]);
+    expect(result.validos[1].avisos.join(" ")).toContain("CBO incompatível");
+    expect(result.rejeitados).toHaveLength(2);
     expect(result.rejeitados[0].rejeicoes.join(" ")).toContain("Instrumento de registro incompatível");
-    expect(result.rejeitados[1].rejeicoes.join(" ")).toContain("CBO incompatível");
-    expect(result.rejeitados[2].rejeicoes.join(" ")).toContain("não vigente");
+    expect(result.rejeitados[1].rejeicoes.join(" ")).toContain("não vigente");
   });
 
-  it("libera somente a relação CBO por opção manual, preservando os demais bloqueios", () => {
+  it("trata divergência de CBO como aviso mesmo sem flag ou com flag antiga falsa", () => {
+    for (const permitirCboIncompativel of [undefined, false, true]) {
+      const result = validarListaProcedimentosBpaI([{ codigo: "0301010048" }], { ...ctx, cbo: "225120", permitirCboIncompativel });
+      expect(result.rejeitados).toHaveLength(0);
+      expect(result.validos[0].avisos.join(" ")).toContain("Códigos de origem preservados");
+      expect(result.validos[0].avisos.join(" ")).not.toContain("opção manual");
+    }
+  });
+
+  it("preserva os demais bloqueios independentemente da flag antiga de CBO", () => {
     const contextoExcecao = { ...ctx, permitirCboIncompativel: true };
     const cboIncompativel = validarListaProcedimentosBpaI([{ codigo: "0301010048" }], contextoExcecao);
     expect(cboIncompativel.validos).toHaveLength(1);
-    expect(cboIncompativel.validos[0].avisos.join(" ")).toContain("Exportação autorizada por opção manual");
+    expect(cboIncompativel.validos[0].avisos.join(" ")).toContain("Códigos de origem preservados");
 
     const instrumento = validarListaProcedimentosBpaI([{ codigo: "0301100268" }], contextoExcecao);
     expect(instrumento.rejeitados[0].rejeicoes.join(" ")).toContain("Instrumento de registro incompatível");
@@ -71,7 +80,7 @@ describe("segurança da exportação BPA-I", () => {
   });
 
   it("mantém CBO ausente fora do TXT sem classificá-lo como incompatibilidade SIGTAP", () => {
-    for (const cbo of ["", "000000"]) {
+    for (const cbo of ["", "000000", "22512", "2251200"]) {
       const result = validarListaProcedimentosBpaI([{ codigo: "0301100039" }], { ...ctx, cbo });
       expect(result.validos).toHaveLength(0);
       expect(result.rejeitados).toHaveLength(1);
