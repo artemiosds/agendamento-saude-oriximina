@@ -69,7 +69,16 @@ const Faltosos: React.FC = () => {
     setLoading(true);
     setLoadError(false);
     try {
-      const { data, error } = await supabase.from("paciente_profissional_status").select(`
+      const pageSize = 1000;
+      let from = 0;
+      const allData: Array<{
+        paciente_id: string; profissional_id: string; total_faltas: number;
+        status_falta: string; ultima_falta: string | null;
+        pacientes: { nome: string; is_tfd: boolean; possui_ordem_judicial: boolean; motivo_excecao_bloqueio: string | null; unidade_id: string | null } | null;
+        funcionarios: { nome: string } | null;
+      }> = [];
+      while (true) {
+        const { data, error } = await supabase.from("paciente_profissional_status").select(`
           paciente_id,
           profissional_id,
           total_faltas,
@@ -81,14 +90,22 @@ const Faltosos: React.FC = () => {
           funcionarios:profissional_id (
             nome
           )
-        `);
-
-      if (error) throw error;
+        `)
+          .order("total_faltas", { ascending: false })
+          .order("paciente_id", { ascending: true })
+          .order("profissional_id", { ascending: true })
+          .range(from, from + pageSize - 1);
+        if (error) throw error;
+        if (!data?.length) break;
+        allData.push(...data);
+        if (data.length < pageSize) break;
+        from += pageSize;
+      }
 
       const userUnit = user?.unidadeId;
       const isolar = !!userUnit && user?.usuario !== "admin.sms";
 
-      let rows: Linha[] = (data || []).map((item: any) => ({
+      let rows: Linha[] = allData.map((item) => ({
         id: `${item.paciente_id}|${item.profissional_id}`,
         paciente_id: item.paciente_id,
         paciente_nome: item.pacientes?.nome || "Paciente não encontrado",
