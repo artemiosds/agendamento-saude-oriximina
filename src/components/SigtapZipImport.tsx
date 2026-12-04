@@ -14,6 +14,7 @@ import {
 import { supabase } from '@/integrations/supabase/client';
 import {validCompetencia,confirmKeys} from '@/lib/adminIntegrations';
 import {procedureService} from '@/services/procedureService';
+import { fetchTablesListing } from '@/lib/bpaSigtapCatalog';
 import { toast } from 'sonner';
 
 // Mapeamento grupo+subgrupo SIGTAP → especialidade interna
@@ -64,7 +65,6 @@ const SPECIALTY_OPTIONS = [
 ];
 
 const GITHUB_REPO = 'RenatoKR/SIGTAP';
-const GITHUB_API_BASE = `https://api.github.com/repos/${GITHUB_REPO}/contents/tabelas`;
 
 interface GitHubFile {
   name: string;
@@ -143,9 +143,7 @@ const SigtapZipImport: React.FC = () => {
     (async () => {
       setLoadingGithub(true);
       try {
-        const resp = await fetch(GITHUB_API_BASE);
-        if (!resp.ok) throw new Error(`GitHub HTTP ${resp.status}`);
-        const data: any[] = await resp.json();
+        const data = await fetchTablesListing();
         const files: GitHubFile[] = data
           .filter((f: any) => /TabelaUnificada_(\d{6})/.test(f.name) && f.name.endsWith('.zip'))
           .map((f: any) => {
@@ -154,7 +152,7 @@ const SigtapZipImport: React.FC = () => {
             return {
               name: f.name,
               download_url: f.download_url,
-              size: f.size,
+              size: f.size || 0,
               competencia: comp,
               label: competenciaLabel(comp),
             };
@@ -587,7 +585,7 @@ const SigtapZipImport: React.FC = () => {
                     <SelectContent>
                       {githubFiles.map(f => (
                         <SelectItem key={f.competencia} value={f.competencia}>
-                          {f.label} <span className="text-xs text-muted-foreground ml-2">({(f.size / 1024 / 1024).toFixed(1)} MB)</span>
+                          {f.label} {f.size > 0 && <span className="text-xs text-muted-foreground ml-2">({(f.size / 1024 / 1024).toFixed(1)} MB)</span>}
                         </SelectItem>
                       ))}
                     </SelectContent>

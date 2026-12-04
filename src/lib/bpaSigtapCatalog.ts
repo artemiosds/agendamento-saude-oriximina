@@ -36,7 +36,7 @@ const GITHUB_TABLES = "https://api.github.com/repos/RenatoKR/SIGTAP/contents/tab
 const LISTING_CACHE_KEY = 'sigtap_tables_listing_v1';
 const LISTING_CACHE_TTL = 24 * 60 * 60 * 1000;
 const LISTING_RETRY_TTL = 5 * 60 * 1000;
-type TablesListing = Array<{ name: string; download_url: string }>;
+type TablesListing = Array<{ name: string; download_url: string; size?: number }>;
 interface StoredListing { timestamp: number; listing: TablesListing; retryAfter?: number }
 let listingMemory: StoredListing | undefined;
 let listingPending: Promise<TablesListing> | undefined;
@@ -84,18 +84,28 @@ export function fetchTablesListing(): Promise<TablesListing> {
       if (value && Number.isFinite(value.timestamp) && validListing(value.listing)) listingMemory = value;
     } catch { /* unavailable, full or corrupt storage */ }
   }
-  const previous = listingMemory;
-  const now = Date.now();
-  if (previous && previous.timestamp <= now && (previous.retryAfter
-    ? previous.retryAfter > now
-    : now - previous.timestamp < LISTING_CACHE_TTL)) return Promise.resolve(previous.listing);
+  let previous = listingMemory;
+  const fresh = (value?: StoredListing) => value && value.timestamp <= Date.now() && (value.retryAfter
+    ? value.retryAfter > Date.now()
+    : Date.now() - value.timestamp < LISTING_CACHE_TTL);
+  if (fresh(previous)) return Promise.resolve(previous!.listing);
   if (listingPending) return listingPending;
-  const remember = (value: StoredListing) => {
+  const remember = async (value: StoredListing) => {
     listingMemory = value;
     try { localStorage.setItem(LISTING_CACHE_KEY, JSON.stringify(value)); } catch { /* memory still works */ }
+    // Workers cannot use localStorage. Share public metadata through the
+    // existing browser cache store as well, without a new store or schema.
+    await catalogStorage('readwrite', LISTING_CACHE_KEY, value);
     return value.listing;
   };
   listingPending = (async () => {
+    if (!previous) {
+      const stored = await catalogStorage('readonly', LISTING_CACHE_KEY) as StoredListing | undefined;
+      if (stored && Number.isFinite(stored.timestamp) && validListing(stored.listing)) {
+        previous = listingMemory = stored;
+        if (fresh(stored)) return stored.listing;
+      }
+    }
     try {
       const listing: unknown = await fetchSigtap(GITHUB_TABLES, response => response.json(), 4000);
       if (!validListing(listing)) throw new Error('Listagem SIGTAP vazia ou inválida.');
@@ -130,7 +140,7 @@ interface StoredCatalog {
 
 /** Bounded, best-effort IndexedDB access: private mode/quota/blocked upgrades
  * never prevent a fresh download or change SIGTAP validation. */
-function catalogStorage(mode: IDBTransactionMode, key: string, value?: StoredCatalog): Promise<unknown> {
+function catalogStorage(mode: IDBTransactionMode, key: string, value?: StoredCatalog | StoredListing): Promise<unknown> {
   return new Promise(resolve => {
     let db: IDBDatabase | undefined;
     let transaction: IDBTransaction | undefined;
@@ -378,7 +388,16 @@ export function loadBpaSigtapCatalog(competencia: string): Promise<BpaSigtapCata
     const competenciaUsada = candidatos[0]?.comp || "";
     if (!selected?.download_url) throw new Error(`Nenhuma tabela SIGTAP disponível até ${competencia}`);
 
-    const zipBytes = await fetchSigtap(selected.download_url, response => response.arrayBuffer(), 10000);
+    let zipBytes: ArrayBuffer;
+    try {
+      zipBytes = await fetchSigtap(selected.download_url, response => response.arrayBuffer(), 10000);
+    } catch (error) {
+      // The API may return an unavailable mirror. Retry the same archive on
+      // the verified raw path; do not retry the identical failing URL twice.
+      const rawUrl = `https://raw.githubusercontent.com/RenatoKR/SIGTAP/main/tabelas/${selected.name}`;
+      if (selected.download_url === rawUrl) throw error;
+      zipBytes = await fetchSigtap(rawUrl, response => response.arrayBuffer(), 10000);
+    }
     const { default: JSZip } = await import("jszip");
     const zip = await JSZip.loadAsync(zipBytes);
 

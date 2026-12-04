@@ -50,7 +50,7 @@ describe('SIGTAP: cache persistente por competência',()=>{
  it('baixa uma vez e restaura Map, Sets, CID, competência e exceção indígena depois de recarregar o módulo',async()=>{
   const first=await import('./bpaSigtapCatalog');
   const catalog=await first.loadBpaSigtapCatalog('202611');
-  expect(fetchMock).toHaveBeenCalledTimes(2);expect(db.values.size).toBe(1);
+  expect(fetchMock).toHaveBeenCalledTimes(2);expect(db.values.has('202611')).toBe(true);
   expect(await first.loadBpaSigtapCatalog('202611')).toBe(catalog);
   expect(fetchMock).toHaveBeenCalledTimes(2);
   vi.resetModules();fetchMock.mockClear();
@@ -99,6 +99,36 @@ describe('SIGTAP: cache persistente por competência',()=>{
 });
 
 describe('Listagem SIGTAP resiliente ao HTTP 403',()=>{
+ it('reutiliza a listagem persistente no worker sem localStorage',async()=>{
+  let api=await import('./bpaSigtapCatalog');
+  const listing=await api.fetchTablesListing();
+  expect(db.values.has('sigtap_tables_listing_v1')).toBe(true);
+  vi.stubGlobal('localStorage',undefined);vi.resetModules();fetchMock.mockClear();
+  api=await import('./bpaSigtapCatalog');
+  expect(await api.fetchTablesListing()).toEqual(listing);
+  expect(fetchMock).not.toHaveBeenCalled();
+ });
+ it.each(['403','network'])('tenta o endereço raw do mesmo ZIP quando o download inicial falha: %s',async failure=>{
+  const bytes=await archive('202611');
+  fetchMock.mockImplementation(async(url:unknown)=>{
+   const address=String(url);
+   if(address.includes('api.github.com')) return {ok:true,json:async()=>[{name:'TabelaUnificada_202611_v2611051737.zip',download_url:'https://example.test/unavailable.zip'}]};
+   if(address.includes('example.test')) {
+    if(failure==='network') throw new Error('network');
+    return {ok:false,status:403};
+   }
+   return {ok:true,arrayBuffer:async()=>bytes};
+  });
+  const api=await import('./bpaSigtapCatalog');
+  const catalog=await api.loadBpaSigtapCatalog('202611');
+  expect(catalog.get('0301010048')?.cids.has('Z000')).toBe(true);
+  expect(api.getCompetenciaReferenciaCatalogo(catalog)).toBe('202611');
+  expect(fetchMock.mock.calls.map(call=>call[0])).toEqual([
+   'https://api.github.com/repos/RenatoKR/SIGTAP/contents/tabelas',
+   'https://example.test/unavailable.zip',
+   'https://raw.githubusercontent.com/RenatoKR/SIGTAP/main/tabelas/TabelaUnificada_202611_v2611051737.zip',
+  ]);
+ });
  it('compartilha a listagem entre competências concorrentes e recarregamentos por 24h',async()=>{
   let api=await import('./bpaSigtapCatalog');
   const [a,b]=await Promise.all([api.fetchTablesListing(),api.fetchTablesListing()]);
