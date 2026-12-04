@@ -6,7 +6,7 @@ import { startClinicalAttendance } from '@/services/clinicalAttendance';
 import { examesAgendados } from '@/lib/agendamentoSigtap';
 import { useProgressiveResults } from "@/hooks/useProgressiveResults";
 import ProcedureCidPicker from "@/components/prontuario/ProcedureCidPicker";
-import { loadProcedureCidOptions, partitionProcedureCids, normalizeProcedureCid, resolveManualProcedureCid } from "@/lib/procedureCidSelection";
+import { loadProcedureCidOptions, partitionProcedureCids, copyPreviousProcedureCids, resolveClinicalProcedureCid } from "@/lib/procedureCidSelection";
 import AutosaveBadge, { createAutosaveIndicator } from '@/components/prontuario/AutosaveBadge';
 import { useBufferedClinicalText } from '@/hooks/useBufferedClinicalText';
 import { canCloseClinicalDraft, clinicalDraftKey, clinicalDraftContextId, attachClinicalDraftRecord, matchesClinicalDraftContext, findClinicalDraft, listClinicalDraftKeys, storeClinicalDraft, readClinicalDraft, clearClinicalDraft } from '@/lib/clinicalDraftRecovery';
@@ -733,23 +733,16 @@ const ProntuarioPage: React.FC = () => {
     }
     const scope = cidSelectionEpochRef.current;
     try {
-      const options = await loadProcedureCidOptions(targetProc, cidCompetencia);
+      const resolved = await resolveClinicalProcedureCid(targetProc, cidCompetencia, cid.codigo);
       if (scope !== cidSelectionEpochRef.current || cidTargetRef.current !== targetProc || !selectedProcIdsRef.current.includes(targetProc)) return;
-      const code = normalizeProcedureCid(cid.codigo);
-      if (!options.length) {
-        await resolveManualProcedureCid(targetProc, cidCompetencia, code);
-        if (scope !== cidSelectionEpochRef.current || cidTargetRef.current !== targetProc || !selectedProcIdsRef.current.includes(targetProc)) return;
-      } else if (!options.some(item => item.codigo === code)) {
-        toast.warning(`CID ${code} não relacionado ao procedimento ${targetProc} na competência ${cidCompetencia}. Registre o diagnóstico clínico no campo próprio.`);
-        return;
-      }
-      setCidsByProc(m => ({ ...m, [`${cidCompetencia}:${targetProc}`]: options }));
+      const code = resolved.codigo;
       setSelectedCidsByProc(m => ({ ...m, [targetProc]: Array.from(new Set([...(m[targetProc] || []), code])) }));
       setUnifiedQuery("");
       setUnifiedOpen(false);
       toast.success(`CID ${code} vinculado ao procedimento selecionado.`);
-    } catch {
-      toast.error("Não foi possível conferir o vínculo CID × procedimento. Nenhum CID foi acrescentado. Tente novamente.");
+      if (resolved.compatibilityPending) toast.warning('CID clínico incluído. Compatibilidade SIGTAP pendente; revise antes de faturar.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Não foi possível conferir o CID. Os CIDs já registrados foram preservados.');
     }
   }, [expandedProcId, selectedProcIds, cidCompetencia]);
 
@@ -1985,21 +1978,13 @@ const ProntuarioPage: React.FC = () => {
     const novos = ultimoAtendProcs.itens.filter((i) => !selectedProcIds.includes(i.id));
     if (novos.length === 0) { toast.info("Os procedimentos do último atendimento já estão marcados."); return; }
     const scope = cidSelectionEpochRef.current;
-    let verified: Array<{ id: string; accepted: string[]; rejected: string[] }>;
-    try {
-      verified = await Promise.all(novos.map(async item => ({
-        id: item.id,
-        ...(/^\d{10}$/.test(item.id)
-          ? partitionProcedureCids(item.cids, await loadProcedureCidOptions(item.id, cidCompetencia))
-          : { accepted: [...item.cids], rejected: [] }),
-      })));
-    } catch {
-      toast.error("Não foi possível conferir os CIDs anteriores. Nenhum procedimento foi repetido. Tente novamente.");
-      return;
-    }
+    const verified = await Promise.all(novos.map(item => copyPreviousProcedureCids(item.id, item.cids, cidCompetencia)));
     if (scope !== cidSelectionEpochRef.current) return;
     const currentIds = new Set(selectedProcIdsRef.current);
     const additions = novos.filter(item => !currentIds.has(item.id));
+    if (!additions.length) return;
+    // Protect rapid repeat clicks while the first lookup was pending.
+    selectedProcIdsRef.current = [...currentIds, ...additions.map(item => item.id)];
     const acceptedById = new Map(verified.map(item => [item.id, item.accepted]));
     const rejected = verified.filter(item => item.rejected.length);
     if (rejected.length) toast.warning(`CIDs não copiados por falta de vínculo nesta competência: ${rejected.map(item => `${item.id}: ${item.rejected.join(', ')}`).join('; ')}. Os prontuários de origem foram preservados.`);
@@ -2016,6 +2001,9 @@ const ProntuarioPage: React.FC = () => {
     });
     additions.forEach((i) => loadCidsForProc(i.id));
     toast.success(`${additions.length} procedimento(s) do atendimento de ${ultimoAtendProcs.data} adicionados. Revise antes de salvar.`);
+    if (verified.some(item => item.compatibilityPending && additions.some(addition => addition.id === item.id))) {
+      toast.warning('Os CIDs anteriores foram copiados. Compatibilidade SIGTAP pendente; revise antes de faturar.');
+    }
   };
 
 
@@ -5494,11 +5482,12 @@ const ProntuarioPage: React.FC = () => {
                                 error={cidErrorsByProc[cidKey]}
                                 onAddManual={async typedCode => {
                                   const scope = cidSelectionEpochRef.current;
-                                  const cid = await resolveManualProcedureCid(proc.id, cidCompetencia, typedCode);
+                                  const cid = await resolveClinicalProcedureCid(proc.id, cidCompetencia, typedCode);
                                   if (scope !== cidSelectionEpochRef.current) return;
                                   setSelectedCidsByProc(m => ({ ...m, [proc.id]: Array.from(new Set([...(m[proc.id] || []), cid.codigo])) }));
                                   setSelectedProcIds(prev => Array.from(new Set([...prev, proc.id])));
                                   setProcDetails(prev => ({ ...prev, [proc.id]: prev[proc.id] || { quantidade: 1, observacao: "" } }));
+                                  if (cid.compatibilityPending) toast.warning('CID clínico incluído. Compatibilidade SIGTAP pendente; revise antes de faturar.');
                                 }}
                                 onChange={codes => {
                                   setSelectedCidsByProc(m => ({ ...m, [proc.id]: codes }));

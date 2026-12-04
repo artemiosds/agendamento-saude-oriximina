@@ -44,7 +44,7 @@ async function network(comp='202611') {
   : {ok:true,arrayBuffer:async()=>bytes});
  vi.stubGlobal('fetch',fetchMock);
 }
-beforeEach(async()=>{vi.resetModules();db=indexedDbFixture();vi.stubGlobal('indexedDB',{open:db.open});await network();});
+beforeEach(async()=>{vi.resetModules();localStorage.clear();db=indexedDbFixture();vi.stubGlobal('indexedDB',{open:db.open});await network();});
 afterEach(()=>{vi.unstubAllGlobals();vi.restoreAllMocks();});
 describe('SIGTAP: cache persistente por competência',()=>{
  it('baixa uma vez e restaura Map, Sets, CID, competência e exceção indígena depois de recarregar o módulo',async()=>{
@@ -70,11 +70,13 @@ describe('SIGTAP: cache persistente por competência',()=>{
   expect(a).toBe(b);expect(fetchMock).toHaveBeenCalledTimes(2);
   await api.loadBpaSigtapCatalog('202612');
   expect(db.values.get('202612').reference).toBe('202611');
-  expect(fetchMock).toHaveBeenCalledTimes(4);
+  expect(fetchMock).toHaveBeenCalledTimes(3);
  });
  it('atualiza referência anterior após o prazo, sem congelar a competência futura no cache',async()=>{
   let api=await import('./bpaSigtapCatalog');await api.loadBpaSigtapCatalog('202612');
   db.values.get('202612').expires=Date.now()-1;
+  const listing=JSON.parse(localStorage.getItem('sigtap_tables_listing_v1')!);listing.timestamp=1;
+  localStorage.setItem('sigtap_tables_listing_v1',JSON.stringify(listing));
   vi.resetModules();await network('202612');api=await import('./bpaSigtapCatalog');
   const catalog=await api.loadBpaSigtapCatalog('202612');
   expect(api.getCompetenciaReferenciaCatalogo(catalog)).toBe('202612');
@@ -85,12 +87,65 @@ describe('SIGTAP: cache persistente por competência',()=>{
   db.values.get('202611')[field]=field==='version'?999:field==='catalog'?{}:'202612';
   vi.resetModules();fetchMock.mockClear();api=await import('./bpaSigtapCatalog');
   expect((await api.loadBpaSigtapCatalog('202611')).size).toBe(1);
-  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
  });
  it('continua sem IndexedDB e permite nova tentativa após falha de rede',async()=>{
   vi.stubGlobal('indexedDB',{open:()=>{throw new Error('SecurityError');}});
-  const api=await import('./bpaSigtapCatalog');fetchMock.mockRejectedValueOnce(new Error('offline'));
+  const api=await import('./bpaSigtapCatalog');fetchMock.mockRejectedValue(new Error('offline'));
   await expect(api.loadBpaSigtapCatalog('202611')).rejects.toThrow('offline');
+  await network();
   expect((await api.loadBpaSigtapCatalog('202611')).size).toBe(1);
+ });
+});
+
+describe('Listagem SIGTAP resiliente ao HTTP 403',()=>{
+ it('compartilha a listagem entre competências concorrentes e recarregamentos por 24h',async()=>{
+  let api=await import('./bpaSigtapCatalog');
+  const [a,b]=await Promise.all([api.fetchTablesListing(),api.fetchTablesListing()]);
+  expect(a).toEqual(b);expect(fetchMock).toHaveBeenCalledTimes(1);
+  vi.resetModules();api=await import('./bpaSigtapCatalog');
+  expect(await api.fetchTablesListing()).toEqual(a);expect(fetchMock).toHaveBeenCalledTimes(1);
+ });
+ it('mantém listagem expirada e aplica cooldown persistente ao receber 403',async()=>{
+  const previous=[{name:'TabelaUnificada_202612_v99.zip',download_url:'https://example.test/known.zip'}];
+  localStorage.setItem('sigtap_tables_listing_v1',JSON.stringify({timestamp:Date.now()-25*60*60*1000,listing:previous}));
+  fetchMock.mockResolvedValue({ok:false,status:403});
+  let api=await import('./bpaSigtapCatalog');
+  expect(await api.fetchTablesListing()).toEqual(expect.arrayContaining(previous));
+  vi.resetModules();api=await import('./bpaSigtapCatalog');
+  expect(await api.fetchTablesListing()).toEqual(expect.arrayContaining(previous));
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  const stored=JSON.parse(localStorage.getItem('sigtap_tables_listing_v1')!);
+  stored.retryAfter=Date.now()-1;localStorage.setItem('sigtap_tables_listing_v1',JSON.stringify(stored));
+  vi.resetModules();api=await import('./bpaSigtapCatalog');await api.fetchTablesListing();
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+ });
+ it('usa ZIP real em main após 403, sem aceitar competência futura como a pedida',async()=>{
+  const bytes=await archive('202611');
+  fetchMock.mockImplementation(async(url:unknown)=>String(url).includes('api.github.com')
+   ? {ok:false,status:403} : {ok:true,arrayBuffer:async()=>bytes});
+  const api=await import('./bpaSigtapCatalog');
+  const catalog=await api.loadBpaSigtapCatalog('202612');
+  expect(api.getCompetenciaReferenciaCatalogo(catalog)).toBe('202611');
+  expect(fetchMock.mock.calls[1][0]).toBe('https://raw.githubusercontent.com/RenatoKR/SIGTAP/main/tabelas/TabelaUnificada_202611_v2611051737.zip');
+  await expect(api.loadBpaSigtapCatalog('202605')).rejects.toThrow('Nenhuma tabela');
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+ });
+ it('ignora JSON corrompido e continua em memória quando storage é bloqueado',async()=>{
+  localStorage.setItem('sigtap_tables_listing_v1','{bad');
+  vi.spyOn(Storage.prototype,'setItem').mockImplementation(()=>{throw new Error('quota');});
+  const api=await import('./bpaSigtapCatalog');
+  expect(await api.fetchTablesListing()).toHaveLength(1);
+  await api.fetchTablesListing();expect(fetchMock).toHaveBeenCalledTimes(1);
+ });
+ it('limita espera por proxy travado e reaproveita downloads diretos no modo offline',async()=>{
+  vi.useFakeTimers();
+  try {
+   fetchMock.mockImplementation(()=>new Promise(()=>{}));
+   const api=await import('./bpaSigtapCatalog');const pending=api.fetchTablesListing();
+   await vi.advanceTimersByTimeAsync(4000);
+   expect(await pending).toEqual(expect.arrayContaining([{name:'TabelaUnificada_202611_v2611051737.zip',download_url:'https://raw.githubusercontent.com/RenatoKR/SIGTAP/main/tabelas/TabelaUnificada_202611_v2611051737.zip'}]));
+   await api.fetchTablesListing();expect(fetchMock).toHaveBeenCalledTimes(1);
+  } finally {vi.useRealTimers();}
  });
 });

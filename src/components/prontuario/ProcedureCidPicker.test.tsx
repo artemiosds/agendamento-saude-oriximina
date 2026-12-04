@@ -48,16 +48,26 @@ describe('Busca restrita de CID no procedimento', () => {
 
 
 describe('campo manual condicionado ao catálogo', () => {
- it('exibe a inclusão manual apenas para lista confirmada vazia', () => {
+ it('permite inclusão manual na indisponibilidade, mantendo a lista restritiva quando disponível', () => {
   const manual=vi.fn();const props={selected:[],onChange:vi.fn(),onAddManual:manual};
   const {rerender}=render(<ProcedureCidPicker {...props} options={options} />);
   expect(screen.queryByText('Adicionar CID informado')).not.toBeInTheDocument();
   fireEvent.change(screen.getByRole('textbox'),{target:{value:'Z000'}});
   expect(screen.queryByText('Adicionar CID informado')).not.toBeInTheDocument();
   rerender(<ProcedureCidPicker {...props} error="Consulta falhou" />);
-  expect(screen.queryByText('Adicionar CID informado')).not.toBeInTheDocument();
+  expect(screen.getByText('Adicionar CID informado')).toBeInTheDocument();
+  expect(screen.getByRole('alert')).toHaveTextContent('compatibilidade SIGTAP ficará pendente');
   rerender(<ProcedureCidPicker {...props} options={[]} />);
   expect(screen.getByText('Adicionar CID informado')).toBeInTheDocument();
+ });
+ it('aceita digitação durante 403, preserva seleção e não envia formulário', async () => {
+  const manual=vi.fn().mockResolvedValue(undefined),change=vi.fn(),submit=vi.fn(e=>e.preventDefault());
+  render(<form onSubmit={submit}><ProcedureCidPicker error="HTTP 403" selected={['F840']} onChange={change} onAddManual={manual}/></form>);
+  fireEvent.change(screen.getByRole('textbox'),{target:{value:'Z00.0'}});
+  fireEvent.keyDown(screen.getByRole('textbox'),{key:'Enter'});
+  await waitFor(()=>expect(manual).toHaveBeenCalledWith('Z00.0'));
+  expect(screen.getByText(/CIDs registrados/)).toHaveTextContent('F840');
+  expect(change).not.toHaveBeenCalled();expect(submit).not.toHaveBeenCalled();
  });
  it('confirma o código digitado e não submete o formulário com Enter', async () => {
   const manual=vi.fn().mockResolvedValue(undefined),submit=vi.fn(e=>e.preventDefault());

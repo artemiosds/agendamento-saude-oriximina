@@ -33,6 +33,80 @@ interface LayoutField {
 }
 
 const GITHUB_TABLES = "https://api.github.com/repos/RenatoKR/SIGTAP/contents/tabelas";
+const LISTING_CACHE_KEY = 'sigtap_tables_listing_v1';
+const LISTING_CACHE_TTL = 24 * 60 * 60 * 1000;
+const LISTING_RETRY_TTL = 5 * 60 * 1000;
+type TablesListing = Array<{ name: string; download_url: string }>;
+interface StoredListing { timestamp: number; listing: TablesListing; retryAfter?: number }
+let listingMemory: StoredListing | undefined;
+let listingPending: Promise<TablesListing> | undefined;
+// Real filenames verified in RenatoKR/SIGTAP, branch main. Never invent a
+// monthly archive or treat a future competence as the requested competence.
+const KNOWN_TABLES: TablesListing = [
+  '202606_v2610231231', '202607_v2610231237', '202608_v2610231712',
+  '202609_v2610261311', '202610_v2610271043', '202611_v2611051737',
+].map(version => ({
+  name: `TabelaUnificada_${version}.zip`,
+  download_url: `https://raw.githubusercontent.com/RenatoKR/SIGTAP/main/tabelas/TabelaUnificada_${version}.zip`,
+}));
+
+function validListing(value: unknown): value is TablesListing {
+  return Array.isArray(value) && value.length > 0 && value.every(item =>
+    item && typeof item.name === 'string' && /^TabelaUnificada_\d{6}_.*\.zip$/i.test(item.name) &&
+    typeof item.download_url === 'string' && item.download_url.startsWith('https://'));
+}
+
+/** Bound both the request and response body, including browsers offline or
+ * behind a stalled proxy. Aborting one download never bypasses validation. */
+async function fetchSigtap<T>(url: string, read: (response: Response) => Promise<T>, timeoutMs: number): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout>;
+  try {
+    return await Promise.race([
+      (async () => {
+        const response = await fetch(url, { signal: controller.signal });
+        if (!response.ok) throw new Error(`Tabela SIGTAP indisponível (HTTP ${response.status})`);
+        return read(response);
+      })(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => { reject(new Error('Tempo limite ao consultar o SIGTAP.')); controller.abort(); }, timeoutMs);
+      }),
+    ]);
+  } finally { clearTimeout(timer!); }
+}
+
+/** Public metadata only: shared across competences and page reloads. A short
+ * persistent cooldown also prevents a failing API from being hammered. */
+export function fetchTablesListing(): Promise<TablesListing> {
+  if (!listingMemory) {
+    try {
+      const value = JSON.parse(localStorage.getItem(LISTING_CACHE_KEY) || 'null');
+      if (value && Number.isFinite(value.timestamp) && validListing(value.listing)) listingMemory = value;
+    } catch { /* unavailable, full or corrupt storage */ }
+  }
+  const previous = listingMemory;
+  const now = Date.now();
+  if (previous && previous.timestamp <= now && (previous.retryAfter
+    ? previous.retryAfter > now
+    : now - previous.timestamp < LISTING_CACHE_TTL)) return Promise.resolve(previous.listing);
+  if (listingPending) return listingPending;
+  const remember = (value: StoredListing) => {
+    listingMemory = value;
+    try { localStorage.setItem(LISTING_CACHE_KEY, JSON.stringify(value)); } catch { /* memory still works */ }
+    return value.listing;
+  };
+  listingPending = (async () => {
+    try {
+      const listing: unknown = await fetchSigtap(GITHUB_TABLES, response => response.json(), 4000);
+      if (!validListing(listing)) throw new Error('Listagem SIGTAP vazia ou inválida.');
+      return remember({ timestamp: Date.now(), listing });
+    } catch {
+      const listing = [...new Map([...KNOWN_TABLES, ...(previous?.listing || [])].map(item => [item.name, item])).values()];
+      return remember({ timestamp: previous?.timestamp || 0, retryAfter: Date.now() + LISTING_RETRY_TTL, listing });
+    }
+  })().finally(() => { listingPending = undefined; });
+  return listingPending;
+}
 const cache = new Map<string, Promise<BpaSigtapCatalog>>();
 const cidDefinitionsByCatalog = new WeakMap<BpaSigtapCatalog, Map<string, string>>();
 const competenciaUsadaPorCatalogo = new WeakMap<BpaSigtapCatalog, string>();
@@ -293,9 +367,7 @@ export function loadBpaSigtapCatalog(competencia: string): Promise<BpaSigtapCata
       memoryExpires.set(competencia, stored.expires);
       return stored.catalog;
     }
-    const listingResponse = await fetch(GITHUB_TABLES);
-    if (!listingResponse.ok) throw new Error(`Tabela SIGTAP indisponível (HTTP ${listingResponse.status})`);
-    const listing: Array<{ name: string; download_url: string }> = await listingResponse.json();
+    const listing = await fetchTablesListing();
     // Usa a competência pedida; se ainda não publicada pelo DATASUS, usa a
     // mais recente disponível anterior a ela (nunca rejeita por competência).
     const candidatos = listing
@@ -306,10 +378,9 @@ export function loadBpaSigtapCatalog(competencia: string): Promise<BpaSigtapCata
     const competenciaUsada = candidatos[0]?.comp || "";
     if (!selected?.download_url) throw new Error(`Nenhuma tabela SIGTAP disponível até ${competencia}`);
 
-    const zipResponse = await fetch(selected.download_url);
-    if (!zipResponse.ok) throw new Error(`Falha ao baixar SIGTAP ${competenciaUsada} (HTTP ${zipResponse.status})`);
+    const zipBytes = await fetchSigtap(selected.download_url, response => response.arrayBuffer(), 10000);
     const { default: JSZip } = await import("jszip");
-    const zip = await JSZip.loadAsync(await zipResponse.arrayBuffer());
+    const zip = await JSZip.loadAsync(zipBytes);
 
     const find = (name: string) => Object.entries(zip.files).find(([filePath]) =>
       filePath.toLowerCase().split("/").pop() === name,

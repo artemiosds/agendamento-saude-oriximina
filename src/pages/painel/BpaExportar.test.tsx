@@ -78,7 +78,9 @@ it('exporta por padrão 0301010048 com CBO 225120 na competência 202611 sem sub
  const checkbox=screen.getByLabelText(/Exportar com CBO incompatível/);
  expect(checkbox).toBeInTheDocument();expect(checkbox).toBeChecked();
  fireEvent.click(checkbox);expect(checkbox).not.toBeChecked();
- fireEvent.click(screen.getAllByRole('button',{name:/Limpar [Ff]iltros/})[0]);
+ // The advanced-filter button only clears date/shift/blocks; the global reset
+ // restores the export defaults, including the existing CBO exception.
+ fireEvent.click(screen.getByRole('button',{name:'Limpar Filtros'}));
  expect(screen.getByLabelText(/Exportar com CBO incompatível/)).toBeChecked();
 });
 it.each([false,true])('CBO incompatível desmarcado impede exportação mesmo com pendências gerais: %s',async allowPending=>{

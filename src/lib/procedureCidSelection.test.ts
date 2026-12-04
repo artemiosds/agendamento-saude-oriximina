@@ -6,7 +6,7 @@ vi.mock('./bpaSigtapCatalog', async (importOriginal) => ({
 vi.mock('@/services/procedureService', () => ({ procedureService: { getCidsForProcedure: vi.fn(), getCidByCode: vi.fn() } }));
 import { loadBpaSigtapCatalog, getCompetenciaReferenciaCatalogo, parseBpaSigtapCatalog } from './bpaSigtapCatalog';
 import { procedureService } from '@/services/procedureService';
-import { loadProcedureCidOptions, partitionProcedureCids, resolveManualProcedureCid } from './procedureCidSelection';
+import { loadProcedureCidOptions, partitionProcedureCids, resolveManualProcedureCid, copyPreviousProcedureCids, resolveClinicalProcedureCid } from './procedureCidSelection';
 
 beforeEach(() => { vi.clearAllMocks(); vi.mocked(getCompetenciaReferenciaCatalogo).mockReturnValue('202610'); });
 describe('Vínculo CID × procedimento por competência', () => {
@@ -41,6 +41,54 @@ describe('Vínculo CID × procedimento por competência', () => {
   it('não trata ausência de lista restritiva como incompatibilidade', () => {
     expect(partitionProcedureCids(['F840'], [])).toEqual({ accepted: ['F840'], rejected: [] });
   });
+});
+
+describe('continuidade clínica sem liberar validação de faturamento',()=>{
+ it('copia CIDs anteriores em 403 e mantém a seleção restritiva dos outros procedimentos',async()=>{
+  vi.mocked(loadBpaSigtapCatalog).mockRejectedValueOnce(new Error('HTTP 403'))
+   .mockResolvedValue(new Map([['0303190019',{cids:new Set(['G800'])}]]) as any);
+  vi.mocked(procedureService.getCidsForProcedure).mockResolvedValue([]);
+  const source=['F840','G80.0'];
+  const result=await Promise.all([
+   copyPreviousProcedureCids('0301010048',source,'202611'),
+   copyPreviousProcedureCids('0303190019',source,'202611'),
+  ]);
+  expect(result[0]).toEqual({id:'0301010048',accepted:source,rejected:[],compatibilityPending:true});
+  expect(result[0].accepted).not.toBe(source);
+  expect(result[1]).toEqual({id:'0303190019',accepted:['G800'],rejected:['F840'],compatibilityPending:false});
+  expect(source).toEqual(['F840','G80.0']);
+ });
+ it('aceita CID clínico normalizado sem afirmar vínculo oficial em falha de rede',async()=>{
+  vi.mocked(loadBpaSigtapCatalog).mockRejectedValue(new Error('offline'));
+  vi.mocked(procedureService.getCidByCode).mockRejectedValue(new Error('offline'));
+  expect(await resolveClinicalProcedureCid('0301010048','202611','z00.0')).toEqual({codigo:'Z000',descricao:'',compatibilityPending:true});
+  await expect(resolveClinicalProcedureCid('0301010048','202611','texto livre')).rejects.toThrow('código CID-10 válido');
+  await expect(resolveManualProcedureCid('0301010048','202611','Z000')).rejects.toThrow('offline');
+ });
+ it('continua rejeitando CID fora da relação e procedimento ausente quando catálogo responde',async()=>{
+  vi.mocked(loadBpaSigtapCatalog).mockResolvedValue(new Map([['0303190019',{cids:new Set(['G800'])}]]) as any);
+  vi.mocked(procedureService.getCidsForProcedure).mockResolvedValue([]);
+  await expect(resolveClinicalProcedureCid('0303190019','202611','F840')).rejects.toThrow('não relacionado');
+  await expect(resolveClinicalProcedureCid('0301010048','202611','F840')).rejects.toThrow('não encontrado');
+ });
+ it('não perde a lista oficial quando somente as descrições locais falham',async()=>{
+  vi.mocked(loadBpaSigtapCatalog).mockResolvedValue(new Map([['0303190019',{cids:new Set(['G800'])}]]) as any);
+  vi.mocked(procedureService.getCidsForProcedure).mockRejectedValue(new Error('offline'));
+  expect(await loadProcedureCidOptions('0303190019','202611')).toEqual([{codigo:'G800',descricao:''}]);
+  await expect(resolveClinicalProcedureCid('0303190019','202611','F840')).rejects.toThrow('não relacionado');
+ });
+ it('limita a espera ao repetir e ignora o retorno tardio do catálogo',async()=>{
+  vi.useFakeTimers();
+  try {
+   let resolve!:(value:any)=>void;
+   vi.mocked(loadBpaSigtapCatalog).mockReturnValue(new Promise(done=>{resolve=done;}));
+   const source=['F840'];const pending=copyPreviousProcedureCids('0303190019',source,'202611');
+   await vi.advanceTimersByTimeAsync(2500);
+   const result=await pending;expect(result.accepted).toEqual(source);expect(result.compatibilityPending).toBe(true);
+   resolve(new Map([['0303190019',{cids:new Set(['G800'])}]]));await Promise.resolve();
+   expect(result.accepted).toEqual(source);
+  } finally {vi.useRealTimers();}
+ });
 });
 
 

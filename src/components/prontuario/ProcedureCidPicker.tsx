@@ -20,7 +20,7 @@ export default React.memo(function ProcedureCidPicker({ options, selected, error
   const [manualError, setManualError] = useState('');
   const requestRef = useRef(0);
   useEffect(() => { requestRef.current += 1; setManualError(''); setAdding(false); return () => { requestRef.current += 1; }; }, [options, error]);
-  const manualAllowed = !!options && options.length === 0 && !error && !!onAddManual;
+  const manualAllowed = !!onAddManual && (!!error || (!!options && options.length === 0));
   const addManual = async () => {
     if (!manualAllowed || adding || !query.trim()) return;
     const request = ++requestRef.current;
@@ -43,7 +43,7 @@ export default React.memo(function ProcedureCidPicker({ options, selected, error
       <Input aria-label={manualAllowed ? "Digitar CID manualmente" : "Pesquisar CIDs relacionados ao procedimento"} value={query} onChange={e => { setQuery(e.target.value); setManualError(''); }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (manualAllowed) void addManual(); } }} placeholder={manualAllowed ? "Digite o código CID-10, por exemplo Z000..." : "Pesquisar somente CIDs relacionados a este procedimento..."} className="pl-7 h-8 text-xs text-foreground" />
     </div>
     <p className="text-xs font-semibold text-foreground">CIDs relacionados ao procedimento</p>
-    {error ? <p role="alert" className="text-xs font-medium text-amber-900 dark:text-amber-200">Não foi possível conferir os CIDs: {error} Feche e abra os detalhes para tentar novamente. Os CIDs já salvos foram preservados.</p>
+    {error ? <p role="alert" className="text-xs font-medium text-amber-900 dark:text-amber-200">Não foi possível conferir os CIDs: {error} Os CIDs já salvos foram preservados. Você pode informar um CID clínico; a compatibilidade SIGTAP ficará pendente, sem impedir o atendimento.</p>
       : !options ? <p className="text-xs text-foreground">Conferindo CIDs da competência...</p>
       : filtered.length === 0 ? <p className="text-xs text-foreground">{options.length ? 'Nenhum CID relacionado a este procedimento corresponde à busca.' : 'O catálogo desta competência não informa uma lista restritiva de CIDs para este procedimento. Os diagnósticos já registrados serão preservados.'}</p>
       : <div className="flex flex-wrap gap-1.5">{filtered.slice(0, page.limit).map(item => {
@@ -63,7 +63,7 @@ export default React.memo(function ProcedureCidPicker({ options, selected, error
     </button>}
     {options && options.length > 0 && selected.length > 0 && <p className="text-xs text-foreground">CIDs registrados: {selected.join(', ')}.</p>}
     {manualAllowed && <div className="space-y-1">
-      <p className="text-xs text-foreground">Sem lista restritiva no SIGTAP desta competência. Você pode informar um CID do catálogo CID-10, conforme o diagnóstico clínico.</p>
+      <p className="text-xs text-foreground">{error ? 'Informe o código CID-10 conforme o diagnóstico clínico e revise a compatibilidade quando o catálogo voltar.' : 'Sem lista restritiva no SIGTAP desta competência. Você pode informar um CID do catálogo CID-10, conforme o diagnóstico clínico.'}</p>
       <button type="button" disabled={adding || !query.trim()} onClick={() => void addManual()} className="rounded-md border border-sky-900 bg-sky-800 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60">{adding ? 'Conferindo CID...' : 'Adicionar CID informado'}</button>
       {manualError && <p role="alert" className="text-xs font-medium text-red-800 dark:text-red-200">{manualError}</p>}
     </div>}

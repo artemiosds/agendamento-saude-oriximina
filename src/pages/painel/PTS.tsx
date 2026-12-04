@@ -1,7 +1,7 @@
 import PtsOverview, { PtsGoalSummary } from '@/components/pts/PtsOverview';
 import { readAllPtsPages, reviewState } from '@/lib/ptsOverview';
 import ProcedureCidPicker from "@/components/prontuario/ProcedureCidPicker";
-import { loadProcedureCidOptions, resolveManualProcedureCid, normalizeProcedureCid } from "@/lib/procedureCidSelection";
+import { loadProcedureCidOptions, resolveClinicalProcedureCid, normalizeProcedureCid } from "@/lib/procedureCidSelection";
 import { instrumentoBadge } from '@/lib/sigtapInstruments';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
@@ -794,12 +794,8 @@ const PTS: React.FC = () => {
     const procedure = selectedProcCodigo;
     if (!procedure) throw new Error('Selecione o procedimento antes de informar o CID.');
     const epoch = ptsCidEpochRef.current;
-    const options = await loadProcedureCidOptions(procedure, ptsCidCompetencia);
     const code = normalizeProcedureCid(candidate.cid_codigo);
-    const cid = options.length
-      ? options.find(item => item.codigo === code)
-      : await resolveManualProcedureCid(procedure, ptsCidCompetencia, code);
-    if (!cid) throw new Error('CID não relacionado ao procedimento. Selecione um dos CIDs vinculados.');
+    const cid = await resolveClinicalProcedureCid(procedure, ptsCidCompetencia, code);
     if (epoch !== ptsCidEpochRef.current) return;
     if (cidsSelecionados.some(c => normalizeProcedureCid(c.cid_codigo) === code)) { toast.info('CID já adicionado.'); return; }
     const newCid = { cid_codigo: cid.codigo, cid_descricao: cid.descricao };
@@ -812,6 +808,7 @@ const PTS: React.FC = () => {
     setCidsSelecionados(prev => prev.some(c => normalizeProcedureCid(c.cid_codigo) === code) ? prev : [...prev, newCid]);
     setCidSearch('');
     toast.success(`CID ${code} adicionado.`);
+    if (cid.compatibilityPending) toast.warning('CID clínico incluído no PTS. Compatibilidade SIGTAP pendente; os CIDs já salvos foram preservados.');
   };
 
   const removeSigtap = (codigo: string) => setSigtapSelecionados(prev => prev.filter(s => s.procedimento_codigo !== codigo));
