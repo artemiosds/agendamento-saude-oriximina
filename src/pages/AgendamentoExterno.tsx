@@ -18,8 +18,8 @@ import { toast } from "sonner";
 import { LogOut, Search, Plus, CalendarDays, Clock, User, Loader2, CheckCircle, X, Pencil, Building2, AlertCircle, CalendarCheck, BarChart3, Printer } from "lucide-react";
 import { format } from "date-fns";
 import { CalendarioDisponibilidade, type DayInfo } from "@/components/CalendarioDisponibilidade";
-import { todayLocalStr } from "@/lib/utils";
-import { isQuotaConfigurationUsable, quotaAllowsSlot } from "@/lib/externalQuota";
+import { todayLocalStr, localDateStr } from "@/lib/utils";
+import { isQuotaConfigurationUsable, quotaAllowsSlot, externalQuotaPeriodLabel } from "@/lib/externalQuota";
 import { printComprovanteAgendamento } from "@/lib/printComprovanteAgendamento";
 
 interface ExternalUser {
@@ -142,7 +142,7 @@ const AgendamentoExterno: React.FC = () => {
 
   // ── Active quotas (with remaining slots) ──
   const activeQuotas = useMemo(() => {
-    return quotas.filter(q => q.ativo && isQuotaConfigurationUsable(q) && q.vagas_usadas < q.vagas_total);
+    return quotas.filter(q => q.ativo && isQuotaConfigurationUsable(q) && q.periodo_fim >= todayLocalStr() && q.vagas_usadas < q.vagas_total);
   }, [quotas]);
 
   // All quotas for display (including exhausted)
@@ -176,14 +176,14 @@ const AgendamentoExterno: React.FC = () => {
     const infoMap: Record<string, DayInfo> = {};
 
     // Look 90 days ahead
-    const startDate = new Date();
+    const startDate = new Date(`${today}T12:00:00-03:00`);
     for (let i = 0; i < 90; i++) {
       const d = new Date(startDate);
-      d.setDate(d.getDate() + i);
-      const dateStr = d.toISOString().slice(0, 10);
+      d.setUTCDate(d.getUTCDate() + i);
+      const dateStr = localDateStr(d);
       if (dateStr < today) continue;
 
-      const dayOfWeek = d.getDay();
+      const dayOfWeek = new Date(`${dateStr}T12:00:00`).getDay();
       const matching = disponibilidades.filter(disp =>
         disp.profissional_id === selectedProfissional &&
         disp.unidade_id === selectedUnidade &&
@@ -506,6 +506,8 @@ const AgendamentoExterno: React.FC = () => {
                                       <div className="min-w-0">
                                         <p className="font-semibold text-foreground whitespace-normal break-words">{p.nome}</p>
                                         <p className="text-sm text-muted-foreground">{professionalDescription(p, false)}</p>
+                                        <p className="mt-1 text-sm font-semibold text-primary">{externalQuotaPeriodLabel(p.quota)}</p>
+                                        <p className="text-xs text-muted-foreground capitalize">{p.quota.turno} {p.quota.turno !== 'integral' && `${p.quota.horario_inicio?.slice(0, 5)}–${p.quota.horario_fim?.slice(0, 5)}`}</p>
                                       </div>
                                       <Badge
                                         variant={remaining <= 2 ? "destructive" : "default"}
@@ -710,14 +712,15 @@ const AgendamentoExterno: React.FC = () => {
                       const remaining = q.vagas_total - q.vagas_usadas;
                       const pct = (q.vagas_usadas / q.vagas_total) * 100;
                       return (
-                        <div key={q.id} className="flex items-center justify-between p-3 rounded-lg border bg-card">
-                          <div>
+                        <div key={q.id} className="flex items-center justify-between gap-2 p-3 rounded-lg border bg-card">
+                          <div className="min-w-0">
                             <span className="text-sm font-medium">{prof?.nome || "—"}</span>
+                            <p className="text-xs text-muted-foreground">{externalQuotaPeriodLabel(q)}</p>
                             <div className="w-24 bg-muted rounded-full h-1.5 mt-1">
                               <div className="bg-primary h-1.5 rounded-full" style={{ width: `${pct}%` }} />
                             </div>
                           </div>
-                          <Badge variant={remaining === 0 ? "destructive" : "outline"}>
+                          <Badge className="shrink-0" variant={remaining === 0 ? "destructive" : "outline"}>
                             {remaining}/{q.vagas_total}
                           </Badge>
                         </div>

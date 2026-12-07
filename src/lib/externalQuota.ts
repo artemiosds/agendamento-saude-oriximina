@@ -13,6 +13,14 @@ export interface ExternalQuotaWindow {
   vagas_usadas: number;
 }
 
+/** Public quota dates, formatted without UTC conversion changing the day. */
+export function externalQuotaPeriodLabel(q: Pick<ExternalQuotaWindow, 'periodo_inicio' | 'periodo_fim'>): string {
+  const date = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) ? value.split('-').reverse().join('/') : 'Data não informada';
+  return q.periodo_inicio === q.periodo_fim
+    ? `Vagas para ${date(q.periodo_inicio)}`
+    : `Período de ${date(q.periodo_inicio)} a ${date(q.periodo_fim)}`;
+}
+
 export type ExternalQuotaClassification =
   | 'reserva_data_especifica'
   | 'limite_periodo'

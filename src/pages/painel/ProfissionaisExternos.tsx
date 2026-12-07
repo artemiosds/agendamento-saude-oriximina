@@ -11,11 +11,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Badge } from "@/components/ui/badge";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Plus, Pencil, Trash2, Loader2, Eye, EyeOff, UserPlus, Ticket, Search, User, ClipboardList, Calendar, Building2, MoreVertical, CheckCircle, XCircle, History, List } from "lucide-react";
+import { Plus, PlusCircle, Pencil, Trash2, Loader2, Eye, EyeOff, UserPlus, Ticket, Search, User, ClipboardList, Calendar, Building2, MoreVertical, CheckCircle, XCircle, History, List } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useUnidadeFilter } from "@/hooks/useUnidadeFilter";
-import { classifyExternalQuotaForAvailabilities, isQuotaConfigurationUsable } from "@/lib/externalQuota";
+import { classifyExternalQuotaForAvailabilities, isQuotaConfigurationUsable, externalQuotaPeriodLabel } from "@/lib/externalQuota";
 import { todayLocalStr } from "@/lib/utils";
 import { staffSearchText } from "@/lib/staffDirectoryReview";
 
@@ -117,10 +117,15 @@ const ProfissionaisExternos: React.FC = () => {
   const [quotaDialogOpen, setQuotaDialogOpen] = useState(false);
   const [quotaListDialogOpen, setQuotaListDialogOpen] = useState(false);
   const [quotaEditDialogOpen, setQuotaEditDialogOpen] = useState(false);
+  const [quotaEditMode, setQuotaEditMode] = useState<'edit' | 'renew'>('edit');
+  const [renewWindowMode, setRenewWindowMode] = useState<'date' | 'period'>('date');
+  const quotaWriteBusy = useRef(false);
   const [agendaDialogOpen, setAgendaDialogOpen] = useState(false);
   const [selectedExternoId, setSelectedExternoId] = useState<string>("");
   const [selectedQuota, setSelectedQuota] = useState<QuotaRow | null>(null);
   const [newQuotaUnitId, setNewQuotaUnitId] = useState("");
+  const [newQuotaPeriod, setNewQuotaPeriod] = useState({ start: '', end: '' });
+  const newQuotaSpecificDate = newQuotaPeriod.start && newQuotaPeriod.start === newQuotaPeriod.end ? newQuotaPeriod.start : '';
   const [quotaAppointments, setQuotaAppointments] = useState<ExternalAppointment[]>([]);
   const [loadingAgenda, setLoadingAgenda] = useState(false);
   const [selectedProfIds, setSelectedProfIds] = useState<string[]>([]);
@@ -316,10 +321,8 @@ const ProfissionaisExternos: React.FC = () => {
     if (!canManage) { toast.error("Sem permissão para alterar cotas."); return; }
     setSelectedExternoId(externoId);
     setNewQuotaUnitId(externos.find(e => e.id === externoId)?.unidade_id || "");
-    // Pre-select already configured professionals
-    const existing = quotas.filter(q => q.profissional_externo_id === externoId);
-    const existingIds = existing.map(q => q.profissional_interno_id);
-    // Only show unconfigured professionals as candidates
+    setNewQuotaPeriod({ start: todayLocalStr(), end: `${todayLocalStr().slice(0, 4)}-12-31` });
+    // History never prevents creating another independent quota.
     setSelectedProfIds([]);
     setVagasPorProf({});
     setQuotaDialogOpen(true);
@@ -339,7 +342,11 @@ const ProfissionaisExternos: React.FC = () => {
 
   const handleSaveQuotas = async () => {
     if (!canManage) { toast.error("Sem permissão para alterar cotas."); return; }
+    if (quotaWriteBusy.current) return;
     if (!newQuotaUnitId) { toast.error("Selecione a unidade da cota."); return; }
+    if (!newQuotaPeriod.start || !newQuotaPeriod.end || newQuotaPeriod.start > newQuotaPeriod.end) {
+      toast.error("Informe uma data ou período válido para as novas cotas."); return;
+    }
     if (selectedProfIds.length === 0) {
       toast.error("Selecione ao menos um profissional.");
       return;
@@ -348,23 +355,29 @@ const ProfissionaisExternos: React.FC = () => {
       toast.error("O profissional precisa ter disponibilidade nessa unidade.");
       return;
     }
+    if (newQuotaSpecificDate && selectedProfIds.some(id => !disponibilidades.some(d =>
+      d.profissionalId === id && d.unidadeId === newQuotaUnitId
+      && newQuotaSpecificDate >= d.dataInicio && newQuotaSpecificDate <= d.dataFim
+      && d.diasSemana.includes(new Date(`${newQuotaSpecificDate}T12:00:00`).getDay())
+      && d.horaInicio.slice(0, 5) === vagasPorProf[id]?.horario_inicio.slice(0, 5)
+      && d.horaFim.slice(0, 5) === vagasPorProf[id]?.horario_fim.slice(0, 5)
+      && vagasPorProf[id]?.turno !== 'integral'
+    ))) { toast.error("Selecione uma disponibilidade válida para cada profissional na data da nova cota."); return; }
     if (selectedProfIds.some(id => {
       const q = vagasPorProf[id];
       return q?.turno !== "integral" && (!q?.horario_inicio || !q?.horario_fim || q.horario_inicio >= q.horario_fim);
     })) { toast.error("O horário inicial deve ser anterior ao final, exceto no turno integral."); return; }
+    quotaWriteBusy.current = true;
     setSavingQuota(true);
     try {
-      const today = todayLocalStr();
-      const endOfYear = `${new Date().getFullYear()}-12-31`;
-
       const inserts = selectedProfIds.map(profId => ({
         profissional_externo_id: selectedExternoId,
         profissional_interno_id: profId,
         unidade_id: newQuotaUnitId,
         vagas_total: vagasPorProf[profId]?.vagas || 5,
         vagas_usadas: 0,
-        periodo_inicio: today,
-        periodo_fim: endOfYear,
+        periodo_inicio: newQuotaPeriod.start,
+        periodo_fim: newQuotaPeriod.end,
         turno: vagasPorProf[profId]?.turno || "manha",
         horario_inicio: vagasPorProf[profId]?.horario_inicio || "07:30",
         horario_fim: vagasPorProf[profId]?.horario_fim || "11:30",
@@ -381,12 +394,15 @@ const ProfissionaisExternos: React.FC = () => {
       await loadExternos();
     } catch (err: any) {
       toast.error(err.message || "Erro ao salvar quotas.");
+    } finally {
+      quotaWriteBusy.current = false;
+      setSavingQuota(false);
     }
-    setSavingQuota(false);
   };
 
   const handleEditQuota = (quota: QuotaRow) => {
     if (!canManage) { toast.error("Sem permissão para alterar cotas."); return; }
+    setQuotaEditMode('edit');
     setSelectedQuota(quota);
     setQuotaForm({
       unidade_id: quota.unidade_id,
@@ -402,35 +418,62 @@ const ProfissionaisExternos: React.FC = () => {
     setQuotaChangeReason("");
   };
 
+  const handleRenewQuota = (quota: QuotaRow) => {
+    if (!canManage) { toast.error("Sem permissão para alterar cotas."); return; }
+    handleEditQuota(quota);
+    setQuotaEditMode('renew');
+    setRenewWindowMode('date');
+    setQuotaForm({
+      unidade_id: quota.unidade_id, vagas_total: quota.vagas_total,
+      turno: quota.turno || 'manha', horario_inicio: '', horario_fim: '',
+      periodo_inicio: '', periodo_fim: '', ativo: true,
+    });
+  };
+
   const handleUpdateQuota = async () => {
     if (!canManage) { toast.error("Sem permissão para alterar cotas."); return; }
-    if (!selectedQuota) return;
+    if (!selectedQuota || quotaWriteBusy.current) return;
+    const renewing = quotaEditMode === 'renew';
     if (quotaChangeReason.trim().length < 3) { toast.error("Informe o motivo da alteração."); return; }
     if (!quotaForm.unidade_id) { toast.error("Selecione a unidade da cota."); return; }
+    if (!unidadesVisiveis.some(u => u.id === quotaForm.unidade_id)) { toast.error("Unidade fora do seu acesso."); return; }
+    if (!quotaForm.periodo_inicio || !quotaForm.periodo_fim || quotaForm.periodo_inicio > quotaForm.periodo_fim) {
+      toast.error("Informe uma data ou período válido para a cota."); return;
+    }
+    if (!Number.isInteger(quotaForm.vagas_total) || quotaForm.vagas_total < 1) { toast.error("Informe uma quantidade inteira de vagas maior que zero."); return; }
+    if (renewing && (quotaForm.unidade_id !== selectedQuota.unidade_id || quotaForm.periodo_inicio < todayLocalStr())) {
+      toast.error("A nova cota deve manter a unidade e começar hoje ou em uma data futura."); return;
+    }
     if (quotaSpecificDate && !selectedQuotaAvailability) {
       toast.error(quotaDateAvailabilities.length
         ? "Selecione uma faixa de horário cadastrada na disponibilidade do profissional para esta data."
         : "Não há disponibilidade do profissional para esta unidade e data.");
       return;
     }
-    if (selectedQuota.vagas_usadas > 0 && quotaForm.unidade_id !== selectedQuota.unidade_id) {
+    if (!renewing && selectedQuota.vagas_usadas > 0 && quotaForm.unidade_id !== selectedQuota.unidade_id) {
       toast.error("A unidade de uma cota com agendamentos vinculados não pode ser alterada."); return;
     }
     if (quotaForm.turno !== "integral" && (!quotaForm.horario_inicio || !quotaForm.horario_fim || quotaForm.horario_inicio >= quotaForm.horario_fim)) {
       toast.error("O horário inicial deve ser anterior ao final, exceto no turno integral."); return;
     }
     
-    if (quotaForm.vagas_total < selectedQuota.vagas_usadas) {
+    if (!renewing && quotaForm.vagas_total < selectedQuota.vagas_usadas) {
       toast.error(`Não é possível reduzir para ${quotaForm.vagas_total} vagas, pois já existem ${selectedQuota.vagas_usadas} agendamentos vinculados a esta cota.`);
       return;
     }
 
+    quotaWriteBusy.current = true;
     setSavingQuota(true);
     try {
       const { error } = await supabase.rpc("manage_external_quota" as any, {
-        p_action: "update",
-        p_quota_id: selectedQuota.id,
+        p_action: renewing ? "create" : "update",
+        p_quota_id: renewing ? null : selectedQuota.id,
         p_payload: {
+          ...(renewing ? {
+            profissional_externo_id: selectedQuota.profissional_externo_id,
+            profissional_interno_id: selectedQuota.profissional_interno_id,
+            especialidade: selectedQuota.especialidade || '', vagas_usadas: 0,
+          } : {}),
           unidade_id: quotaForm.unidade_id,
           vagas_total: quotaForm.vagas_total,
           turno: quotaForm.turno,
@@ -444,13 +487,14 @@ const ProfissionaisExternos: React.FC = () => {
       } as any);
 
       if (error) throw error;
-      toast.success("Cota atualizada com sucesso!");
+      toast.success(renewing ? "Nova cota criada com zero vagas usadas. A cota anterior e seus agendamentos foram preservados." : "Cota atualizada com sucesso!");
       setQuotaEditDialogOpen(false);
       await loadExternos();
     } catch (err: any) {
-      console.error("[Funcionários Externos] Erro ao atualizar cota", err);
-      toast.error(err?.message || "Erro ao atualizar cota.");
+      console.error(renewing ? "[Funcionários Externos] Erro ao criar nova cota" : "[Funcionários Externos] Erro ao atualizar cota", err);
+      toast.error(err?.message || (renewing ? "Erro ao criar nova cota." : "Erro ao atualizar cota."));
     } finally {
+      quotaWriteBusy.current = false;
       setSavingQuota(false);
     }
   };
@@ -560,7 +604,8 @@ const ProfissionaisExternos: React.FC = () => {
       .filter(q => q.profissional_externo_id === selectedExternoId)
       .map(q => q.profissional_interno_id)
   );
-  const availableForQuota = profissionaisInternos;
+  const availableForQuota = profissionaisInternos.filter(f => disponibilidades.some(d =>
+    d.profissionalId === f.id && d.unidadeId === newQuotaUnitId));
 
   return (
     <div className="space-y-4 animate-fade-in">
@@ -752,11 +797,16 @@ const ProfissionaisExternos: React.FC = () => {
             </p>
             <div className="space-y-2">
               <Label>Unidade da cota</Label>
-              <Select value={newQuotaUnitId} onValueChange={setNewQuotaUnitId}>
+              <Select value={newQuotaUnitId} onValueChange={value => { setNewQuotaUnitId(value); setSelectedProfIds([]); setVagasPorProf({}); }}>
                 <SelectTrigger><SelectValue placeholder="Selecione a unidade" /></SelectTrigger>
                 <SelectContent>{unidadesVisiveis.map((u: any) => <SelectItem key={u.id} value={u.id}>{u.nome}</SelectItem>)}</SelectContent>
               </Select>
             </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1"><Label htmlFor="new-quota-period-start">Início da nova cota</Label><Input id="new-quota-period-start" type="date" value={newQuotaPeriod.start} onChange={e => setNewQuotaPeriod(p => ({ ...p, start: e.target.value }))} /></div>
+              <div className="space-y-1"><Label htmlFor="new-quota-period-end">Fim da nova cota</Label><Input id="new-quota-period-end" type="date" min={newQuotaPeriod.start || undefined} value={newQuotaPeriod.end} onChange={e => setNewQuotaPeriod(p => ({ ...p, end: e.target.value }))} /></div>
+            </div>
+            <p className="text-xs text-muted-foreground">Para uma data específica, informe o mesmo dia no início e no fim. Cada inclusão cria uma cota independente, sem alterar cotas anteriores.</p>
 
             {availableForQuota.length === 0 ? (
               <p className="text-sm text-muted-foreground py-4 text-center">
@@ -767,24 +817,40 @@ const ProfissionaisExternos: React.FC = () => {
                 {availableForQuota.map((f: any) => {
                   const isSelected = selectedProfIds.includes(f.id);
                   const alreadyConfigured = quotaConfiguredProfIds.has(f.id);
+                  const dateAvailabilities = newQuotaSpecificDate ? disponibilidades.filter(d =>
+                    d.profissionalId === f.id && d.unidadeId === newQuotaUnitId
+                    && newQuotaSpecificDate >= d.dataInicio && newQuotaSpecificDate <= d.dataFim
+                    && d.diasSemana.includes(new Date(`${newQuotaSpecificDate}T12:00:00`).getDay())) : [];
+                  const dateAvailability = dateAvailabilities.find(d => d.horaInicio.slice(0, 5) === vagasPorProf[f.id]?.horario_inicio && d.horaFim.slice(0, 5) === vagasPorProf[f.id]?.horario_fim && vagasPorProf[f.id]?.turno !== 'integral');
                   return (
                     <div key={f.id} className={`rounded-lg border p-3 transition-colors ${isSelected ? "border-primary bg-primary/5" : "border-border"}`}>
                       <div className="flex items-center gap-3 min-w-0">
                         <Checkbox
                           checked={isSelected}
-                          disabled={alreadyConfigured}
-                          onCheckedChange={() => !alreadyConfigured && toggleProfSelection(f.id)}
+                          onCheckedChange={() => toggleProfSelection(f.id)}
+                          aria-label={`Selecionar ${f.nome}`}
                         />
                         <div className="flex-1 min-w-0">
                           <p className="font-medium text-sm text-foreground break-words">{f.nome}</p>
                           <p className="text-xs text-muted-foreground break-words">{f.profissao || f.cargo || ""}</p>
                         </div>
                         {alreadyConfigured && (
-                          <Badge variant="secondary" className="text-[10px] shrink-0">Quota já cadastrada</Badge>
+                          <Badge variant="secondary" className="text-[10px] shrink-0">Possui histórico</Badge>
                         )}
                       </div>
                       {isSelected && (
                         <div className="mt-3 border-t pt-3 space-y-3">
+                          {newQuotaSpecificDate && <div className="space-y-1">
+                            <Label>Disponibilidade na data</Label>
+                            <Select value={dateAvailability?.id || ''} onValueChange={id => {
+                              const availability = dateAvailabilities.find(d => d.id === id);
+                              if (availability) setVagasPorProf(prev => ({ ...prev, [f.id]: { ...prev[f.id], horario_inicio: availability.horaInicio.slice(0, 5), horario_fim: availability.horaFim.slice(0, 5), turno: turnoForHours(availability.horaInicio, availability.horaFim) } }));
+                            }}>
+                              <SelectTrigger aria-label={`Disponibilidade de ${f.nome}`}><SelectValue placeholder="Selecione a faixa de horário" /></SelectTrigger>
+                              <SelectContent>{dateAvailabilities.map(d => <SelectItem key={d.id} value={d.id}>{d.horaInicio.slice(0, 5)}–{d.horaFim.slice(0, 5)}</SelectItem>)}</SelectContent>
+                            </Select>
+                            {!dateAvailabilities.length && <p className="text-xs text-destructive">Sem disponibilidade nesta unidade e data.</p>}
+                          </div>}
                           <div className="grid grid-cols-2 gap-2">
                             <div className="min-w-0">
                               <Label className="text-xs">Vagas:</Label>
@@ -799,6 +865,7 @@ const ProfissionaisExternos: React.FC = () => {
                             <div className="min-w-0">
                               <Label className="text-xs">Turno:</Label>
                               <Select
+                                disabled={!!newQuotaSpecificDate}
                                 value={vagasPorProf[f.id]?.turno || "manha"}
                                 onValueChange={v => setVagasPorProf(prev => ({ ...prev, [f.id]: { ...prev[f.id], turno: v } }))}
                               >
@@ -817,6 +884,7 @@ const ProfissionaisExternos: React.FC = () => {
                               <Label className="text-xs">Início:</Label>
                               <Input
                                 type="time"
+                                disabled={!!newQuotaSpecificDate}
                                 value={vagasPorProf[f.id]?.horario_inicio || "07:30"}
                                 onChange={e => setVagasPorProf(v => ({ ...v, [f.id]: { ...v[f.id], horario_inicio: e.target.value } }))}
                                 className="h-8 text-sm"
@@ -826,6 +894,7 @@ const ProfissionaisExternos: React.FC = () => {
                               <Label className="text-xs">Fim:</Label>
                               <Input
                                 type="time"
+                                disabled={!!newQuotaSpecificDate}
                                 value={vagasPorProf[f.id]?.horario_fim || "11:30"}
                                 onChange={e => setVagasPorProf(v => ({ ...v, [f.id]: { ...v[f.id], horario_fim: e.target.value } }))}
                                 className="h-8 text-sm"
@@ -875,7 +944,7 @@ const ProfissionaisExternos: React.FC = () => {
             </DialogTitle>
           </DialogHeader>
           <div className="flex-1 overflow-y-auto pr-2">
-            <div className="rounded-md border">
+            <div className="rounded-md border overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-muted/50 border-b">
                   <tr>
@@ -895,18 +964,20 @@ const ProfissionaisExternos: React.FC = () => {
                     quotas.filter(q => q.profissional_externo_id === selectedExternoId).map(q => {
                       const prof = funcionarios.find((f: any) => f.id === q.profissional_interno_id);
                       const today = todayLocalStr();
-                      const dayOfWeek = new Date(`${today}T12:00:00`).getDay();
+                      const referenceDate = today < q.periodo_inicio ? q.periodo_inicio : today > q.periodo_fim ? q.periodo_fim : today;
+                      const dayOfWeek = new Date(`${referenceDate}T12:00:00`).getDay();
                       const matchingAvailabilities = disponibilidades
                         .filter(d => d.profissionalId === q.profissional_interno_id && d.unidadeId === q.unidade_id
-                          && today >= d.dataInicio && today <= d.dataFim && d.diasSemana.includes(dayOfWeek))
-                        .map(d => ({ profissionalId: d.profissionalId, unidadeId: d.unidadeId, date: today,
+                          && referenceDate >= d.dataInicio && referenceDate <= d.dataFim && d.diasSemana.includes(dayOfWeek))
+                        .map(d => ({ profissionalId: d.profissionalId, unidadeId: d.unidadeId, date: referenceDate,
                           horaInicio: d.horaInicio, horaFim: d.horaFim }));
-                      const quotaType = classifyExternalQuotaForAvailabilities(q, today, matchingAvailabilities);
+                      const quotaType = classifyExternalQuotaForAvailabilities(q, referenceDate, matchingAvailabilities);
                       return (
                         <tr key={q.id} className="hover:bg-accent/5 transition-colors">
                           <td className="px-3 py-2 font-medium">
                             {prof?.nome || "—"}
                             <span className="block text-[10px] text-muted-foreground">{unidades.find(u => u.id === q.unidade_id)?.nome || "Unidade não informada"}</span>
+                            <span className="block text-xs text-muted-foreground">{externalQuotaPeriodLabel(q)}</span>
                             {(!q.unidade_id || (q.turno !== "integral" && (!q.horario_inicio || !q.horario_fim || q.horario_inicio >= q.horario_fim))) &&
                               <span className="block text-[10px] text-destructive">Cota bloqueada para novos agendamentos; corrija na edição.</span>}
                           </td>
@@ -929,15 +1000,18 @@ const ProfissionaisExternos: React.FC = () => {
                           </td>
                           <td className="px-3 py-2 text-center">
                             <Badge variant={q.ativo ? "default" : "secondary"} className="text-[10px] py-0 h-5">
-                              {q.ativo ? "ATIVA" : "INATIVA"}
+                              {!q.ativo ? "INATIVA" : q.periodo_fim < today ? "ENCERRADA" : q.vagas_usadas >= q.vagas_total ? "ESGOTADA" : q.periodo_inicio > today ? "PROGRAMADA" : "ATIVA"}
                             </Badge>
                           </td>
                           <td className="px-3 py-2 text-right">
-                            <div className="flex items-center justify-end gap-1">
+                            <div className="flex flex-wrap items-center justify-end gap-1">
                               <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleVerAgenda(q)} title="Ver Agenda">
                                 <List className="w-3.5 h-3.5" />
                               </Button>
                               {canManage && <>
+                                <Button size="sm" variant="outline" className="h-auto min-h-7 gap-1 whitespace-normal text-xs" onClick={() => handleRenewQuota(q)} title="Renovar / Nova Cota">
+                                  <PlusCircle className="w-3.5 h-3.5 shrink-0" /> Renovar / Nova Cota
+                                </Button>
                                 <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleEditQuota(q)} title="Editar">
                                   <Pencil className="w-3.5 h-3.5" />
                                 </Button>
@@ -978,29 +1052,46 @@ const ProfissionaisExternos: React.FC = () => {
       </Dialog>
 
       {/* Edit Quota Dialog */}
-      <Dialog open={quotaEditDialogOpen} onOpenChange={setQuotaEditDialogOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader><DialogTitle>Editar Cota</DialogTitle></DialogHeader>
+      <Dialog open={quotaEditDialogOpen} onOpenChange={open => { if (!savingQuota) setQuotaEditDialogOpen(open); }}>
+        <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
+          <DialogHeader><DialogTitle>{quotaEditMode === 'renew' ? 'Renovar / Nova Cota' : 'Editar Cota'}</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div className="bg-accent/30 p-3 rounded-md mb-4">
               <p className="text-sm font-semibold">Profissional: {funcionarios.find((f: any) => f.id === selectedQuota?.profissional_interno_id)?.nome}</p>
-              <p className="text-xs text-muted-foreground">Vagas usadas atualmente: {selectedQuota?.vagas_usadas}</p>
+              <p className="text-xs text-muted-foreground">{quotaEditMode === 'renew'
+                ? 'A nova cota começa com 0 vagas usadas. A cota anterior e sua agenda serão preservadas.'
+                : `Vagas usadas atualmente: ${selectedQuota?.vagas_usadas}`}</p>
             </div>
             
             <div className="grid grid-cols-2 gap-4">
               <div className="col-span-2 space-y-2">
                 <Label>Unidade da cota</Label>
-                <Select value={quotaForm.unidade_id} onValueChange={v => setQuotaForm(p => ({ ...p, unidade_id: v }))}>
+                <Select value={quotaForm.unidade_id} disabled={quotaEditMode === 'renew'} onValueChange={v => setQuotaForm(p => ({ ...p, unidade_id: v }))}>
                   <SelectTrigger><SelectValue placeholder="Selecione a unidade" /></SelectTrigger>
                   <SelectContent>{unidadesVisiveis.map((u: any) => <SelectItem key={u.id} value={u.id}>{u.nome}</SelectItem>)}</SelectContent>
                 </Select>
                 {!selectedQuota?.unidade_id && <p className="text-xs text-destructive">Cota sem unidade: novos agendamentos ficam bloqueados até a correção.</p>}
               </div>
+              {quotaEditMode === 'renew' && <div className="col-span-2 space-y-2">
+                <Label>Validade da nova cota</Label>
+                <Select value={renewWindowMode} onValueChange={(value: 'date' | 'period') => {
+                  setRenewWindowMode(value);
+                  setQuotaForm(p => ({ ...p, periodo_fim: value === 'date' ? p.periodo_inicio : '', horario_inicio: '', horario_fim: '' }));
+                }}>
+                  <SelectTrigger aria-label="Validade da nova cota"><SelectValue /></SelectTrigger>
+                  <SelectContent><SelectItem value="date">Data específica</SelectItem><SelectItem value="period">Período</SelectItem></SelectContent>
+                </Select>
+                {renewWindowMode === 'date' && <>
+                  <Label htmlFor="renew-quota-date">Nova data *</Label>
+                  <Input id="renew-quota-date" type="date" min={todayLocalStr()} value={quotaForm.periodo_inicio} onChange={e => setQuotaForm(p => ({ ...p, periodo_inicio: e.target.value, periodo_fim: e.target.value, horario_inicio: '', horario_fim: '' }))} />
+                </>}
+              </div>}
               <div className="space-y-2">
-                <Label>Vagas Totais</Label>
+                <Label htmlFor="quota-total">Vagas Totais</Label>
                 <Input 
+                  id="quota-total"
                   type="number" 
-                  min={selectedQuota?.vagas_usadas || 1} 
+                  min={quotaEditMode === 'renew' ? 1 : selectedQuota?.vagas_usadas || 1}
                   value={quotaForm.vagas_total} 
                   onChange={e => setQuotaForm(p => ({ ...p, vagas_total: Number(e.target.value) }))} 
                 />
@@ -1021,7 +1112,7 @@ const ProfissionaisExternos: React.FC = () => {
                       }));
                     }}
                   >
-                    <SelectTrigger><SelectValue placeholder="Selecione uma disponibilidade válida" /></SelectTrigger>
+                    <SelectTrigger aria-label="Disponibilidade nesta data"><SelectValue placeholder="Selecione uma disponibilidade válida" /></SelectTrigger>
                     <SelectContent>
                       {quotaDateAvailabilities.map(d => (
                         <SelectItem key={d.id} value={d.id}>
@@ -1052,21 +1143,21 @@ const ProfissionaisExternos: React.FC = () => {
                 </div>
               )}
               <div className="space-y-2">
-                <Label>Horário Início</Label>
-                <Input type="time" value={quotaForm.horario_inicio} disabled={!!quotaSpecificDate} onChange={e => setQuotaForm(p => ({ ...p, horario_inicio: e.target.value }))} />
+                <Label htmlFor="quota-hour-start">Horário Início</Label>
+                <Input id="quota-hour-start" type="time" value={quotaForm.horario_inicio} disabled={!!quotaSpecificDate} onChange={e => setQuotaForm(p => ({ ...p, horario_inicio: e.target.value }))} />
               </div>
               <div className="space-y-2">
-                <Label>Horário Fim</Label>
-                <Input type="time" value={quotaForm.horario_fim} disabled={!!quotaSpecificDate} onChange={e => setQuotaForm(p => ({ ...p, horario_fim: e.target.value }))} />
+                <Label htmlFor="quota-hour-end">Horário Fim</Label>
+                <Input id="quota-hour-end" type="time" value={quotaForm.horario_fim} disabled={!!quotaSpecificDate} onChange={e => setQuotaForm(p => ({ ...p, horario_fim: e.target.value }))} />
+              </div>
+              {(quotaEditMode !== 'renew' || renewWindowMode === 'period') && <><div className="space-y-2">
+                <Label htmlFor="quota-period-start">Início Período</Label>
+                <Input id="quota-period-start" type="date" min={quotaEditMode === 'renew' ? todayLocalStr() : undefined} value={quotaForm.periodo_inicio} onChange={e => setQuotaForm(p => ({ ...p, periodo_inicio: e.target.value }))} />
               </div>
               <div className="space-y-2">
-                <Label>Início Período</Label>
-                <Input type="date" value={quotaForm.periodo_inicio} onChange={e => setQuotaForm(p => ({ ...p, periodo_inicio: e.target.value }))} />
-              </div>
-              <div className="space-y-2">
-                <Label>Fim Período</Label>
-                <Input type="date" value={quotaForm.periodo_fim} onChange={e => setQuotaForm(p => ({ ...p, periodo_fim: e.target.value }))} />
-              </div>
+                <Label htmlFor="quota-period-end">Fim Período</Label>
+                <Input id="quota-period-end" type="date" min={quotaForm.periodo_inicio || undefined} value={quotaForm.periodo_fim} onChange={e => setQuotaForm(p => ({ ...p, periodo_fim: e.target.value }))} />
+              </div></>}
             </div>
             {quotaForm.periodo_inicio && quotaForm.periodo_fim && (
               <p className="text-xs rounded-md border bg-muted/40 p-2 text-muted-foreground">
@@ -1076,20 +1167,20 @@ const ProfissionaisExternos: React.FC = () => {
               </p>
             )}
 
-            <div className="flex items-center gap-2 py-2">
+            {quotaEditMode !== 'renew' && <div className="flex items-center gap-2 py-2">
               <Checkbox id="quota-ativo" checked={quotaForm.ativo} onCheckedChange={c => setQuotaForm(p => ({ ...p, ativo: !!c }))} />
               <Label htmlFor="quota-ativo">Cota Ativa</Label>
-            </div>
+            </div>}
 
             <div className="space-y-2">
-              <Label htmlFor="quota-change-reason">Motivo da alteração *</Label>
+              <Label htmlFor="quota-change-reason">{quotaEditMode === 'renew' ? 'Justificativa da renovação *' : 'Motivo da alteração *'}</Label>
               <Input id="quota-change-reason" value={quotaChangeReason} onChange={e => setQuotaChangeReason(e.target.value)} placeholder="Informe o motivo para auditoria" />
               <p className="text-xs text-muted-foreground">Obrigatório para auditoria (mínimo de 3 caracteres).</p>
             </div>
 
             <Button onClick={handleUpdateQuota} disabled={savingQuota} className="w-full gradient-primary text-primary-foreground">
               {savingQuota && <Loader2 className="w-4 h-4 animate-spin mr-2" />}
-              Salvar Alterações
+              {quotaEditMode === 'renew' ? 'Criar Nova Cota' : 'Salvar Alterações'}
             </Button>
           </div>
         </DialogContent>
