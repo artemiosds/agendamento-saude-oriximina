@@ -7,20 +7,28 @@ import { normalizeProcedureCid, partitionProcedureCids, type ProcedureCidOption 
 interface Props {
   options?: ProcedureCidOption[];
   selected: string[];
-  error?: string;
+  lookupUnavailable?: boolean;
   onChange: (codes: string[]) => void;
   onAddManual?: (typedCode: string) => Promise<void>;
 }
 
 /** Search is local to this procedure; it never queries the general CID catalog. */
-export default React.memo(function ProcedureCidPicker({ options, selected, error, onChange, onAddManual }: Props) {
+export default React.memo(function ProcedureCidPicker({ options, selected, lookupUnavailable, onChange, onAddManual }: Props) {
   const [query, setQuery] = useState('');
   const page = useProgressiveResults(options, query);
   const [adding, setAdding] = useState(false);
   const [manualError, setManualError] = useState('');
   const requestRef = useRef(0);
-  useEffect(() => { requestRef.current += 1; setManualError(''); setAdding(false); return () => { requestRef.current += 1; }; }, [options, error]);
-  const manualAllowed = !!onAddManual && (!!error || (!!options && options.length === 0));
+  const inputRef = useRef<HTMLInputElement>(null);
+  const focusAtOpen = useRef(document.activeElement);
+  useEffect(() => { requestRef.current += 1; setManualError(''); setAdding(false); return () => { requestRef.current += 1; }; }, [options, lookupUnavailable]);
+  const manualAllowed = !!onAddManual && (lookupUnavailable || options?.length === 0);
+  useEffect(() => {
+    // Avoid pulling focus away from another field if the lookup arrives late.
+    if (manualAllowed && (document.activeElement === focusAtOpen.current || document.activeElement === document.body)) {
+      inputRef.current?.focus({ preventScroll: true });
+    }
+  }, [manualAllowed]);
   const addManual = async () => {
     if (!manualAllowed || adding || !query.trim()) return;
     const request = ++requestRef.current;
@@ -40,12 +48,12 @@ export default React.memo(function ProcedureCidPicker({ options, selected, error
   return <div className="space-y-2">
     <div className="relative">
       <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-foreground pointer-events-none" />
-      <Input aria-label={manualAllowed ? "Digitar CID manualmente" : "Pesquisar CIDs relacionados ao procedimento"} value={query} onChange={e => { setQuery(e.target.value); setManualError(''); }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (manualAllowed) void addManual(); } }} placeholder={manualAllowed ? "Digite o código CID-10, por exemplo Z000..." : "Pesquisar somente CIDs relacionados a este procedimento..."} className="pl-7 h-8 text-xs text-foreground" />
+      <Input ref={inputRef} aria-label={manualAllowed ? "Digitar CID manualmente" : "Pesquisar CIDs relacionados ao procedimento"} value={query} onChange={e => { setQuery(e.target.value); setManualError(''); }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (manualAllowed) void addManual(); } }} placeholder={manualAllowed ? "Digite o código CID-10, por exemplo Z000..." : "Pesquisar somente CIDs relacionados a este procedimento..."} className="pl-7 h-8 text-xs text-foreground" />
     </div>
     <p className="text-xs font-semibold text-foreground">CIDs relacionados ao procedimento</p>
-    {error ? <p role="alert" className="text-xs font-medium text-amber-900 dark:text-amber-200">Não foi possível conferir os CIDs: {error} Os CIDs já salvos foram preservados. Você pode informar um CID clínico; a compatibilidade SIGTAP ficará pendente, sem impedir o atendimento.</p>
-      : !options ? <p className="text-xs text-foreground">Conferindo CIDs da competência...</p>
-      : filtered.length === 0 ? <p className="text-xs text-foreground">{options.length ? 'Nenhum CID relacionado a este procedimento corresponde à busca.' : 'O catálogo desta competência não informa uma lista restritiva de CIDs para este procedimento. Os diagnósticos já registrados serão preservados.'}</p>
+    {lookupUnavailable ? <p className="text-xs text-foreground">Os CIDs já registrados foram preservados. Você pode digitar um código CID-10.</p>
+      : !options ? <p className="text-xs text-foreground">Buscando CIDs relacionados...</p>
+      : filtered.length === 0 ? <p className="text-xs text-foreground">{options.length ? 'Nenhum CID relacionado a este procedimento corresponde à busca.' : 'Este procedimento não possui lista restritiva cadastrada. Digite o código CID-10 desejado.'}</p>
       : <div className="flex flex-wrap gap-1.5">{filtered.slice(0, page.limit).map(item => {
         const checked = selectedSet.has(item.codigo);
         return <button type="button" key={item.codigo} aria-pressed={checked} title={item.descricao || item.codigo}
@@ -57,13 +65,12 @@ export default React.memo(function ProcedureCidPicker({ options, selected, error
           {item.descricao && <span>· {item.descricao}</span>}
         </button>;
       })}</div>}
-    {!error && options && filtered.length > page.limit && <button type="button" onClick={page.showMore}
+    {!lookupUnavailable && options && filtered.length > page.limit && <button type="button" onClick={page.showMore}
       className="rounded-md border px-3 py-1.5 text-xs font-semibold text-primary hover:bg-accent">
       Ver mais CIDs ({page.limit} de {filtered.length})
     </button>}
     {options && options.length > 0 && selected.length > 0 && <p className="text-xs text-foreground">CIDs registrados: {selected.join(', ')}.</p>}
     {manualAllowed && <div className="space-y-1">
-      <p className="text-xs text-foreground">{error ? 'Informe o código CID-10 conforme o diagnóstico clínico e revise a compatibilidade quando o catálogo voltar.' : 'Sem lista restritiva no SIGTAP desta competência. Você pode informar um CID do catálogo CID-10, conforme o diagnóstico clínico.'}</p>
       <button type="button" disabled={adding || !query.trim()} onClick={() => void addManual()} className="rounded-md border border-sky-900 bg-sky-800 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60">{adding ? 'Conferindo CID...' : 'Adicionar CID informado'}</button>
       {manualError && <p role="alert" className="text-xs font-medium text-red-800 dark:text-red-200">{manualError}</p>}
     </div>}

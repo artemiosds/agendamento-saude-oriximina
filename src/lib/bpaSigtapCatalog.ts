@@ -128,6 +128,7 @@ const CATALOG_CACHE_DB = "bpa-sigtap-catalog";
 const FALLBACK_CACHE_TTL = 6 * 60 * 60 * 1000;
 const EXACT_CACHE_TTL = 30 * 24 * 60 * 60 * 1000;
 const memoryExpires = new Map<string, number>();
+const cachedCatalogReads = new Map<string, Promise<BpaSigtapCatalog | null>>();
 interface StoredCatalog {
   version: number;
   requested: string;
@@ -363,6 +364,28 @@ export function parseBpaSigtapCatalog(
 /** Competência efetivamente usada por catálogo carregado (pode ser anterior à pedida). */
 export const getCompetenciaReferenciaCatalogo = (catalog?: BpaSigtapCatalog | null): string =>
   (catalog && competenciaUsadaPorCatalogo.get(catalog)) || "";
+
+/** Clinical screens can reuse a catalog already downloaded by another feature.
+ * A cache miss never starts or waits for an external download. */
+export async function readCachedBpaSigtapCatalog(competencia: string): Promise<BpaSigtapCatalog | null> {
+  if (!/^\d{6}$/.test(competencia)) return null;
+  const cached = cache.get(competencia);
+  if (cached && (memoryExpires.get(competencia) ?? 0) > Date.now()) return cached;
+  const pending = cachedCatalogReads.get(competencia);
+  if (pending) return pending;
+  const read = (async () => {
+    const stored = restoreStoredCatalog(await catalogStorage("readonly", competencia), competencia);
+    if (!stored) return null;
+    if (!cache.has(competencia) && cache.size < 3) {
+      cache.set(competencia, Promise.resolve(stored.catalog));
+      memoryExpires.set(competencia, stored.expires);
+    }
+    return stored.catalog;
+  })();
+  cachedCatalogReads.set(competencia, read);
+  try { return await read; }
+  finally { cachedCatalogReads.delete(competencia); }
+}
 
 export function loadBpaSigtapCatalog(competencia: string): Promise<BpaSigtapCatalog> {
   if (!/^\d{6}$/.test(competencia)) throw new Error("Competência SIGTAP inválida");

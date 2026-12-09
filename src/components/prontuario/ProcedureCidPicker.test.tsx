@@ -36,8 +36,8 @@ describe('Busca restrita de CID no procedimento', () => {
   });
   it('não apaga seleção quando a consulta falha ou não há lista restritiva', () => {
     const change = vi.fn();
-    const { rerender } = render(<ProcedureCidPicker error="Rede indisponível" selected={['F840']} onChange={change} />);
-    expect(screen.getByRole('alert')).toBeInTheDocument();
+    const { rerender } = render(<ProcedureCidPicker lookupUnavailable selected={['F840']} onChange={change} />);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByText(/CIDs registrados/)).toHaveTextContent('F840');
     rerender(<ProcedureCidPicker options={[]} selected={['F840']} onChange={change} />);
     expect(screen.queryByRole('note')).not.toBeInTheDocument();
@@ -54,15 +54,15 @@ describe('campo manual condicionado ao catálogo', () => {
   expect(screen.queryByText('Adicionar CID informado')).not.toBeInTheDocument();
   fireEvent.change(screen.getByRole('textbox'),{target:{value:'Z000'}});
   expect(screen.queryByText('Adicionar CID informado')).not.toBeInTheDocument();
-  rerender(<ProcedureCidPicker {...props} error="Consulta falhou" />);
+  rerender(<ProcedureCidPicker {...props} lookupUnavailable />);
   expect(screen.getByText('Adicionar CID informado')).toBeInTheDocument();
-  expect(screen.getByRole('alert')).toHaveTextContent('compatibilidade SIGTAP ficará pendente');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   rerender(<ProcedureCidPicker {...props} options={[]} />);
   expect(screen.getByText('Adicionar CID informado')).toBeInTheDocument();
  });
- it('aceita digitação durante 403, preserva seleção e não envia formulário', async () => {
+ it('aceita digitação se a consulta local falhar, preserva seleção e não envia formulário', async () => {
   const manual=vi.fn().mockResolvedValue(undefined),change=vi.fn(),submit=vi.fn(e=>e.preventDefault());
-  render(<form onSubmit={submit}><ProcedureCidPicker error="HTTP 403" selected={['F840']} onChange={change} onAddManual={manual}/></form>);
+  render(<form onSubmit={submit}><ProcedureCidPicker lookupUnavailable selected={['F840']} onChange={change} onAddManual={manual}/></form>);
   fireEvent.change(screen.getByRole('textbox'),{target:{value:'Z00.0'}});
   fireEvent.keyDown(screen.getByRole('textbox'),{key:'Enter'});
   await waitFor(()=>expect(manual).toHaveBeenCalledWith('Z00.0'));
@@ -72,6 +72,8 @@ describe('campo manual condicionado ao catálogo', () => {
  it('confirma o código digitado e não submete o formulário com Enter', async () => {
   const manual=vi.fn().mockResolvedValue(undefined),submit=vi.fn(e=>e.preventDefault());
   render(<form onSubmit={submit}><ProcedureCidPicker options={[]} selected={[]} onChange={vi.fn()} onAddManual={manual}/></form>);
+  expect(screen.getByRole('textbox', { name: 'Digitar CID manualmente' })).toHaveFocus();
+  expect(screen.getByText('Este procedimento não possui lista restritiva cadastrada. Digite o código CID-10 desejado.')).toBeInTheDocument();
   fireEvent.change(screen.getByRole('textbox'),{target:{value:'Z000'}});
   fireEvent.keyDown(screen.getByRole('textbox'),{key:'Enter'});
   await waitFor(()=>expect(manual).toHaveBeenCalledWith('Z000'));

@@ -1,5 +1,5 @@
 import { instrumentoRotulo, orientacaoInstrumento } from './sigtapInstruments';
-import { loadBpaSigtapCatalog, getCompetenciaReferenciaCatalogo, avaliarCboSigtap, mensagemCboSigtap } from "./bpaSigtapCatalog";
+import { loadBpaSigtapCatalog, readCachedBpaSigtapCatalog, getCompetenciaReferenciaCatalogo, avaliarCboSigtap, mensagemCboSigtap } from "./bpaSigtapCatalog";
 import { supabase } from "@/integrations/supabase/client";
 
 export type SigtapClinicalStatus = "compatível" | "incompatível" | "indeterminado";
@@ -8,6 +8,7 @@ export interface SigtapClinicalValidationInput {
   procedimento: string;
   competencia: string;
   usarReferenciaAnterior?: boolean;
+  somenteCache?: boolean;
   cbo?: string | null;
   dataNascimento?: string | null;
   dataAtendimento?: string | null;
@@ -221,8 +222,12 @@ export async function validarCompatibilidadeClinicaSigtap(
 
   let catalog;
   try {
-    catalog = await loadBpaSigtapCatalog(competencia);
+    catalog = input.somenteCache
+      ? await readCachedBpaSigtapCatalog(competencia)
+      : await loadBpaSigtapCatalog(competencia);
+    if (!catalog) return { ...base, catalogoIndisponivel: true };
   } catch (error: any) {
+    if (input.somenteCache) return { ...base, catalogoIndisponivel: true };
     if (input.usarReferenciaAnterior) {
       for (let monthsBack = 1; monthsBack <= 3; monthsBack++) {
         const referencia = previousCompetencia(competencia, monthsBack);

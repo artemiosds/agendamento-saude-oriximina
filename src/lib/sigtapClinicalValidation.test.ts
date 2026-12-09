@@ -3,9 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("./bpaSigtapCatalog", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./bpaSigtapCatalog")>()),
   loadBpaSigtapCatalog: vi.fn(),
+  readCachedBpaSigtapCatalog: vi.fn(),
 }));
 
-import { loadBpaSigtapCatalog } from "./bpaSigtapCatalog";
+import { loadBpaSigtapCatalog, readCachedBpaSigtapCatalog } from "./bpaSigtapCatalog";
 import {
   calcularIdadeMesesSigtap,
   competenciaFromDate,
@@ -16,6 +17,18 @@ import {
 const loadMock = vi.mocked(loadBpaSigtapCatalog);
 
 describe("validação clínica SIGTAP", () => {
+  it("usa somente o cache quando solicitado e deixa a conferência pendente em cache frio", async () => {
+    const input = { procedimento: "0301010048", competencia: "202609", cbo: "223810", somenteCache: true, usarReferenciaAnterior: true };
+    const cached = vi.mocked(readCachedBpaSigtapCatalog);
+    cached.mockResolvedValueOnce(null);
+    expect(await validarCompatibilidadeClinicaSigtap(input)).toMatchObject({ status: "indeterminado", catalogoIndisponivel: true });
+    expect(loadMock).not.toHaveBeenCalled();
+    const catalog = await loadMock("202609");
+    loadMock.mockClear();
+    cached.mockResolvedValueOnce(catalog);
+    expect(await validarCompatibilidadeClinicaSigtap({ ...input, cbo: "999999" })).toMatchObject({ status: "incompatível" });
+    expect(loadMock).not.toHaveBeenCalled();
+  });
   beforeEach(() => {
     loadMock.mockReset();
     loadMock.mockResolvedValue(

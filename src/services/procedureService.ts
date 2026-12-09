@@ -1,4 +1,5 @@
 import { supabase } from '@/integrations/supabase/client';
+import { sigtapCodeVariants } from '@/lib/sigtapCode';
 
 // Mantém a interface usada por Tratamentos/Regulação/Prontuário
 export interface ProcedimentoDB {
@@ -365,13 +366,28 @@ export const procedureService = {
   },
 
   async getCidsForProcedure(codigo: string): Promise<{ codigo: string; descricao: string }[]> {
-    return lookup(`procedure-cids:${codigo}`, async () => {
-      const { data, error } = await (supabase as any)
-        .from('sigtap_procedimento_cids')
-        .select('cid_codigo, cid_descricao')
-        .eq('procedimento_codigo', codigo);
-      // Keep every returned CID; never truncate to fit the cache.
-      return { value: (data || []).map((r: any) => ({ codigo: r.cid_codigo, descricao: r.cid_descricao })), cacheable: !error && data != null };
+    const codes = sigtapCodeVariants(codigo);
+    if (!codes.length) return [];
+    return lookup(`procedure-cids:${codes.join('|')}`, async () => {
+      const cids = new Map<string, { codigo: string; descricao: string }>();
+      const pageSize = 500;
+      for (let offset = 0; ; offset += pageSize) {
+        const { data, error } = await supabase.from('sigtap_procedimento_cids')
+          .select('cid_codigo,cid_descricao')
+          .in('procedimento_codigo', codes)
+          .order('cid_codigo').order('id')
+          .range(offset, offset + pageSize - 1);
+        if (error) throw error;
+        for (const row of data || []) {
+          const codigo = row.cid_codigo?.trim().toUpperCase().replace(/\./g, '');
+          const descricao = row.cid_descricao?.trim() || '';
+          if (codigo && (!cids.has(codigo) || (!cids.get(codigo)?.descricao && descricao))) {
+            cids.set(codigo, { codigo, descricao });
+          }
+        }
+        if (!data || data.length < pageSize) break;
+      }
+      return { value: [...cids.values()], cacheable: true };
     });
   },
 
@@ -383,7 +399,13 @@ export const procedureService = {
     const { data, error } = await (supabase as any).from('cid10_codigos')
       .select('codigo,descricao').in('codigo', [code, dotted]).limit(1).maybeSingle();
     if (error) throw error;
-    return data ? { codigo: code, descricao: data.descricao || '' } : null;
+    if (data?.descricao?.trim()) return { codigo: code, descricao: data.descricao.trim() };
+    const { data: linked, error: linkError } = await supabase.from('sigtap_procedimento_cids')
+      .select('cid_descricao').in('cid_codigo', [...new Set([code, dotted])])
+      .not('cid_descricao', 'is', null).neq('cid_descricao', '').limit(1).maybeSingle();
+    if (linkError) throw linkError;
+    if (!data && !linked) return null;
+    return { codigo: code, descricao: linked?.cid_descricao?.trim() || '' };
   },
 
   async searchCids(query: string): Promise<{ codigo: string; descricao: string }[]> {

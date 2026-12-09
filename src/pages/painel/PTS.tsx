@@ -1,3 +1,4 @@
+import { procedureService } from '@/services/procedureService';
 import PtsOverview, { PtsGoalSummary } from '@/components/pts/PtsOverview';
 import { readAllPtsPages, reviewState } from '@/lib/ptsOverview';
 import ProcedureCidPicker from "@/components/prontuario/ProcedureCidPicker";
@@ -303,7 +304,7 @@ const PTS: React.FC = () => {
   const ptsCidEpochRef = useRef(0);
   if (ptsCidScopeRef.current !== ptsCidScope) { ptsCidScopeRef.current = ptsCidScope; ptsCidEpochRef.current += 1; }
   const [verifiedCidScope, setVerifiedCidScope] = useState('');
-  const [ptsCidError, setPtsCidError] = useState('');
+  const [unavailableCidScope, setUnavailableCidScope] = useState('');
   const ptsCidOptions = useMemo(() => verifiedCidScope === ptsCidScope && !loadingCids ? validCids.map(c => ({ codigo: c.cid_codigo, descricao: c.cid_descricao })) : undefined, [verifiedCidScope, ptsCidScope, loadingCids, validCids]);
 
 
@@ -382,6 +383,7 @@ const PTS: React.FC = () => {
       procedimento: codigo,
       competencia,
       usarReferenciaAnterior: true,
+      somenteCache: true,
       cbo,
       dataNascimento: nascimento,
       dataAtendimento: dataRef,
@@ -450,17 +452,20 @@ const PTS: React.FC = () => {
     loadSigtapProcsForSpecialties(form.especialidades_envolvidas);
   }, [form.especialidades_envolvidas, dialogOpen, isFisioterapeuta, isMaster, loadSigtapProcsForSpecialties]);
 
-  // Only a successfully read exact-month catalog can authorize manual entry.
   useEffect(() => {
     let active = true;
-    setVerifiedCidScope(''); setPtsCidError(''); setValidCids([]);
+    setVerifiedCidScope(''); setUnavailableCidScope(''); setValidCids([]);
     if (!dialogOpen || !selectedProcCodigo) { setLoadingCids(false); return; }
     setLoadingCids(true);
     void loadProcedureCidOptions(selectedProcCodigo, ptsCidCompetencia).then(options => {
       if (!active) return;
       setValidCids(options.map(c => ({ cid_codigo: c.codigo, cid_descricao: c.descricao })));
       setVerifiedCidScope(ptsCidScope);
-    }).catch(error => { if (active) setPtsCidError(error instanceof Error ? error.message : 'Falha ao conferir os CIDs.'); })
+    }).catch(error => {
+      if (!active) return;
+      console.warn('[PTS] Leitura dos CIDs:', error);
+      setUnavailableCidScope(ptsCidScope);
+    })
       .finally(() => { if (active) setLoadingCids(false); });
     return () => { active = false; };
   }, [dialogOpen, selectedProcCodigo, ptsCidCompetencia, ptsCidScope]);
@@ -746,6 +751,16 @@ const PTS: React.FC = () => {
     printViaIframe(html);
   }, [unidades]);
 
+  const loadPtsRelatedCids = async (procedure: string): Promise<SelectedCid[]> => {
+    try {
+      const cids = await procedureService.getCidsForProcedure(procedure);
+      return cids.map(cid => ({ cid_codigo: cid.codigo, cid_descricao: cid.descricao }));
+    } catch (error) {
+      console.warn('[PTS] Leitura dos CIDs relacionados:', error);
+      return [];
+    }
+  };
+
   const handleAddSigtap = async () => {
     if (!selectedProcCodigo) return;
     const proc = sigtapProcs.find(p => p.codigo === selectedProcCodigo);
@@ -764,10 +779,7 @@ const PTS: React.FC = () => {
     setSigtapSelecionados(prev => [...prev, newItem]);
     setSelectedProcCodigo('');
     if (proc.especialidade === 'fonoaudiologia') {
-      const { data: relatedCids } = await supabase
-        .from('sigtap_procedimento_cids')
-        .select('cid_codigo, cid_descricao')
-        .eq('procedimento_codigo', proc.codigo);
+      const relatedCids = await loadPtsRelatedCids(proc.codigo);
       const cidsToAdd: SelectedCid[] = [];
       if (relatedCids && relatedCids.length > 0) {
         setCidsSelecionados(prev => {
@@ -802,13 +814,15 @@ const PTS: React.FC = () => {
     const currentProc = sigtapProcs.find(p => p.codigo === procedure);
     if (currentProc?.especialidade === 'fonoaudiologia' && editingPts) {
       const { error } = await (supabase as any).from('pts_cid').upsert({ pts_id: editingPts.id, ...newCid }, { onConflict: 'pts_id, cid_codigo' });
-      if (error) throw error;
+      if (error) {
+        console.warn('[PTS] Gravação do CID:', error);
+        throw new Error('Não foi possível salvar o CID. Tente novamente.');
+      }
     }
     if (epoch !== ptsCidEpochRef.current) return;
     setCidsSelecionados(prev => prev.some(c => normalizeProcedureCid(c.cid_codigo) === code) ? prev : [...prev, newCid]);
     setCidSearch('');
     toast.success(`CID ${code} adicionado.`);
-    if (cid.compatibilityPending) toast.warning('CID clínico incluído no PTS. Compatibilidade SIGTAP pendente; os CIDs já salvos foram preservados.');
   };
 
   const removeSigtap = (codigo: string) => setSigtapSelecionados(prev => prev.filter(s => s.procedimento_codigo !== codigo));
@@ -966,7 +980,7 @@ const PTS: React.FC = () => {
         const newItem: SelectedSigtap = { procedimento_codigo: proc.codigo, procedimento_nome: proc.nome, especialidade: proc.especialidade };
         finalSigtap.push(newItem);
         if (proc.especialidade === 'fonoaudiologia') {
-          const { data: relatedCids } = await supabase.from('sigtap_procedimento_cids').select('cid_codigo, cid_descricao').eq('procedimento_codigo', proc.codigo);
+          const relatedCids = await loadPtsRelatedCids(proc.codigo);
           if (relatedCids && relatedCids.length > 0) {
             const currentCidCodes = new Set(finalCids.map(c => c.cid_codigo));
             finalCids.push(...relatedCids.filter(c => !currentCidCodes.has(c.cid_codigo)));
@@ -1904,7 +1918,7 @@ const PTS: React.FC = () => {
                           <ProcedureCidPicker
                             key={ptsCidScope}
                             options={ptsCidOptions}
-                            error={ptsCidError || undefined}
+                            lookupUnavailable={unavailableCidScope === ptsCidScope}
                             selected={cidsSelecionados.filter(c => !validCids.length || validCids.some(v => v.cid_codigo === c.cid_codigo)).map(c => c.cid_codigo)}
                             onAddManual={async code => { await handleAddCid({ cid_codigo: code, cid_descricao: '' }); }}
                             onChange={codes => {

@@ -8,6 +8,15 @@ export const sigtapCodeKey = (code: string): string => {
 
 export const sigtapCodeLabel = (code: string): string => sigtapCodeKey(code);
 
+export function sigtapCodeVariants(code: string): string[] {
+  const original = code.trim();
+  if (!original) return [];
+  const digits = sigtapCodeKey(original);
+  if (!/^\d{10}$/.test(digits)) return [original];
+  const masked = `${digits.slice(0, 2)}.${digits.slice(2, 4)}.${digits.slice(4, 6)}.${digits.slice(6, 9)}-${digits[9]}`;
+  return [...new Set([digits, masked, original])];
+}
+
 /** Prefer the official ten-digit row while keeping the original row untouched. */
 export function uniqueSigtapCodes<T extends { codigo: string }>(items: T[]): T[] {
   const byCode = new Map<string, T>();

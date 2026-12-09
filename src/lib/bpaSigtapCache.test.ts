@@ -47,6 +47,18 @@ async function network(comp='202611') {
 beforeEach(async()=>{vi.resetModules();localStorage.clear();db=indexedDbFixture();vi.stubGlobal('indexedDB',{open:db.open});await network();});
 afterEach(()=>{vi.unstubAllGlobals();vi.restoreAllMocks();});
 describe('SIGTAP: cache persistente por competência',()=>{
+ it('consulta clínica reaproveita o cache persistente sem baixar catálogo em caso de ausência', async () => {
+  const api = await import('./bpaSigtapCatalog');
+  expect(await api.readCachedBpaSigtapCatalog('202611')).toBeNull();
+  expect(fetchMock).not.toHaveBeenCalled();
+  await api.loadBpaSigtapCatalog('202611');
+  vi.resetModules(); fetchMock.mockClear();
+  const reloaded = await import('./bpaSigtapCatalog');
+  const catalog = await reloaded.readCachedBpaSigtapCatalog('202611');
+  expect(catalog?.get('0301010048')?.cids.has('Z000')).toBe(true);
+  expect(await reloaded.readCachedBpaSigtapCatalog('202610')).toBeNull();
+  expect(fetchMock).not.toHaveBeenCalled();
+ });
  it('baixa uma vez e restaura Map, Sets, CID, competência e exceção indígena depois de recarregar o módulo',async()=>{
   const first=await import('./bpaSigtapCatalog');
   const catalog=await first.loadBpaSigtapCatalog('202611');
