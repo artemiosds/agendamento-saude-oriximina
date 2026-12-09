@@ -365,25 +365,55 @@ export const procedureService = {
   },
 
   async getCidsForProcedure(codigo: string): Promise<{ codigo: string; descricao: string }[]> {
-    return lookup(`procedure-cids:${codigo}`, async () => {
+    const digits = codigo.replace(/\D/g, '');
+    const formatted = digits.length === 10
+      ? `${digits.slice(0, 2)}.${digits.slice(2, 4)}.${digits.slice(4, 6)}.${digits.slice(6, 9)}-${digits.slice(9)}`
+      : '';
+    const searchCodes = Array.from(new Set([codigo, digits, formatted].filter(Boolean)));
+    if (searchCodes.length === 0) return [];
+
+    return lookup(`procedure-cids:${searchCodes.slice().sort().join('|')}`, async () => {
       const { data, error } = await (supabase as any)
         .from('sigtap_procedimento_cids')
         .select('cid_codigo, cid_descricao')
-        .eq('procedimento_codigo', codigo);
-      // Keep every returned CID; never truncate to fit the cache.
-      return { value: (data || []).map((r: any) => ({ codigo: r.cid_codigo, descricao: r.cid_descricao })), cacheable: !error && data != null };
+        .in('procedimento_codigo', searchCodes)
+        .order('cid_codigo');
+      if (error) throw error;
+      const seen = new Set<string>();
+      const value = (data || []).reduce((acc: { codigo: string; descricao: string }[], row: any) => {
+        const cid = String(row.cid_codigo || '').trim().toUpperCase();
+        const descricao = String(row.cid_descricao || '').trim();
+        if (!cid || seen.has(cid)) return acc;
+        seen.add(cid);
+        acc.push({ codigo: cid, descricao });
+        return acc;
+      }, []);
+      return { value, cacheable: data != null };
     });
   },
 
-  /** Exact read on explicit confirmation; no global search and no write. */
+  /** Busca CID-10 localmente, aceitando código com ou sem máscara. */
   async getCidByCode(value: string): Promise<{ codigo: string; descricao: string } | null> {
     const code = value.trim().toUpperCase().replace(/\./g, '');
     if (!/^[A-Z][0-9]{2}[A-Z0-9]?$/.test(code)) return null;
     const dotted = code.length === 4 ? `${code.slice(0, 3)}.${code.slice(3)}` : code;
+    const searchCodes = Array.from(new Set([code, dotted]));
+
     const { data, error } = await (supabase as any).from('cid10_codigos')
-      .select('codigo,descricao').in('codigo', [code, dotted]).limit(1).maybeSingle();
+      .select('codigo,descricao').in('codigo', searchCodes).limit(1).maybeSingle();
     if (error) throw error;
-    return data ? { codigo: code, descricao: data.descricao || '' } : null;
+    if (data) return { codigo: code, descricao: data.descricao || '' };
+
+    const { data: linked, error: linkedError } = await (supabase as any)
+      .from('sigtap_procedimento_cids')
+      .select('cid_codigo,cid_descricao')
+      .in('cid_codigo', searchCodes)
+      .limit(1)
+      .maybeSingle();
+    if (linkedError) throw linkedError;
+    return linked?.cid_codigo
+      ? { codigo: code, descricao: linked.cid_descricao || '' }
+      : null;
   },
 
   async searchCids(query: string): Promise<{ codigo: string; descricao: string }[]> {

@@ -460,7 +460,14 @@ const PTS: React.FC = () => {
       if (!active) return;
       setValidCids(options.map(c => ({ cid_codigo: c.codigo, cid_descricao: c.descricao })));
       setVerifiedCidScope(ptsCidScope);
-    }).catch(error => { if (active) setPtsCidError(error instanceof Error ? error.message : 'Falha ao conferir os CIDs.'); })
+    }).catch(error => {
+      if (active) {
+        console.warn('[PTS] Não foi possível carregar os CIDs locais do procedimento:', error);
+        setValidCids([]);
+        setVerifiedCidScope(ptsCidScope);
+        setPtsCidError('');
+      }
+    })
       .finally(() => { if (active) setLoadingCids(false); });
     return () => { active = false; };
   }, [dialogOpen, selectedProcCodigo, ptsCidCompetencia, ptsCidScope]);

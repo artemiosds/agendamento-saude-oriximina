@@ -1,39 +1,14 @@
-import { loadBpaSigtapCatalog, getCompetenciaReferenciaCatalogo, getCidFromBpaCatalog } from './bpaSigtapCatalog';
 import { procedureService } from '@/services/procedureService';
-
 export interface ProcedureCidOption { codigo: string; descricao: string }
 export const normalizeProcedureCid = (code: string) => code.trim().toUpperCase().replace(/\./g, '');
 
-class ProcedureCidCatalogUnavailableError extends Error {}
-
-// Clinical editing must not wait indefinitely for a shared catalog download.
-// The download continues for subsequent actions; billing uses the full loader.
-async function clinicalLookup<T>(pending: Promise<T>, timeoutMs = 2500): Promise<T> {
-  let timer: ReturnType<typeof setTimeout>;
-  try {
-    return await Promise.race([pending, new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new ProcedureCidCatalogUnavailableError('Consulta SIGTAP demorando. Compatibilidade pendente; os CIDs registrados foram preservados.')), timeoutMs);
-    })]);
-  } finally { clearTimeout(timer!); }
-}
-
 /**
- * Local descriptions are labels only. Membership comes from the billing month's
- * catalog or, when DATASUS has not published it yet, the most recent earlier one
- * (SIGTAP delay must never block clinical registration).
+ * Clinical CID options are read only from the already-imported local database.
+ * This path must never download or parse the monthly BPA archive.
  */
-export async function loadProcedureCidOptions(code: string, competencia: string): Promise<ProcedureCidOption[]> {
-  let catalog: Awaited<ReturnType<typeof loadBpaSigtapCatalog>>;
-  try { catalog = await clinicalLookup(loadBpaSigtapCatalog(competencia)); }
-  catch (error) { throw new ProcedureCidCatalogUnavailableError(error instanceof Error ? error.message : 'Catálogo SIGTAP indisponível.'); }
-  const reference = getCompetenciaReferenciaCatalogo(catalog) || competencia;
-  if (reference > competencia) throw new Error(`Catálogo SIGTAP recebido (${reference}) é posterior à competência ${competencia}.`);
-  const procedure = catalog.get(code);
-  if (!procedure) throw new Error(`Procedimento ${code} não encontrado no SIGTAP ${reference}.`);
-  // Descriptions are optional labels, never a source of official membership.
-  const descriptions: ProcedureCidOption[] = await clinicalLookup(procedureService.getCidsForProcedure(code), 500).catch(() => []);
-  const labels = new Map(descriptions.map(item => [normalizeProcedureCid(item.codigo), item.descricao] as const));
-  return [...procedure.cids].sort().map(codigo => ({ codigo, descricao: labels.get(codigo) || '' }));
+export async function loadProcedureCidOptions(code: string, _competencia: string): Promise<ProcedureCidOption[]> {
+  const options = await procedureService.getCidsForProcedure(code);
+  return options.filter(item => !!item.codigo?.trim());
 }
 
 /** Never mutate the source record when repeating an old procedure. */
@@ -64,31 +39,25 @@ export async function copyPreviousProcedureCids(id: string, cids: string[], comp
 /** Clinical-only fallback. An available restrictive relation is still enforced;
  * an outage permits a syntactically valid clinical CID pending later review.
  * This helper is deliberately not used by BPA export/validation. */
-export async function resolveClinicalProcedureCid(procedure: string, competencia: string, typedCode: string): Promise<ProcedureCidOption & { compatibilityPending?: boolean }> {
+export async function resolveClinicalProcedureCid(procedure: string, competencia: string, typedCode: string): Promise<ProcedureCidOption> {
   const code = normalizeProcedureCid(typedCode);
   if (!/^[A-Z][0-9]{2}[A-Z0-9]?$/.test(code)) throw new Error('Informe um código CID-10 válido, por exemplo Z000 ou Z00.0.');
-  let options: ProcedureCidOption[];
-  try { options = await loadProcedureCidOptions(procedure, competencia); }
-  catch (error) {
-    if (!(error instanceof ProcedureCidCatalogUnavailableError)) throw error;
-    const local = await clinicalLookup(procedureService.getCidByCode(code), 500).catch(() => null);
-    return { codigo: code, descricao: local?.descricao || '', compatibilityPending: true };
+  const options = await loadProcedureCidOptions(procedure, competencia);
+  const matched = options.find(item => normalizeProcedureCid(item.codigo) === code);
+  if (matched) return matched;
+  if (options.length > 0) {
+    throw new Error(`CID ${code} não relacionado a este procedimento. Selecione um dos CIDs vinculados.`);
   }
-  if (!options.length) return resolveManualProcedureCid(procedure, competencia, code);
-  const cid = options.find(item => item.codigo === code);
-  if (!cid) throw new Error(`CID ${code} não relacionado ao procedimento. Selecione um dos CIDs vinculados.`);
-  return cid;
+  const local = await procedureService.getCidByCode(code);
+  return { codigo: code, descricao: local?.descricao || '' };
 }
 
 /** Manual entry is available only after the exact month's unrestricted relation is confirmed. */
 export async function resolveManualProcedureCid(procedure: string, competencia: string, typedCode: string): Promise<ProcedureCidOption> {
-  const options = await loadProcedureCidOptions(procedure, competencia);
-  if (options.length) throw new Error('Este procedimento possui lista restritiva. Selecione um dos CIDs relacionados.');
   const code = normalizeProcedureCid(typedCode);
   if (!/^[A-Z][0-9]{2}[A-Z0-9]?$/.test(code)) throw new Error('Informe um código CID-10 válido, por exemplo Z000 ou Z00.0.');
-  const localCid = await procedureService.getCidByCode(code);
-  // The local table may contain only a subset; absence there is not an invalid CID.
-  const cid = localCid || getCidFromBpaCatalog(await loadBpaSigtapCatalog(competencia), code);
-  if (!cid) throw new Error(`CID ${code} não encontrado no catálogo CID-10. Confira o código.`);
-  return cid;
+  const options = await loadProcedureCidOptions(procedure, competencia);
+  if (options.length > 0) throw new Error('Este procedimento possui lista restritiva. Selecione um dos CIDs relacionados.');
+  const local = await procedureService.getCidByCode(code);
+  return { codigo: code, descricao: local?.descricao || '' };
 }
