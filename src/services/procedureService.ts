@@ -365,7 +365,7 @@ export const procedureService = {
   },
 
   async getCidsForProcedure(codigo: string): Promise<{ codigo: string; descricao: string }[]> {
-    const digits = codigo.replace(/\\D/g, '');
+    const digits = codigo.replace(/\D/g, '');
     const formatted = digits.length === 10
       ? `${digits.slice(0, 2)}.${digits.slice(2, 4)}.${digits.slice(4, 6)}.${digits.slice(6, 9)}-${digits.slice(9)}`
       : '';
@@ -394,7 +394,7 @@ export const procedureService = {
 
   /** Busca CID-10 localmente, aceitando código com ou sem máscara. */
   async getCidByCode(value: string): Promise<{ codigo: string; descricao: string } | null> {
-    const code = value.trim().toUpperCase().replace(/\\./g, '');
+    const code = value.trim().toUpperCase().replace(/\./g, '');
     if (!/^[A-Z][0-9]{2}[A-Z0-9]?$/.test(code)) return null;
     const dotted = code.length === 4 ? `${code.slice(0, 3)}.${code.slice(3)}` : code;
     const searchCodes = Array.from(new Set([code, dotted]));
