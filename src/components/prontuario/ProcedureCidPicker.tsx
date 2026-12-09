@@ -19,7 +19,9 @@ export default React.memo(function ProcedureCidPicker({ options, selected, error
   const [adding, setAdding] = useState(false);
   const [manualError, setManualError] = useState('');
   const requestRef = useRef(0);
+  const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => { requestRef.current += 1; setManualError(''); setAdding(false); return () => { requestRef.current += 1; }; }, [options, error]);
+  useEffect(() => { if (options && options.length === 0) inputRef.current?.focus(); }, [options]);
   const manualAllowed = !!onAddManual && (!!error || (!!options && options.length === 0));
   const addManual = async () => {
     if (!manualAllowed || adding || !query.trim()) return;
@@ -40,12 +42,12 @@ export default React.memo(function ProcedureCidPicker({ options, selected, error
   return <div className="space-y-2">
     <div className="relative">
       <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-foreground pointer-events-none" />
-      <Input aria-label={manualAllowed ? "Digitar CID manualmente" : "Pesquisar CIDs relacionados ao procedimento"} value={query} onChange={e => { setQuery(e.target.value); setManualError(''); }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (manualAllowed) void addManual(); } }} placeholder={manualAllowed ? "Digite o código CID-10, por exemplo Z000..." : "Pesquisar somente CIDs relacionados a este procedimento..."} className="pl-7 h-8 text-xs text-foreground" />
+      <Input ref={inputRef} aria-label={manualAllowed ? "Digitar CID manualmente" : "Pesquisar CIDs relacionados ao procedimento"} value={query} onChange={e => { setQuery(e.target.value); setManualError(''); }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (manualAllowed) void addManual(); } }} placeholder={manualAllowed ? "Digite o código CID-10, por exemplo Z000..." : "Pesquisar somente CIDs relacionados a este procedimento..."} className="pl-7 h-8 text-xs text-foreground" />
     </div>
     <p className="text-xs font-semibold text-foreground">CIDs relacionados ao procedimento</p>
     {error ? <p role="alert" className="text-xs font-medium text-amber-900 dark:text-amber-200">Não foi possível conferir os CIDs: {error} Os CIDs já salvos foram preservados. Você pode informar um CID clínico; a compatibilidade SIGTAP ficará pendente, sem impedir o atendimento.</p>
       : !options ? <p className="text-xs text-foreground">Conferindo CIDs da competência...</p>
-      : filtered.length === 0 ? <p className="text-xs text-foreground">{options.length ? 'Nenhum CID relacionado a este procedimento corresponde à busca.' : 'O catálogo desta competência não informa uma lista restritiva de CIDs para este procedimento. Os diagnósticos já registrados serão preservados.'}</p>
+      : filtered.length === 0 ? <p className="text-xs text-foreground">{options.length ? 'Nenhum CID relacionado a este procedimento corresponde à busca.' : 'Este procedimento não possui lista restritiva cadastrada. Digite o código CID-10 desejado.'}</p>
       : <div className="flex flex-wrap gap-1.5">{filtered.slice(0, page.limit).map(item => {
         const checked = selectedSet.has(item.codigo);
         return <button type="button" key={item.codigo} aria-pressed={checked} title={item.descricao || item.codigo}
@@ -63,7 +65,7 @@ export default React.memo(function ProcedureCidPicker({ options, selected, error
     </button>}
     {options && options.length > 0 && selected.length > 0 && <p className="text-xs text-foreground">CIDs registrados: {selected.join(', ')}.</p>}
     {manualAllowed && <div className="space-y-1">
-      <p className="text-xs text-foreground">{error ? 'Informe o código CID-10 conforme o diagnóstico clínico e revise a compatibilidade quando o catálogo voltar.' : 'Sem lista restritiva no SIGTAP desta competência. Você pode informar um CID do catálogo CID-10, conforme o diagnóstico clínico.'}</p>
+      <p className="text-xs text-foreground">{'Este procedimento não possui lista restritiva cadastrada. Digite o código CID-10 desejado.'}</p>
       <button type="button" disabled={adding || !query.trim()} onClick={() => void addManual()} className="rounded-md border border-sky-900 bg-sky-800 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60">{adding ? 'Conferindo CID...' : 'Adicionar CID informado'}</button>
       {manualError && <p role="alert" className="text-xs font-medium text-red-800 dark:text-red-200">{manualError}</p>}
     </div>}
