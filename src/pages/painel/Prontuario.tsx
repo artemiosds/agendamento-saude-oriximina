@@ -606,8 +606,10 @@ const ProntuarioPage: React.FC = () => {
     void loadProcedureCidOptions(procId, cidCompetencia).then(list => {
       setCidsByProc(m => ({ ...m, [key]: list }));
     }).catch(error => {
+      console.warn('[Prontuario] Não foi possível carregar os CIDs locais do procedimento:', error);
       cidRequestsRef.current.delete(key);
-      setCidErrorsByProc(m => ({ ...m, [key]: error instanceof Error ? error.message : 'Falha na consulta.' }));
+      setCidsByProc(m => ({ ...m, [key]: [] }));
+      setCidErrorsByProc(m => { const next = { ...m }; delete next[key]; return next; });
     });
   }, [cidCompetencia]);
 
