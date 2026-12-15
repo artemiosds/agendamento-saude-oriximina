@@ -1,3 +1,4 @@
+import { clinicalHistorySummary, SOAP_HISTORY_FIELDS } from "@/lib/clinicalRecordList";
 import React, { useEffect, useMemo, useState } from "react";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/badge";
@@ -20,25 +21,23 @@ const HISTORY_CARD_COLUMNS = [
   "hora_atendimento",
   "profissional_nome",
   "queixa_principal",
+  ...SOAP_HISTORY_FIELDS.map(([key]) => key),
+  "evolucao",
+  "conduta",
+  "procedimentos_texto",
+  "outro_procedimento",
   "tipo_registro",
   "paciente_nome",
 ].join(",");
 
 const HISTORY_DETAIL_COLUMNS = [
   HISTORY_CARD_COLUMNS,
-  "conduta",
   "anamnese",
-  "evolucao",
   "observacoes",
   "hipotese",
   "exame_fisico",
   "prescricao",
   "solicitacao_exames",
-  "procedimentos_texto",
-  "soap_subjetivo",
-  "soap_objetivo",
-  "soap_avaliacao",
-  "soap_plano",
   "sinais_sintomas",
   "resultado_exame",
   "indicacao_retorno",
@@ -479,7 +478,7 @@ const HistoricoPacientePanel: React.FC<HistoricoPacientePanelProps> = ({
                       {h.profissional_nome || "—"}
                     </p>
                     <p className="text-[12px] text-muted-foreground mt-0.5 line-clamp-2">
-                      {queixa || <em className="opacity-60">Sem queixa registrada</em>}
+                      {clinicalHistorySummary(displayed) || <em className="opacity-60">Sem conteúdo clínico registrado</em>}
                     </p>
                   </div>
                 </button>

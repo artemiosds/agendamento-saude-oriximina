@@ -29,6 +29,7 @@ import DocumentosHistorico from "@/components/DocumentosHistorico";
 import PatientAttachmentManager from "@/components/PatientAttachmentManager";
 import PatientReferralHistory from "@/components/Pacientes/PatientReferralHistory";
 import { buildInstitutionalCSS, docHeader, docMeta, docFooter, loadDocumentConfig } from "@/lib/printLayout";
+import { clinicalHistorySections, soapHistorySections } from "@/lib/clinicalRecordList";
 import { formatCNS } from "@/lib/cnsUtils";
 
 interface ProntuarioItem {
@@ -37,6 +38,10 @@ interface ProntuarioItem {
   hora_atendimento: string;
   profissional_nome: string;
   profissional_id: string;
+  soap_subjetivo?: string | null;
+  soap_objetivo?: string | null;
+  soap_avaliacao?: string | null;
+  soap_plano?: string | null;
   queixa_principal: string;
   evolucao: string;
   conduta: string;
@@ -118,7 +123,7 @@ export const HistoricoClinico: React.FC<Props> = ({ pacienteId, pacienteNome, cu
         supabase
           .from("prontuarios")
           .select(
-            "id,data_atendimento,hora_atendimento,profissional_nome,profissional_id,queixa_principal,evolucao,conduta,indicacao_retorno,procedimentos_texto,outro_procedimento,unidade_id,episodio_id,anamnese,sinais_sintomas,exame_fisico,hipotese,prescricao,solicitacao_exames,observacoes",
+            "id,data_atendimento,hora_atendimento,profissional_nome,profissional_id,queixa_principal,evolucao,conduta,indicacao_retorno,procedimentos_texto,outro_procedimento,unidade_id,episodio_id,anamnese,sinais_sintomas,exame_fisico,hipotese,prescricao,solicitacao_exames,observacoes,soap_subjetivo,soap_objetivo,soap_avaliacao,soap_plano",
           )
           .eq("paciente_id", pacienteId)
           .order("data_atendimento", { ascending: false })
@@ -317,17 +322,8 @@ export const HistoricoClinico: React.FC<Props> = ({ pacienteId, pacienteNome, cu
         contentHtml = `<div class="section-content">${evol.replace(/Relatório de Alta (Individual|Multiprofissional) — .*\n\n/, "").replace(/\n/g, "<br/>")}</div>`;
       }
     } else {
-      // Normal clinical record
-      const row = (label: string, val?: string) =>
-        val ? `<div class="section"><div class="section-title">${label}</div><div class="section-content">${String(val).replace(/\n/g, "<br/>")}</div></div>` : "";
-      
-      contentHtml = `
-        ${row("Queixa principal", item.queixa_principal)}
-        ${row("Evolução / SOAP", item.evolucao)}
-        ${row("Conduta", item.conduta)}
-        ${row("Procedimentos", item.procedimentos_texto)}
-        ${row("Indicação de retorno", item.indicacao_retorno)}
-      `;
+      // Read-only rendering preserves structured SOAP and legacy fields.
+      contentHtml = clinicalHistorySections({ ...item });
     }
 
     return `<!DOCTYPE html><html><head><meta charset="utf-8"/><title>${docTitle}</title>${css}</head>
@@ -629,8 +625,8 @@ export const HistoricoClinico: React.FC<Props> = ({ pacienteId, pacienteNome, cu
                                     </DropdownMenuItem>
                                   </DropdownMenuContent>
                                 </DropdownMenu>
-                                {item.queixa_principal && (
-                                  <Button size="sm" variant="ghost" className="h-7 w-7 p-0" onClick={() => setExpandedId(expanded ? null : item.id)}>
+                                {clinicalHistorySections({ ...item }) && (
+                                  <Button size="sm" variant="ghost" className="h-7 w-7 p-0" onClick={() => setExpandedId(expanded ? null : item.id)} aria-label={expanded ? "Recolher atendimento" : "Expandir atendimento"} aria-expanded={expanded}>
                                     {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                                   </Button>
                                 )}
@@ -644,6 +640,9 @@ export const HistoricoClinico: React.FC<Props> = ({ pacienteId, pacienteNome, cu
                                     <p className="text-foreground leading-relaxed">{(item as any).queixa_principal}</p>
                                   </div>
                                 )}
+                                {soapHistorySections(item).map(section => (
+                                  <Section key={section.key} label={section.label} value={section.value} />
+                                ))}
                                 {(item as any).anamnese && (
                                   <div>
                                     <span className="font-bold uppercase text-[9px] text-muted-foreground block mb-0.5">Anamnese</span>
@@ -753,6 +752,9 @@ export const HistoricoClinico: React.FC<Props> = ({ pacienteId, pacienteNome, cu
               </SheetHeader>
               <Separator className="my-4" />
               <div className="space-y-4 text-sm">
+                {soapHistorySections(viewerItem).map(section => (
+                  <Section key={section.key} label={section.label} value={section.value} />
+                ))}
                 {viewerItem.queixa_principal && <Section label="Queixa principal" value={viewerItem.queixa_principal} />}
                 {(viewerItem as any).anamnese && <Section label="Anamnese" value={(viewerItem as any).anamnese} />}
                 {(viewerItem as any).sinais_sintomas && <Section label="Sinais e Sintomas" value={(viewerItem as any).sinais_sintomas} />}

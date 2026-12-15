@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { clinicalHistorySummary, soapHistorySections } from "@/lib/clinicalRecordList";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -34,6 +35,7 @@ interface TimelineEvent {
   professional: string;
   specialtyOrType: string;
   summary: string;
+  soapSections?: ReturnType<typeof soapHistorySections>;
   procedimentos?: string;
   unidade?: string;
   episodioTitle?: string;
@@ -106,7 +108,8 @@ async function fetchProntuarios(pacienteId: string) {
     .select(
       `
       id, data_atendimento, hora_atendimento,
-      profissional_nome, queixa_principal, evolucao,
+      profissional_nome, queixa_principal, evolucao, conduta,
+      soap_subjetivo, soap_objetivo, soap_avaliacao, soap_plano,
       procedimentos_texto, outro_procedimento,
       indicacao_retorno, unidade_id, episodio_id
     `,
@@ -183,7 +186,8 @@ function transformProntuarios(
     time: p.hora_atendimento || undefined,
     professional: p.profissional_nome || "",
     specialtyOrType: "Consulta",
-    summary: p.queixa_principal || p.evolucao || "",
+    summary: clinicalHistorySummary(p),
+    soapSections: soapHistorySections(p),
     procedimentos: p.procedimentos_texto || undefined,
     unidade: unidadeMap.get(p.unidade_id)?.nome,
     episodioTitle: p.episodio_id ? episodioMap.get(p.episodio_id) || "" : "",
@@ -392,7 +396,7 @@ const TimelineEventCard: React.FC<{
   isCurrentProfessional?: boolean;
 }> = React.memo(({ event, isExpanded, onToggle, isCurrentProfessional }) => {
   const config = TYPE_CONFIG[event.type] || TYPE_CONFIG.consulta;
-  const hasLongSummary = Boolean(event.summary) && event.summary.length > SUMMARY_EXPAND_THRESHOLD;
+  const hasLongSummary = Boolean(event.soapSections?.length) || (Boolean(event.summary) && event.summary.length > SUMMARY_EXPAND_THRESHOLD);
 
   return (
     <div className="relative group">
@@ -467,7 +471,17 @@ const TimelineEventCard: React.FC<{
 
           {isExpanded && event.summary && (
             <div className="mt-2 text-xs border-t pt-2 text-foreground whitespace-pre-wrap animate-in fade-in-0 slide-in-from-top-1 duration-200">
-              {event.summary}
+              {event.soapSections?.length ? (
+                <>
+                  {event.summary !== event.soapSections.map(s => `${s.label}:\n${s.value}`).join("\n\n") && <p className="mb-2">{event.summary}</p>}
+                  {event.soapSections.map(section => (
+                    <div key={section.key} className="mb-2">
+                      <p className="font-semibold">{section.label}</p>
+                      <p>{section.value}</p>
+                    </div>
+                  ))}
+                </>
+              ) : event.summary}
             </div>
           )}
         </CardContent>

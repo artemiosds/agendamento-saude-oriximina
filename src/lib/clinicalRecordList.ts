@@ -1,4 +1,17 @@
 export const HISTORY_PAGE_SIZE=100;
+export const SOAP_HISTORY_FIELDS = [
+ ['soap_subjetivo', 'S — Subjetivo'],
+ ['soap_objetivo', 'O — Objetivo'],
+ ['soap_avaliacao', 'A — Avaliação'],
+ ['soap_plano', 'P — Plano'],
+] as const;
+type ClinicalSummaryRow = Partial<Record<typeof SOAP_HISTORY_FIELDS[number][0] | 'queixa_principal' | 'evolucao' | 'conduta' | 'procedimentos_texto' | 'outro_procedimento', string | null>>;
+export function soapHistorySections(row: ClinicalSummaryRow) {
+ return SOAP_HISTORY_FIELDS.flatMap(([key, label]) => row[key]?.trim() ? [{ key, label, value: row[key]! }] : []);
+}
+export function clinicalHistorySummary(row: ClinicalSummaryRow): string {
+ return row.queixa_principal?.trim() || soapHistorySections(row).map(s => `${s.label}:\n${s.value}`).join('\n\n') || row.evolucao?.trim() || row.conduta?.trim() || row.procedimentos_texto?.trim() || row.outro_procedimento?.trim() || '';
+}
 export type HistoryRow={id:string;data_atendimento?:string;hora_atendimento?:string;criado_em?:string;[key:string]:unknown};
 export const escapeClinicalHtml=(value:unknown)=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]||c));
 export async function collectClinicalHistory<T extends HistoryRow>(load:(cursor:string)=>Promise<T[]>):Promise<T[]>{

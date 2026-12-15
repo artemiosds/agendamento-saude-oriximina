@@ -1,5 +1,10 @@
 # Etapa 5 — instalação limpa
 
+## Exibição do SOAP nos históricos
+- [x] Corrigir consulta, expansão, visualização e impressão sem alterar salvamento nem permissões.
+- [x] Validar regressões do histórico e compilação; não publicar.
+- [ ] Conferir os históricos na conta profissional: sessão autorizada redirecionou ao login, impedindo a validação autenticada.
+
 ## Prontuário leve e fechamento seguro
 - [x] Corrigir fechamento sem descartar alterações silenciosamente e testar falha/repetição de salvamento.
 - [x] Reduzir efeitos gráficos e redesenho inicial mantendo configurações clínicas e isolamento.
