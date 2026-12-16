@@ -128,6 +128,12 @@ function setup() {
 }
 
 describe('treatmentSessionOperations: schedule', () => {
+  it('encaixe manual não ignora feriado ou bloqueio oficial antes da gravação', async () => {
+    const ctx = setup(); ctx.isDateBlocked.mockResolvedValue(true);
+    await expect(ctx.service.schedule({ session: session(), cycle: cycle(), appointment, duplicateScope: 'patient', manualCapacityOverride: true })).rejects.toThrow('feriado');
+    expect(ctx.rpc).not.toHaveBeenCalled(); expect(ctx.addAgendamentoTransactionally).not.toHaveBeenCalled();
+  });
+
   it('usa a RPC manual apenas quando a Gestão autoriza encaixe e mantém o vínculo com a Agenda', async () => {
     const ctx = setup();
     ctx.rpc.mockResolvedValue({ data: { status: 'agendado', session: { status: 'agendada', appointment_id: appointment.id, scheduled_date: appointment.data }, appointment: appointmentRow }, error: null });

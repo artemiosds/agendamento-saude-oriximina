@@ -218,6 +218,9 @@ export function createTreatmentSessionOperations(deps: TreatmentSessionOperation
       operationContext?: 'individual' | 'batch';
     }): Promise<TreatmentSessionOperationResult> {
       await deps.validateCycle?.(input.cycle.id, { sessionId: input.session.id, date: input.appointment.data });
+      if (await deps.isDateBlocked(input.appointment.data, input.cycle.professional_id, input.cycle.unit_id)) {
+        throw new Error('Data bloqueada por feriado, folga ou bloqueio oficial. Escolha outra data.');
+      }
       const duplicate = await deps.findDuplicate({
         patientId: input.cycle.patient_id,
         professionalId: input.duplicateScope === 'patient_professional' ? input.cycle.professional_id : undefined,

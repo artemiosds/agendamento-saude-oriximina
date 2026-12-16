@@ -11,7 +11,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Checkbox } from "@/components/ui/checkbox";
 import { supabase } from "@/integrations/supabase/client";
 import { todayLocalStr } from "@/lib/utils";
-import { requeueAbandonedCycle } from "@/services/treatmentAbandonmentQueue";
+import { requeueAbandonedCycle, requeueConcludedCycle } from "@/services/treatmentAbandonmentQueue";
 import {
   registerTreatmentDischarge,
   type TreatmentDischargeResult,
@@ -99,8 +99,9 @@ export function AltaTratamentoDialog({ open, onOpenChange, cycle, patientName, o
       } else if (!committed && result.careness?.reason === "other_active_treatment") {
         toast.info("Não foi criada carência: o paciente já possui outro ciclo ativo nesta profissão.");
       }
-      if (type === "outro" && requeue) {
-        await requeueAbandonedCycle(cycle);
+      if (requeue) {
+        if (type === "conclusao") await requeueConcludedCycle(cycle, reason);
+        else await requeueAbandonedCycle(cycle);
         toast.success("Paciente encaminhado para a fila desta especialidade.");
       }
     } catch (error) {
@@ -176,10 +177,12 @@ export function AltaTratamentoDialog({ open, onOpenChange, cycle, patientName, o
               </SelectContent>
             </Select>
           </div>
-          {type === "outro" && <label className="flex items-start gap-2 text-sm cursor-pointer">
+          {type && <label className="flex items-start gap-2 text-sm cursor-pointer">
             <Checkbox checked={requeue} disabled={!!committed} onCheckedChange={(value) => setRequeue(value === true)} />
-            <span>Reencaminhar paciente para o fim da Fila de Espera nesta especialidade por abandono/faltas</span>
+            <span>{type === "conclusao" ? "Encaminhar paciente para a Fila de Espera para novo ciclo futuro" : "Reencaminhar paciente para o fim da Fila de Espera nesta especialidade por abandono/faltas"}</span>
           </label>}
+          {type === "conclusao" && requeue && <p className="text-sm text-muted-foreground">O paciente entra no fim da fila da especialidade do ciclo. A carência configurada continua válida; entrar na fila não autoriza agendar antes da liberação nem abre um ciclo automaticamente.</p>}
+          {committed?.careness?.created && committed.careness.release_date && <p role="status" className="text-sm text-warning">Agendamento liberado a partir de {new Date(`${committed.careness.release_date}T12:00:00`).toLocaleDateString("pt-BR")} para {committed.careness.profession || "esta profissão"}.</p>}
           {committed && <p role="alert" className="text-sm text-amber-700">A alta já foi registrada, mas o encaminhamento não foi confirmado. Tente novamente; a alta não será registrada outra vez.</p>}
           <div className="space-y-2">
             <Label>Motivo da alta *</Label>

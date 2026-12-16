@@ -2,7 +2,8 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import Tratamentos from "./Tratamentos";
 
-const { user, getCycles, getSessions, getCycleAppointments, updateSession, sessionEq, sessionNeq, latestSession, recalcAbsence, careCheck, logAction, toast } = vi.hoisted(() => ({
+const { user, batchMode, batchSchedule, batchBlocks, getCycles, getSessions, getCycleAppointments, updateSession, sessionEq, sessionNeq, latestSession, recalcAbsence, careCheck, logAction, toast } = vi.hoisted(() => ({
+  batchMode: { enabled: false }, batchSchedule: vi.fn(), batchBlocks: [] as any[],
   user: { id: "prof-1", role: "profissional", unidadeId: "unit-1", usuario: "prof.teste" },
   getCycles: vi.fn(),
   getSessions: vi.fn(),
@@ -30,10 +31,17 @@ vi.mock("@/contexts/OperacionalContext", () => {
   const units = [{ id: "unit-1", nome: "Unidade de teste" }];
   const staff = [{ id: "prof-1", nome: "Profissional de teste" }];
   const data = {
-    unidades: units, funcionarios: staff, salas: [], disponibilidades: [], bloqueios: [],
+    unidades: units, funcionarios: staff, salas: [], disponibilidades: [], bloqueios: batchBlocks,
     getAvailableDates: () => [], getAvailableSlots: () => [], getTurnoInfo: () => [], logAction,
   };
   return { useOperacional: () => data };
+});
+vi.mock("@/services/treatmentSessionOperations", async importOriginal => {
+  const actual = await importOriginal<typeof import("@/services/treatmentSessionOperations")>();
+  return { ...actual, createTreatmentSessionOperations: (dependencies: any) => {
+    const service = actual.createTreatmentSessionOperations(dependencies);
+    return batchMode.enabled ? { ...service, schedule: batchSchedule } : service;
+  } };
 });
 vi.mock("@/contexts/FilaContext", () => ({ useFila: () => ({ fila: [] }) }));
 vi.mock("@/contexts/AgendamentosContext", () => ({ useAgendamentos: () => ({}) }));
@@ -65,9 +73,11 @@ vi.mock("@/integrations/supabase/client", () => ({
         const query = {
           eq: () => query,
           in: () => query,
+          limit: () => query,
+          neq: () => query,
           not: () => query,
           order: () => query,
-          maybeSingle: latestSession,
+          maybeSingle: () => batchMode.enabled && table === "agendamentos" ? Promise.resolve({ data: null, error: null }) : latestSession(),
           then: (resolve: (result: { data: unknown[]; error: null }) => void) =>
             resolve({ data: table === "agendamentos" ? getCycleAppointments() : [], error: null }),
         };
@@ -105,6 +115,7 @@ const sessions = [
 
 beforeEach(() => {
   vi.clearAllMocks();
+  batchMode.enabled = false; batchBlocks.length = 0;
   user.role = "profissional";
   getCycles.mockResolvedValue({ data: { cycles: [cycle], total: 1 }, error: null });
   getSessions.mockResolvedValue([
@@ -209,10 +220,10 @@ describe("Lançar falta com confirmação do banco", () => {
   });
 });
 
-async function openCycle() {
+async function openCycle(expectedSessions = 8) {
   render(<Tratamentos />);
   fireEvent.click(await screen.findByText("Paciente de teste"));
-  await screen.findByText("8 de 8 sessões registradas");
+  await screen.findByText(`${expectedSessions} de 8 sessões registradas`);
 }
 
 describe("Sinalização das datas das sessões", () => {
@@ -222,7 +233,7 @@ describe("Sinalização das datas das sessões", () => {
     expect(screen.getAllByText("Data passada · Regularizar")).toHaveLength(1);
     expect(screen.getAllByText("Hoje", { exact: true })).toHaveLength(1);
     expect(screen.getAllByRole("button", { name: "Remarcar" })).toHaveLength(3);
-    expect(screen.queryByRole("button", { name: "Registrar sessão 2" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Registrar sessão 2" })).toBeInTheDocument();
   });
 
   it.each(["profissional", "master"])("abre registro e falta na data agendada para %s", async (role) => {
@@ -262,10 +273,35 @@ it("interrompe o lote antes de gravar qualquer sessão quando há carência", as
   await openCycle();
   const button = screen.getByRole("button", { name: /Agendar Todas as Sessões/ });
   fireEvent.click(button);
+  expect(careCheck).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("Horário das sessões *"), { target: { value: "14:35" } });
+  fireEvent.click(screen.getByRole("button", { name: "Confirmar 1 sessões" }));
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Paciente em carência pós-alta para Fisioterapia até 10/01/2027. Agendamento em lote cancelado."));
   expect(careCheck).toHaveBeenCalledWith({ p_patient_id: "patient-1", p_professional_id: "prof-1", p_unit_id: "unit-1" });
   expect(updateSession).not.toHaveBeenCalled();
   expect(getCycles.mock.calls.some(([name]) => /schedule|reschedule|link_treatment/.test(name))).toBe(false);
   expect(logAction).not.toHaveBeenCalled();
   expect(button).toBeEnabled();
+});
+
+it("o lote usa o horário escolhido, mantém sucessos e não remaneja a sessão bloqueada", async () => {
+  batchMode.enabled = true;
+  batchBlocks.push({ dataInicio: "2026-11-24", dataFim: "2026-11-24", unidadeId: "unit-1", diaInteiro: true });
+  const pendentes = [23, 24, 25].map((day, index) => ({ ...sessions[6], id: `batch-${index}`, session_number: index + 1, scheduled_date: `2026-11-${day}`, appointment_id: null }));
+  getSessions.mockResolvedValue(pendentes);
+  getCycleAppointments.mockReturnValue([]);
+  batchSchedule.mockImplementation(async (input: any) => {
+    if (input.session.id === "batch-0") throw new Error("Conflito do paciente; escolha outro horário");
+    return { status: "agendado", session: { status: "agendada", appointment_id: input.appointment.id, scheduled_date: input.appointment.data }, appointment: input.appointment };
+  });
+  await openCycle(3);
+  fireEvent.click(screen.getByRole("button", { name: /Agendar Todas as Sessões/ }));
+  expect(batchSchedule).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("Horário das sessões *"), { target: { value: "14:35" } });
+  fireEvent.click(screen.getByRole("button", { name: "Confirmar 3 sessões" }));
+  await waitFor(() => expect(toast.warning).toHaveBeenCalledWith("1 sessão(ões) agendada(s). 2 ficaram pendentes. Confira os motivos no resumo do lote."));
+  expect(batchSchedule).toHaveBeenCalledTimes(2);
+  expect(batchSchedule.mock.calls.map(([input]) => input.appointment.hora)).toEqual(["14:35", "14:35"]);
+  expect(batchSchedule.mock.calls.map(([input]) => input.appointment.data)).toEqual(["2026-11-23", "2026-11-25"]);
+  expect(updateSession).not.toHaveBeenCalled();
 });

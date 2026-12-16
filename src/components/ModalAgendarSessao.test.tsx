@@ -199,6 +199,26 @@ describe('ModalAgendarSessao', () => {
     expect(screen.queryByRole('link', { name: 'Consultar exceção na Agenda' })).not.toBeInTheDocument();
   });
 
+  it('não permite confirmar uma data com feriado/bloqueio mesmo quando já veio sugerida', async () => {
+    const onConfirm = vi.fn();
+    render(<ModalAgendarSessao {...baseProps} onConfirm={onConfirm} allowCapacityOverride
+      getDateBlockReason={date => date === '2099-10-09' ? 'Feriado da unidade' : null}
+      session={{ id: 'session-1', session_number: 1, total_sessions: 12, scheduled_date: '2099-10-09', status: 'pendente_agendamento', appointment_id: null }} />);
+    fireEvent.change(screen.getByRole('dialog').querySelector('input[type="time"]')!, { target: { value: '09:00' } });
+    expect(screen.getByRole('button', { name: /^9$/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Confirmar Agendamento' })).toBeDisabled();
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+  it('encaixe autorizado não ignora conflito do próprio paciente no mesmo horário', async () => {
+    fixture.appointments = [{ id: 'other-1', data: '2099-10-09', profissional_id: 'other-prof', profissional_nome: 'Outro profissional', hora: '09:00' }];
+    const onConfirm = vi.fn();
+    render(<ModalAgendarSessao {...baseProps} onConfirm={onConfirm} allowCapacityOverride
+      session={{ id: 'session-1', session_number: 1, total_sessions: 12, scheduled_date: '2099-10-09', status: 'pendente_agendamento', appointment_id: null }} />);
+    await screen.findByText(/com Outro profissional/);
+    fireEvent.change(screen.getByRole('dialog').querySelector('input[type="time"]')!, { target: { value: '09:00' } });
+    expect(screen.getByRole('button', { name: 'Confirmar Agendamento' })).toBeDisabled();
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
   it('descarta a consulta pendente se o modal foi fechado antes da resposta', async () => {
     let resolve!: (response: unknown) => void;
     fixture.rpc.mockReturnValue(new Promise(done => { resolve = done; }));

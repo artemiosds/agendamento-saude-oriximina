@@ -60,6 +60,7 @@ interface ModalAgendarSessaoProps {
   isCarenessMaster?: boolean;
   /** Datas já ocupadas por outras sessões ativas do mesmo ciclo (evita data duplicada). */
   cycleTakenDates?: string[];
+  getDateBlockReason?: (date: string) => string | null;
 }
 
 const WEEKDAY_LABELS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
@@ -92,6 +93,7 @@ export const ModalAgendarSessao: React.FC<ModalAgendarSessaoProps> = ({
   isMaster = false,
   isCarenessMaster = false,
   cycleTakenDates,
+  getDateBlockReason,
 }) => {
   const todayStr = todayLocalStr();
   const suggestedDate = session?.scheduled_date || '';
@@ -323,6 +325,11 @@ export const ModalAgendarSessao: React.FC<ModalAgendarSessaoProps> = ({
       toast.error(exactPatientConflict ? 'O paciente já possui agendamento nesse horário.' : 'Informe um horário válido (HH:MM).');
       return;
     }
+    const blockedReason = getDateBlockReason?.(selectedDate);
+    if (blockedReason || (cycleTakenDates || []).includes(selectedDate)) {
+      toast.error(blockedReason || 'Outra sessão deste ciclo já está nesta data. Escolha outra data.');
+      return;
+    }
     setSaving(true);
     const request = ++careRequest.current;
     try {
@@ -418,7 +425,8 @@ export const ModalAgendarSessao: React.FC<ModalAgendarSessaoProps> = ({
                 const isSelected = dateStr === selectedDate;
                 // Liberdade de data: qualquer dia não passado pode ser escolhido; feriados/bloqueios são barrados no servidor.
                 const takenByCycle = (cycleTakenDates || []).includes(dateStr);
-                const canClick = status !== 'past' && !takenByCycle;
+                const blockedReason = getDateBlockReason?.(dateStr);
+                const canClick = status !== 'past' && !takenByCycle && !blockedReason;
 
                 return (
                   <div key={dateStr} className="flex items-center justify-center py-0.5">
@@ -443,7 +451,7 @@ export const ModalAgendarSessao: React.FC<ModalAgendarSessaoProps> = ({
                         takenByCycle && !isSelected && 'line-through opacity-50 cursor-not-allowed',
                       )}
                       title={
-                        takenByCycle ? 'Outra sessão deste ciclo já está nesta data'
+                        blockedReason ? blockedReason : takenByCycle ? 'Outra sessão deste ciclo já está nesta data'
                         : status === 'suggested' ? 'Data sugerida'
                         : status === 'already_scheduled' ? 'Já agendada'
                         : status === 'conflict_same' ? 'Conflito: mesmo profissional'
@@ -610,7 +618,7 @@ export const ModalAgendarSessao: React.FC<ModalAgendarSessaoProps> = ({
             <Button
               onClick={handleConfirm}
               className="w-full gradient-primary text-primary-foreground"
-              disabled={!selectedDate || !selectedHora || saving || (!selectedTimeAllowed && !masterManualFallback)}
+              disabled={!selectedDate || !selectedHora || saving || !!getDateBlockReason?.(selectedDate) || (cycleTakenDates || []).includes(selectedDate) || (!selectedTimeAllowed && !masterManualFallback)}
             >
               {saving ? (
                 <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Processando...</>

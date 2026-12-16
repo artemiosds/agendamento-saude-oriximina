@@ -1,4 +1,5 @@
 import React from "react";
+import { PatientProfessionCarenessNotice } from "@/components/PatientProfessionCarenessNotice";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -164,6 +165,7 @@ const FilaEsperaItemRowBase: React.FC<FilaEsperaItemRowProps> = ({
               <span aria-hidden="true">·</span><span className="min-w-0 flex-1 truncate" title={profLabel}>{profLabel}</span>
             </p>
             {f.customData?.origem_fluxo === "abandono_ciclo" && <Badge variant="outline" className="mt-1 text-[10px]">Origem: Abandono de Ciclo</Badge>}
+            {f.customData?.origem_fluxo === "continuidade_pos_alta" && <><Badge variant="outline" className="mt-1 text-[10px]">Continuidade pós-alta</Badge><PatientProfessionCarenessNotice patientId={f.pacienteId} unitId={f.unidadeId} specialty={f.especialidadeDestino} compact /></>}
             {absenceBlocked && <Badge variant="outline" className="mt-1 text-[10px] border-amber-500/50 text-amber-700">Bloqueado por faltas (geral ou para profissional)</Badge>}
             {hasDetails && <details className="mt-1 text-xs">
               <summary className="cursor-pointer text-muted-foreground">Observações e histórico{absenceInfo ? " · Falta anterior" : ""}</summary>

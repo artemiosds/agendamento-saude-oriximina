@@ -69,6 +69,8 @@ import { treatmentCycleWriter, assertStoredTreatmentCycle, loadTreatmentCycleSna
 import { deleteTreatmentCycle } from "@/services/treatmentCycleDeletion";
 import { validateTreatmentCycle, assertTreatmentSessionChange } from "@/lib/treatmentCycleIntegrity";
 import { TreatmentIntegrityReview } from "@/components/tratamentos/TreatmentIntegrityReview";
+import { TreatmentRequeueDialog } from "@/components/tratamentos/TreatmentRequeueDialog";
+import { TreatmentBatchScheduleDialog } from "@/components/tratamentos/TreatmentBatchScheduleDialog";
 import { ModalAgendarSessao } from "@/components/ModalAgendarSessao";
 import { AltaTratamentoDialog } from "@/components/tratamentos/AltaTratamentoDialog";
 import { useRealtimeSubscription } from "@/hooks/useRealtimeSubscription";
@@ -277,6 +279,8 @@ const TratamentosUnidade: React.FC = () => {
   const [agendarSessaoHora, setAgendarSessaoHora] = useState("");
   const [agendarSessaoSalaId, setAgendarSessaoSalaId] = useState("");
   const [agendandoSessao, setAgendandoSessao] = useState(false);
+  const [batchScheduleOpen, setBatchScheduleOpen] = useState(false);
+  const [requeueCycleOpen, setRequeueCycleOpen] = useState(false);
 
   const [remarcarTarget, setRemarcarTarget] = useState<TreatmentSession | null>(null);
   const [remarcarData, setRemarcarData] = useState("");
@@ -1635,7 +1639,8 @@ const TratamentosUnidade: React.FC = () => {
    * - Se não existe: insere agendamento e atualiza a sessão para "agendada"
    * - Mostra resumo no fim com opção de notificar paciente via WhatsApp
    */
-  const handleAgendarCicloCompleto = async () => {
+  const handleAgendarCicloCompleto = async (chosenHora: string, chosenSala: string, chosenReason: string) => {
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(chosenHora)) { toast.error("Escolha um horário válido para as sessões."); return; }
     const cycle = selectedCycle;
     if (!cycle || agendarCicloInFlightRef.current) return;
     const pac = pacientes.find((p) => p.id === cycle.patient_id);
@@ -1646,7 +1651,7 @@ const TratamentosUnidade: React.FC = () => {
     }
 
     const pendentes = cycleSessions
-      .filter((s) => getSessionIntegrity(s, cycle).kind === "pendente" && !!s.scheduled_date)
+      .filter((s) => getSessionIntegrity(s, cycle).kind === "pendente")
       .sort((a, b) => a.session_number - b.session_number);
 
     if (pendentes.length === 0) {
@@ -1674,8 +1679,8 @@ const TratamentosUnidade: React.FC = () => {
     /**
      * Mantém ESTRITAMENTE a data planejada da sessão (dias da semana do ciclo).
      * - Data com feriado/bloqueio/fim de semana: não agenda e não desvia para outro dia.
-     * - Horário livre na grade: usa o primeiro livre (sem colidir com o próprio lote).
-     * - Turno lotado: encaixe no mesmo dia, no início do turno do profissional.
+     * - Usa exatamente o horário escolhido na confirmação prévia.
+     * - Encaixe autorizado não ignora bloqueios nem conflitos do próprio paciente.
      */
     const encontrarSlotValido = (
       dataSugerida: string,
@@ -1683,13 +1688,10 @@ const TratamentosUnidade: React.FC = () => {
       unidadeId: string,
     ): { data: string; hora: string; encaixe: boolean } | null => {
       if (isInvalidSessionDate(dataSugerida, bloqueiosDoCiclo, allowSaturday)) return null;
+      if (!estaLivreNoLote(dataSugerida, chosenHora)) return null;
       const slots = getAvailableSlots(profId, unidadeId, dataSugerida);
-      const slotLivre = slots.find((s) => estaLivreNoLote(dataSugerida, s));
-      if (slotLivre) return { data: dataSugerida, hora: slotLivre, encaixe: false };
-      const turnos = getTurnoInfo(profId, unidadeId, dataSugerida) || [];
-      const horaTurno = turnos.find((t: any) => t?.horaInicio)?.horaInicio;
-      if (horaTurno) return { data: dataSugerida, hora: String(horaTurno).slice(0, 5), encaixe: true };
-      return null;
+      if (!slots.includes(chosenHora) && !canControlSessions) return null;
+      return { data: dataSugerida, hora: chosenHora, encaixe: !slots.includes(chosenHora) };
     };
 
     // 1) Verificar se o paciente está bloqueado por faltas para este profissional
@@ -1716,6 +1718,10 @@ const TratamentosUnidade: React.FC = () => {
       }
       for (const sess of pendentes) {
         try {
+          if (!sess.scheduled_date) {
+            resumo.push({ numero: sess.session_number, data: "", status: "erro", mensagem: "Sessão sem data planejada. Escolha a data manualmente." });
+            continue;
+          }
           // Um registro semelhante precisa de revisão explícita; não vinculamos histórico automaticamente.
           const originalDateValida = !isInvalidSessionDate(sess.scheduled_date, bloqueiosDoCiclo, allowSaturday);
           const { data: existente, error: checkErr } = originalDateValida ? await supabase
@@ -1769,7 +1775,7 @@ const TratamentosUnidade: React.FC = () => {
             pacienteId: sess.patient_id,
             pacienteNome: pac.nome,
             unidadeId: cycle.unit_id,
-            salaId: "",
+            salaId: chosenSala || "",
             setorId: "",
             profissionalId: sess.professional_id,
             profissionalNome: prof.nome,
@@ -1789,7 +1795,7 @@ const TratamentosUnidade: React.FC = () => {
             cycle,
             appointment: newAgData,
             duplicateScope: "patient",
-            reason: OPTIONAL_TREATMENT_REASON,
+            reason: chosenReason || OPTIONAL_TREATMENT_REASON,
             manualCapacityOverride: canControlSessions,
             operationContext: "batch",
           });
@@ -1842,17 +1848,18 @@ const TratamentosUnidade: React.FC = () => {
         entidadeId: cycle.id,
         modulo: "tratamentos",
         user,
-        detalhes: { total: pendentes.length, novas, ja_existiam: jaExist, erros },
+        detalhes: { total: pendentes.length, novas, ja_existiam: jaExist, erros, horario: chosenHora, motivo_alteracao: chosenReason || OPTIONAL_TREATMENT_REASON },
       });
 
       if (erros > 0) {
         toast.warning(
-          `${novas} sessão(ões) agendada(s). ${erros} não pôde(ram) ser agendada(s) por falta de horário disponível na agenda do profissional.`,
+          `${novas} sessão(ões) agendada(s). ${erros} ficaram pendentes. Confira os motivos no resumo do lote.`,
         );
       } else {
         toast.success(`Ciclo agendado: ${novas} nova(s), ${jaExist} já existia(m).`);
       }
 
+      setBatchScheduleOpen(false);
       setResumoCiclo(resumo);
       // Refresh em background para sincronização final
       loadData(true);
@@ -2234,10 +2241,12 @@ const TratamentosUnidade: React.FC = () => {
           <h1 className="text-xl font-bold font-display text-foreground">Detalhe do Ciclo</h1>
           {isMaster && <Button variant="outline" size="sm" onClick={() => setReviewOpen(true)}>Pendências para revisão</Button>}
           <TreatmentIntegrityReview open={reviewOpen} onOpenChange={setReviewOpen} key={`${user?.id}|${user?.unidadeId}`} isMaster={isMaster} onSelect={setSelectedCycle} />
+          {['concluido', 'finalizado'].includes(selectedCycle.status) && (isMaster || (isProfissional && user?.id === selectedCycle.professional_id)) && <Button size="sm" variant="outline" onClick={() => setRequeueCycleOpen(true)}>Encaminhar para a Fila de Espera</Button>}
+          {requeueCycleOpen && <TreatmentRequeueDialog cycle={selectedCycle} onClose={() => setRequeueCycleOpen(false)} />}
           {canAgendarSessao && cycleIsClinicallyActive && pendingCount > 0 && (
             <Button
               size="sm"
-              onClick={handleAgendarCicloCompleto}
+              onClick={() => setBatchScheduleOpen(true)}
               disabled={agendandoCiclo}
               className="bg-primary hover:bg-primary/90"
             >
@@ -2761,7 +2770,7 @@ const TratamentosUnidade: React.FC = () => {
                           </>
                         )}
                       </div>
-                      {canRegularizeThis && (
+                      {(canRegularizeThis || (isScheduledToday && isAgendada && cycleIsActive && canRegisterSessions && !sharedLinkSessionIds.has(s.id))) && (
                         <div className="flex flex-wrap gap-2 sm:pl-[3.75rem]">
                           <Button
                             type="button"
@@ -3199,6 +3208,13 @@ const TratamentosUnidade: React.FC = () => {
           onSuccess={handleDischargeSuccess}
         />
 
+        {batchScheduleOpen && <TreatmentBatchScheduleDialog
+          open onClose={() => setBatchScheduleOpen(false)} busy={agendandoCiclo}
+          pacienteNome={pacientes.find(p => p.id === selectedCycle.patient_id)?.nome || selectedCycle.paciente_nome || "Paciente"}
+          sessions={cycleSessions.filter(s => getSessionIntegrity(s, selectedCycle).kind === "pendente")}
+          salas={salasDisponiveis} onConfirm={handleAgendarCicloCompleto}
+        />}
+
         <ModalAgendarSessao
           open={!!agendarSessaoTarget}
           onClose={() => {
@@ -3221,6 +3237,10 @@ const TratamentosUnidade: React.FC = () => {
           availableDates={agendarSessaoDatesDisponiveis}
           getAvailableSlots={getAvailableSlots}
           getTurnoInfo={getTurnoInfo}
+          getDateBlockReason={date => selectedCycle && isInvalidSessionDate(date,
+            buildBlockedRanges(bloqueios, selectedCycle.professional_id, selectedCycle.unit_id),
+            Array.isArray(selectedCycle.custom_data?.weekdays) && selectedCycle.custom_data.weekdays.includes(6))
+            ? "Data bloqueada: confira feriados, folgas e dias permitidos do ciclo." : null}
           getConfiguredWindows={getTreatmentConfiguredWindows}
           allowCapacityOverride={canControlSessions}
           onConfirm={async (data, hora, salaId, reason) => {
@@ -3275,6 +3295,10 @@ const TratamentosUnidade: React.FC = () => {
           availableDates={agendarSessaoDatesDisponiveis}
           getAvailableSlots={getAvailableSlots}
           getTurnoInfo={getTurnoInfo}
+          getDateBlockReason={date => selectedCycle && isInvalidSessionDate(date,
+            buildBlockedRanges(bloqueios, selectedCycle.professional_id, selectedCycle.unit_id),
+            Array.isArray(selectedCycle.custom_data?.weekdays) && selectedCycle.custom_data.weekdays.includes(6))
+            ? "Data bloqueada: confira feriados, folgas e dias permitidos do ciclo." : null}
           getConfiguredWindows={getTreatmentConfiguredWindows}
           allowCapacityOverride={canControlSessions}
           onConfirm={async (data, hora, _salaId, reason) => {

@@ -2,9 +2,9 @@ import React from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AltaTratamentoDialog } from "./AltaTratamentoDialog";
-const fixture = vi.hoisted(() => ({ register: vi.fn(), enqueue: vi.fn(), onSuccess: vi.fn(), onOpenChange: vi.fn() }));
+const fixture = vi.hoisted(() => ({ register: vi.fn(), enqueue: vi.fn(), concluded: vi.fn(), onSuccess: vi.fn(), onOpenChange: vi.fn() }));
 vi.mock("@/services/treatmentDischargeService", () => ({ registerTreatmentDischarge: fixture.register }));
-vi.mock("@/services/treatmentAbandonmentQueue", () => ({ requeueAbandonedCycle: fixture.enqueue }));
+vi.mock("@/services/treatmentAbandonmentQueue", () => ({ requeueAbandonedCycle: fixture.enqueue, requeueConcludedCycle: fixture.concluded }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { from: () => ({
   select: () => ({ eq: () => ({ gte: () => ({ in: async () => ({ count: 0, error: null }) }) }) }),
 }) } }));
@@ -54,6 +54,18 @@ describe("alta e reencaminhamento", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirmar Alta" }));
     await waitFor(() => expect(fixture.enqueue).toHaveBeenCalledWith(cycle));
     await waitFor(() => expect(fixture.onSuccess).toHaveBeenCalled());
+    expect(fixture.register).toHaveBeenCalledTimes(1);
+  });
+  it("conclusão pode encaminhar sem dispensar a carência configurada", async () => {
+    fixture.register.mockResolvedValue({ discharge_id: "d1", removed_sessions: 0, removed_appointments: 0, careness: { created: true, profession: "Fisioterapia", release_date: "2027-03-16" } });
+    fixture.concluded.mockResolvedValue(undefined);
+    mount(); fireEvent.click(screen.getByText("Conclusão do tratamento"));
+    fireEvent.change(screen.getAllByRole("textbox")[0], { target: { value: "Necessidade de novo ciclo" } });
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(screen.getByText(/carência configurada continua válida/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar Alta" }));
+    await waitFor(() => expect(fixture.concluded).toHaveBeenCalledWith(cycle, "Necessidade de novo ciclo"));
+    expect(fixture.enqueue).not.toHaveBeenCalled();
     expect(fixture.register).toHaveBeenCalledTimes(1);
   });
   it("permite repetir falha de encaminhamento sem repetir a alta", async () => {

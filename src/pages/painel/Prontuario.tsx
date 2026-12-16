@@ -18,6 +18,8 @@ import { assertTreatmentSessionChange } from "@/lib/treatmentCycleIntegrity";
 import { treatmentCycleWriter, loadTreatmentCycleSnapshot } from "@/services/treatmentCycleService";
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { cn, todayLocalStr, nowTimeBrazilStr } from "@/lib/utils";
+import { nextPendingTreatmentSession } from "@/lib/treatmentNextSession";
+import { TreatmentRequeueDialog } from "@/components/tratamentos/TreatmentRequeueDialog";
 import { ModalAgendarSessao } from "@/components/ModalAgendarSessao";
 import ChamarPacienteButton from "@/components/ChamarPacienteButton";
 // Failed secondary chunks must never unmount the editor with unsaved text.
@@ -949,6 +951,8 @@ const ProntuarioPage: React.FC = () => {
 
   // Modal Agendar/Remarcar states
   const [agendarSessaoTarget, setAgendarSessaoTarget] = useState<CycleSession | null>(null);
+  const [requeueCompletedOpen, setRequeueCompletedOpen] = useState(false);
+  const [completedTreatment, setCompletedTreatment] = useState<{ cycle: ActiveCycle; next: CycleSession | null } | null>(null);
   const [remarcarTarget, setRemarcarTarget] = useState<CycleSession | null>(null);
   const [agendarSessaoData, setAgendarSessaoData] = useState("");
   const [agendarSessaoHora, setAgendarSessaoHora] = useState("");
@@ -3202,6 +3206,19 @@ const ProntuarioPage: React.FC = () => {
       if (chamarProximo) {
         await localizarProximoPaciente();
       } else {
+        if (sessaoCycle) {
+          try {
+            const fresh = await loadTreatmentCycleSnapshot(sessaoCycle.id);
+            const next = nextPendingTreatmentSession(fresh.cycle.status, fresh.sessions as CycleSession[]);
+            dialogOpenRef.current = false;
+            setDialogOpen(false);
+            setCompletedTreatment({ cycle: { ...sessaoCycle, status: fresh.cycle.status }, next });
+            return;
+          } catch (nextError) {
+            console.error("[Prontuario] Atendimento finalizado; consulta do ciclo indisponível", nextError);
+            toast.warning("Atendimento finalizado. Não foi possível consultar a próxima sessão; confira na Gestão de Tratamentos.");
+          }
+        }
         navigate("/painel/agenda", { replace: true });
       }
     } catch (error) {
@@ -5990,6 +6007,17 @@ const ProntuarioPage: React.FC = () => {
         </DialogContent>
       </Dialog>
 
+      {completedTreatment && !agendarSessaoTarget && !requeueCompletedOpen && <Dialog open onOpenChange={value => { if (!value) { setCompletedTreatment(null); navigate("/painel/agenda", { replace: true }); } }}>
+        <DialogContent className="sm:max-w-md"><DialogHeader><DialogTitle>Atendimento finalizado</DialogTitle>
+          <DialogDescription>O prontuário e a conclusão do atendimento foram confirmados. Agendar outra sessão é opcional.</DialogDescription></DialogHeader>
+          {completedTreatment.next ? <Button onClick={() => { setSessaoCycle(completedTreatment.cycle); setAgendarSessaoTarget(completedTreatment.next); }}><Calendar className="w-4 h-4 mr-2" />Agendar Próxima Sessão</Button>
+            : <p className="text-sm text-muted-foreground">Não há próxima sessão pendente neste ciclo. Confira a continuidade do cuidado na Gestão de Tratamentos.</p>}
+          {['concluido', 'finalizado'].includes(completedTreatment.cycle.status) && <Button onClick={() => setRequeueCompletedOpen(true)}>Encaminhar para a Fila de Espera</Button>}
+          <Button variant="outline" onClick={() => { setCompletedTreatment(null); navigate("/painel/agenda", { replace: true }); }}>Voltar à Agenda</Button>
+        </DialogContent>
+      </Dialog>}
+
+      {requeueCompletedOpen && completedTreatment && <TreatmentRequeueDialog cycle={completedTreatment.cycle} onClose={() => setRequeueCompletedOpen(false)} />}
       {/* Modal Agendar Sessão */}
       <ModalAgendarSessao
         open={!!agendarSessaoTarget}
@@ -6002,6 +6030,9 @@ const ProntuarioPage: React.FC = () => {
         availableDates={sessaoCycle ? getAvailableDates(sessaoCycle.professional_id, sessaoCycle.unit_id) : []}
         getAvailableSlots={getAvailableSlots}
         getTurnoInfo={getTurnoInfo}
+        allowCapacityOverride={isProfissional || user?.role === 'master'}
+        getDateBlockReason={date => sessaoCycle && buildBlockedRanges(bloqueios, sessaoCycle.professional_id, sessaoCycle.unit_id).some(range => date >= range.start && date <= range.end) ? 'Data bloqueada: confira feriados, folgas e dias permitidos do ciclo.' : null}
+        cycleTakenDates={sessaoCycleSessions.filter(item => item.id !== (agendarSessaoTarget?.id || remarcarTarget?.id) && item.scheduled_date && !['cancelada', 'remarcada'].includes(item.status)).map(item => item.scheduled_date!)}
         onConfirm={async (data, hora, salaId, reason) => {
           if (!agendarSessaoTarget || !sessaoCycle) return;
           await sessionOperations.schedule({
@@ -6009,6 +6040,7 @@ const ProntuarioPage: React.FC = () => {
             cycle: sessaoCycle,
             duplicateScope: 'patient',
             checkPatientAbsenceBlock: true,
+            manualCapacityOverride: isProfissional || user?.role === 'master',
             reason,
             appointment: {
               id: `ag${crypto.randomUUID()}`, pacienteId: sessaoCycle.patient_id, pacienteNome: form.paciente_nome,
@@ -6016,11 +6048,20 @@ const ProntuarioPage: React.FC = () => {
               profissionalId: sessaoCycle.professional_id, profissionalNome: funcionarios.find((f) => f.id === sessaoCycle.professional_id)?.nome || '',
               data, hora, status: 'confirmado', tipo: 'Sessão de Tratamento',
               observacoes: `Sessão ${agendarSessaoTarget.session_number}/${sessaoCycle.total_sessions} — ${sessaoCycle.treatment_type}`,
-              origem: 'profissional', criadoEm: new Date().toISOString(), criadoPor: user?.id || '',
+              origem: 'recepcao', criadoEm: new Date().toISOString(), criadoPor: user?.id || '',
             },
           });
           toast.success('Sessão e agendamento confirmados juntos.');
           await refreshSessaoData(buildTreatmentContext(), 'cycle');
+          if (completedTreatment) {
+            try {
+              const fresh = await loadTreatmentCycleSnapshot(sessaoCycle.id);
+              setCompletedTreatment({ cycle: { ...sessaoCycle, status: fresh.cycle.status }, next: nextPendingTreatmentSession(fresh.cycle.status, fresh.sessions as CycleSession[]) });
+            } catch {
+              setCompletedTreatment({ cycle: sessaoCycle, next: null });
+              toast.warning('Sessão agendada. Atualize a Gestão de Tratamentos para consultar as demais.');
+            }
+          }
         }}
         mode="agendar"
         isMaster={user?.role === 'master' || isProfissional}
@@ -6038,9 +6079,12 @@ const ProntuarioPage: React.FC = () => {
         availableDates={sessaoCycle ? getAvailableDates(sessaoCycle.professional_id, sessaoCycle.unit_id) : []}
         getAvailableSlots={getAvailableSlots}
         getTurnoInfo={getTurnoInfo}
+        allowCapacityOverride={isProfissional || user?.role === 'master'}
+        getDateBlockReason={date => sessaoCycle && buildBlockedRanges(bloqueios, sessaoCycle.professional_id, sessaoCycle.unit_id).some(range => date >= range.start && date <= range.end) ? 'Data bloqueada: confira feriados, folgas e dias permitidos do ciclo.' : null}
+        cycleTakenDates={sessaoCycleSessions.filter(item => item.id !== (agendarSessaoTarget?.id || remarcarTarget?.id) && item.scheduled_date && !['cancelada', 'remarcada'].includes(item.status)).map(item => item.scheduled_date!)}
         onConfirm={async (data, hora, salaId, reason) => {
           if (!remarcarTarget || !sessaoCycle) return;
-          await sessionOperations.reschedule({ session: remarcarTarget, cycle: sessaoCycle, newDate: data, newTime: hora, newRoomId: salaId, reason, checkPatientConflict: true });
+          await sessionOperations.reschedule({ session: remarcarTarget, cycle: sessaoCycle, newDate: data, newTime: hora, newRoomId: salaId, reason, checkPatientConflict: true, manualCapacityOverride: isProfissional || user?.role === "master" });
           toast.success('Data da sessão e do agendamento atualizadas juntas.');
           await refreshSessaoData(buildTreatmentContext(), 'cycle');
         }}

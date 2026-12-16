@@ -18,3 +18,10 @@
 - [x] Validar sintaxe, testes e arquivo compactado sem publicar nem modificar o banco atual.
 - [ ] Homologar restauração e fluxos reais: bloqueado pela ausência de novo ambiente isolado autorizado; revisar funções, marca inicial, integrações e catálogos oficiais no destino antes de liberar instalador.
 - [ ] Localizar Vagas na Agenda — correções da revisão feitas; falta teste no navegador com login Recepção e Master (aguarda credenciais de teste)
+
+## Praticidade operacional dos ciclos
+- [x] Escolha prévia de horário/sala no lote, sucesso parcial e preservação de datas históricas.
+- [x] Atalho após finalização e encaixe autorizado no Prontuário, mantendo bloqueios e conflito do paciente.
+- [x] Ações diretas de falta/remarcação e encaminhamento pós-alta com especialidade e carência.
+- [x] Testes direcionados e conferência do modal isolado no navegador; não publicar.
+- [ ] Conferência de ponta a ponta na conta profissional: sessão autorizada retornou ao login; não realizar gravações em pacientes reais para testar.
