@@ -2335,7 +2335,7 @@ const Agenda: React.FC = () => {
       });
 
       toast.success("Agendamento excluído!");
-      await refreshAgendamentos();
+      await Promise.all([refreshAgendamentos(), refreshFila()]);
     } catch (err) {
       console.error("Error deleting:", err);
       toast.error(err instanceof Error ? err.message : "Erro ao excluir agendamento.");

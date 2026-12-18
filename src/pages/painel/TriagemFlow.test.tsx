@@ -270,3 +270,65 @@ it('fechar e reabrir inicia uma ficha isolada, sem reaplicar respostas atrasadas
  stale({data:{alergias:['DADO ATRASADO'],medicamentos:[],custom_data:{},confirmado_em:'2026-10-20'},error:null});
  await waitFor(()=>expect(screen.queryByText('DADO ATRASADO')).not.toBeInTheDocument());
 });
+
+describe('Triagem: chamada órfã não herda outro atendimento', () => {
+  async function action(name: string) {
+    render(<Triagem />);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Mais ações da triagem' }), { key: 'ArrowDown' });
+    fireEvent.click(await screen.findByRole('menuitem', { name }));
+    fireEvent.click(screen.getByRole('button', { name: name === 'Excluir da triagem' ? 'Excluir' : 'Liberar' }));
+  }
+  function queries(confirmed = false, changed = false) {
+    const reads: Array<[string, string, any]> = [];
+    const writes = vi.fn();
+    f.from.mockImplementation((table: string) => {
+      let updating = false;
+      const q: any = {
+        select: () => q, eq: (key: string, value: any) => { reads.push([table, key, value]); return q; },
+        in: () => q, not: () => q, limit: () => q,
+        update: (value: any) => { updating = true; writes(table, value); return q; },
+        maybeSingle: async () => ({ error: null, data: table === 'fila_espera'
+          ? (updating ? { id: 'ag1' } : { id: 'ag1', paciente_id: 'p1', unidade_id: 'u1', status: changed ? 'apto_atendimento' : 'aguardando_triagem' })
+          : table === 'triage_records' && confirmed ? { id: 'confirmed' } : null }),
+      };
+      return q;
+    });
+    return { reads, writes };
+  }
+  it('remove apenas a chamada órfã e não consulta a triagem do outro agendamento', async () => {
+    const original = f.ag;
+    try {
+      f.ag = [{ ...original[0], id: 'outro-agendamento', status: 'apto_atendimento' }];
+      const { reads, writes } = queries();
+      await action('Excluir da triagem');
+      await waitFor(() => expect(f.toast.success).toHaveBeenCalledWith('Paciente removido da fila de triagem.'));
+      expect(reads).toContainEqual(['triage_records', 'agendamento_id', 'ag1']);
+      expect(reads.some(([, , value]) => value === 'outro-agendamento')).toBe(false);
+      expect(writes).toHaveBeenCalledExactlyOnceWith('fila_espera', { status: 'excluido_da_fila_triagem' });
+      expect(f.log).toHaveBeenCalledWith(expect.objectContaining({ entidadeId: 'ag1', detalhes: expect.objectContaining({ motivo_alteracao: expect.any(String) }) }));
+    } finally { f.ag = original; }
+  });
+  it('não libera outro agendamento quando a chamada não tem vínculo existente', async () => {
+    const original = f.ag;
+    try {
+      f.ag = [{ ...original[0], id: 'outro-agendamento', status: 'apto_atendimento' }];
+      const { reads, writes } = queries();
+      await action('Liberar sem triagem');
+      await waitFor(() => expect(f.toast.error).toHaveBeenCalledWith('O agendamento desta chamada não existe mais. Remova esta chamada da triagem e atualize a fila.'));
+      expect(reads).toContainEqual(['agendamentos', 'id', 'ag1']);
+      expect(writes).not.toHaveBeenCalled();
+    } finally { f.ag = original; }
+  });
+  it('preserva chamada com triagem confirmada no vínculo exato', async () => {
+    const { writes } = queries(true);
+    await action('Excluir da triagem');
+    await waitFor(() => expect(f.toast.error).toHaveBeenCalledWith('A triagem deste agendamento já foi concluída. Não é possível removê-lo da triagem.'));
+    expect(writes).not.toHaveBeenCalled();
+  });
+  it('não remove chamada que já avançou para atendimento', async () => {
+    const { writes } = queries(false, true);
+    await action('Excluir da triagem');
+    await waitFor(() => expect(f.toast.error).toHaveBeenCalledWith(expect.stringContaining('não está mais na fila de triagem')));
+    expect(writes).not.toHaveBeenCalled();
+  });
+});

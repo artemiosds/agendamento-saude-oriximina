@@ -7,3 +7,4 @@
 - Clinical configuration loading keeps fields mounted but hidden until the current type/professional scope resolves; background agenda refresh must not reopen an explicitly closed editor.
 - Portal account creation classifies failures by stable Auth codes and never adopts an existing account on collision; this preserves ownership and avoids reporting service failures as duplicate emails.
 - Clinical history surfaces use clinicalRecordList SOAP helpers for read-only summaries and sections; keep legacy fields and unit access unchanged to preserve continuity without modifying records.
+- Triage queue actions use the exact queue/appointment ID and matching patient/unit, never a patient-based appointment fallback; an appointment-delete trigger retires only its pending triage queue row and audits it atomically, preserving clinical history across all deletion paths.

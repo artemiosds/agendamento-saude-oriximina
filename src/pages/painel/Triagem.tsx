@@ -57,13 +57,6 @@ const parseDob = (dob?: string): { age: number | null; formatted: string } => {
 };
 
 const STATUS_TRIAGEM_FILA = ["chegada_confirmada", "aguardando_triagem"];
-const STATUS_AGENDAMENTO_TRIAGEM = [
-  "confirmado_chegada",
-  "aguardando_triagem",
-  "aguardando_atendimento",
-  "apto_atendimento",
-  "aguardando_enfermagem",
-];
 
 const Triagem: React.FC = () => {
   const { pacientes } = usePacientes();
@@ -104,7 +97,7 @@ const Triagem: React.FC = () => {
       // 🛡️ VERIFICAÇÃO DE SEGURANÇA SERVER-SIDE: ler status atual direto do banco
       const { data: filaAtual, error: readErr } = await supabase
         .from('fila_espera')
-        .select('id, status')
+        .select('id, status, paciente_id, unidade_id')
         .eq('id', item.filaId)
         .maybeSingle();
 
@@ -115,6 +108,10 @@ const Triagem: React.FC = () => {
         setConfirmAction(null);
         await Promise.all([refreshFila(), refreshAgendamentos()]);
         return;
+      }
+
+      if (filaAtual.paciente_id !== item.pacienteId || filaAtual.unidade_id !== item.unidadeId) {
+        throw new Error('O vínculo da fila mudou. Atualize a fila antes de continuar.');
       }
 
       // Aceita apenas status da fila de triagem (chegada confirmada ou aguardando triagem)
@@ -128,7 +125,7 @@ const Triagem: React.FC = () => {
         return;
       }
 
-      if (await hasConfirmedTriage(item.id)) {
+      if (await hasConfirmedTriage(item.filaId)) {
         toast.error('A triagem deste agendamento já foi concluída. Não é possível removê-lo da triagem.');
         setConfirmAction(null);
         await Promise.all([refreshFila(), refreshAgendamentos()]);
@@ -139,13 +136,17 @@ const Triagem: React.FC = () => {
 
       // ✅ ÚNICA alteração permitida: status da fila → 'excluido_da_fila_triagem'
       // NÃO altera agendamento, paciente, prontuário, profissional ou qualquer outra entidade
-      const { error: updErr } = await supabase
+      const { data: updated, error: updErr } = await supabase
         .from('fila_espera')
         .update({ status: 'excluido_da_fila_triagem' })
         .eq('id', item.filaId)
-        .in('status', STATUS_PERMITIDOS); // dupla proteção: WHERE garante atomicidade
+        .eq('paciente_id', item.pacienteId)
+        .eq('unidade_id', item.unidadeId)
+        .in('status', STATUS_PERMITIDOS)
+        .select('id').maybeSingle();
 
       if (updErr) throw updErr;
+      if (!updated) throw new Error('A fila mudou. Atualize antes de tentar novamente.');
 
       await refreshFila();
       await logAction({
@@ -154,13 +155,13 @@ const Triagem: React.FC = () => {
         entidadeId: item.filaId,
         modulo: 'triagem',
         user,
-        detalhes: { paciente: item.pacienteNome, statusAnterior, statusNovo: 'excluido_da_fila_triagem' },
+        detalhes: { paciente: item.pacienteNome, statusAnterior, statusNovo: 'excluido_da_fila_triagem', motivo_alteracao: 'Remoção manual confirmada na fila de triagem' },
       });
       toast.success('Paciente removido da fila de triagem.');
       setConfirmAction(null);
     } catch (err) {
       console.error('Erro ao remover da triagem:', err);
-      toast.error('Erro ao remover paciente da triagem.');
+      toast.error(err instanceof Error ? err.message : 'Erro ao remover paciente da triagem.');
     } finally {
       setActionLoading(false);
     }
@@ -169,7 +170,17 @@ const Triagem: React.FC = () => {
   const handleLiberarSemTriagem = async (item: Agendamento) => {
     setActionLoading(true);
     try {
-      if (await hasConfirmedTriage(item.id)) {
+      const { data: appointment, error: appointmentError } = await supabase.from('agendamentos')
+        .select('id').eq('id', item.filaId).eq('paciente_id', item.pacienteId)
+        .eq('unidade_id', item.unidadeId).maybeSingle();
+      if (appointmentError) throw appointmentError;
+      if (!appointment) {
+        toast.error('O agendamento desta chamada não existe mais. Remova esta chamada da triagem e atualize a fila.');
+        setConfirmAction(null);
+        await Promise.all([refreshFila(), refreshAgendamentos()]);
+        return;
+      }
+      if (await hasConfirmedTriage(item.filaId)) {
         toast.error('A triagem deste agendamento já foi concluída. Atualize a fila antes de continuar.');
         setConfirmAction(null);
         await Promise.all([refreshFila(), refreshAgendamentos()]);
@@ -179,21 +190,22 @@ const Triagem: React.FC = () => {
       const { error: updFilaErr } = await supabase
         .from('fila_espera')
         .update({ status: 'apto_atendimento' as any })
-        .eq('id', item.filaId);
+        .eq('id', item.filaId).eq('paciente_id', item.pacienteId).eq('unidade_id', item.unidadeId)
+        .in('status', STATUS_TRIAGEM_FILA);
 
       if (updFilaErr) throw updFilaErr;
 
       const { error: updAgendErr } = await supabase
         .from('agendamentos')
         .update({ status: 'apto_atendimento' as any })
-        .eq('id', item.id);
+        .eq('id', item.filaId).eq('paciente_id', item.pacienteId).eq('unidade_id', item.unidadeId);
 
       if (updAgendErr) throw updAgendErr;
 
       logAction({
         acao: 'liberar_sem_triagem',
         entidade: 'agendamento',
-        entidadeId: item.id,
+        entidadeId: item.filaId,
         modulo: 'triagem',
         user,
         detalhes: { paciente: item.pacienteNome, profissional: item.profissionalNome },
@@ -219,16 +231,6 @@ const Triagem: React.FC = () => {
     return m;
   }, [agendamentos]);
 
-  const agendamentoTriagemPorPacienteUnidade = useMemo(() => {
-    const m = new Map<string, (typeof agendamentos)[number]>();
-    for (const ag of agendamentos) {
-      if (!STATUS_AGENDAMENTO_TRIAGEM.includes(ag.status)) continue;
-      const k = `${ag.pacienteId}|${ag.unidadeId}`;
-      if (!m.has(k)) m.set(k, ag);
-    }
-    return m;
-  }, [agendamentos]);
-
   const pacientePorId = useMemo(() => {
     const m = new Map<string, (typeof pacientes)[number]>();
     for (const p of pacientes) if (!m.has(p.id)) m.set(p.id, p);
@@ -240,11 +242,9 @@ const Triagem: React.FC = () => {
     return fila
       .filter((item) => (isGlobalAdmin || (!!user?.unidadeId && item.unidadeId === user.unidadeId)) && STATUS_TRIAGEM_FILA.includes(item.status))
       .map((item) => {
-        const agendamentoRelacionado =
-          agendamentoPorId.get(item.id)
-          ?? agendamentoTriagemPorPacienteUnidade.get(`${item.pacienteId}|${item.unidadeId}`);
-
         const exact=agendamentoPorId.get(item.id);
+        // A chamada pertence a este identificador, nunca a outro atendimento do paciente.
+        const agendamentoRelacionado = exact?.pacienteId === item.pacienteId && exact?.unidadeId === item.unidadeId ? exact : undefined;
         const planned=exact&&exact.pacienteId===item.pacienteId&&exact.unidadeId===item.unidadeId?examesAgendados(exact.customData,exact.procedimentoSigtap,exact.nomeProcedimento):[];
         const profissionalId = agendamentoRelacionado?.profissionalId || item.profissionalId || "";
 
@@ -291,7 +291,7 @@ const Triagem: React.FC = () => {
         if (a.filaCriadoEm && b.filaCriadoEm) return a.filaCriadoEm.localeCompare(b.filaCriadoEm);
         return (a.hora || '').localeCompare(b.hora || '');
       });
-  }, [agendamentoPorId, agendamentoTriagemPorPacienteUnidade, pacientePorId, fila, isGlobalAdmin, user?.unidadeId]);
+  }, [agendamentoPorId, pacientePorId, fila, isGlobalAdmin, user?.unidadeId]);
 
   // One pass over the already ordered, unit-scoped queue. Search never renumbers it.
   const especialidadesFila = useMemo(() => {

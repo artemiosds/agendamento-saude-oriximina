@@ -1,5 +1,11 @@
 # Etapa 5 — instalação limpa
 
+## Chamada órfã na Triagem
+- [x] Retirar somente a chamada excluída da Maria Eulina, com justificativa auditada e preservação das fichas.
+- [x] Impedir vínculo com outro atendimento e sincronizar fila na exclusão de agendamentos.
+- [x] Validar testes e compilação; conferir ausência da chamada na Triagem autenticada sem alterar dados clínicos.
+- [ ] Exercitar a proteção automática com uma exclusão: aguarda agendamento de teste autorizado; não excluir atendimento real para validar.
+
 ## Exibição do SOAP nos históricos
 - [x] Corrigir consulta, expansão, visualização e impressão sem alterar salvamento nem permissões.
 - [x] Validar regressões do histórico e compilação; não publicar.

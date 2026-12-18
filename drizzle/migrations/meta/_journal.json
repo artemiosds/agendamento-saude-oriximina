@@ -113,6 +113,13 @@
       "when": 1795668031050,
       "tag": "0015_diagnostic_exam_atomic_guards",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797614148997,
+      "tag": "0016_retire_triage_queue_on_appointment_delete",
+      "breakpoints": true
     }
   ]
 }
