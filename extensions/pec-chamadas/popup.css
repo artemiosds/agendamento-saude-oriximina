@@ -1,1 +1,7 @@
 :root{font-family:system-ui;color:#172b31;background:#f6fafb;color-scheme:light}body{margin:0;min-width:330px}main{padding:18px;display:grid;gap:10px}h1{font-size:20px;margin:0}p{font-size:13px;margin:0;line-height:1.5}label{font-size:12px;font-weight:600}input,button{font:inherit;border-radius:7px;padding:10px;border:1px solid #aabdc1}button{background:#116b70;color:white;font-weight:600;cursor:pointer}button.secondary{background:white;color:#27444b}button:disabled{opacity:.5;cursor:wait}button:focus-visible,input:focus-visible{outline:3px solid #37b7bc;outline-offset:2px}small{font-size:12px;line-height:1.45;color:#49656c}#status{color:#9b351c;min-height:20px}
+
+#destinations:not([hidden]){display:grid;gap:8px;border:1px solid #aabdc1;border-radius:8px;background:#fff;padding:12px}
+#destinations select{width:100%;font:inherit;background:white;color:#172b31;border:1px solid #aabdc1;border-radius:7px;padding:9px}
+#destinations select:focus-visible{outline:3px solid #37b7bc;outline-offset:2px}
+#destinations .unit{font-weight:600}
+#destination-status{color:#49656c}

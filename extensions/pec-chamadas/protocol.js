@@ -17,5 +17,21 @@ export function samePage(raw, target) {
   return !!u && !!target && u.origin === target.origin && u.pathname === target.pathname;
 }
 export function validStatus(value) {
-  return ['recebida','recebida_sem_audio','ocupado','nao_confirmada','erro','desconectado','bloqueado'].includes(value);
+  return ['recebida','recebida_sem_audio','ocupado','nao_confirmada','erro','desconectado','bloqueado','sem_destino'].includes(value);
+}
+
+
+// Return only the authorized unit's bounded room list; no credentials or unrelated data.
+export function roomState(value) {
+  if(value?.status!=='ready'||typeof value.unitName!=='string'||!Array.isArray(value.rooms)||value.rooms.length>2000||
+    typeof value.roomId!=='string')return null;
+  const ids=new Set();
+  const rooms=[];
+  for(const room of value.rooms){
+    if(!room||typeof room.id!=='string'||!room.id||room.id.length>100||ids.has(room.id)||
+      typeof room.nome!=='string'||!room.nome.trim()||room.nome.length>250)return null;
+    ids.add(room.id);rooms.push({id:room.id,nome:room.nome});
+  }
+  if(value.roomId&&!ids.has(value.roomId))return null;
+  return {status:'ready',unitName:value.unitName.slice(0,250),roomId:value.roomId,rooms};
 }

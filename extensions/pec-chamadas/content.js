@@ -55,7 +55,7 @@
           busy=true;button.disabled=true;button.textContent='Chamando…';
           try{
             const r=await chrome.runtime.sendMessage({type:'pec-call',name});
-            const labels={recebida:'Recebida pela TV',recebida_sem_audio:'Recebida, sem áudio',ocupado:'Fila ocupada',nao_confirmada:'Sem confirmação',desconectado:'Vínculo desconectado',bloqueado:'Chamada bloqueada',erro:'Falha no envio'};
+            const labels={recebida:'Recebida pela TV',recebida_sem_audio:'Recebida, sem áudio',ocupado:'Fila ocupada',nao_confirmada:'Sem confirmação',desconectado:'Vínculo desconectado',sem_destino:'Selecione o consultório na extensão',bloqueado:'Chamada bloqueada',erro:'Falha no envio'};
             button.textContent=labels[r?.status]||'Sem confirmação';
           }catch{button.textContent='Falha de conexão';}
           finally{busy=false;button.disabled=false;setTimeout(()=>{if(button.isConnected)button.textContent='Chamar na TV';},5000);}
@@ -72,3 +72,4 @@
   chrome.runtime.onMessage.addListener(onMessage);
   observer.observe(document.documentElement,{subtree:true,childList:true,characterData:true});scan();
 })();
+

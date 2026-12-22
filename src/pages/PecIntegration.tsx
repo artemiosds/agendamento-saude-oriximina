@@ -11,8 +11,8 @@ const TOKEN_RE = /^[a-f0-9]{64}$/;
 const REQUEST_RE = /^[a-f0-9-]{36}$/i;
 const MAX_AGE = 8 * 60 * 60_000;
 type Room = { id: string; nome: string };
-type Pair = { token: string; expires: number; room: Room };
-type Request = { channel?: string; direction?: string; id?: string; token?: string; type?: string; name?: unknown };
+type Pair = { token: string; expires: number; room: Room | null };
+type Request = { channel?: string; direction?: string; id?: string; token?: string; type?: string; name?: unknown; roomId?: unknown };
 
 export function pecNomeValido(value: unknown): value is string {
   return typeof value === "string" && value.trim().length >= 2 && value.trim().length <= 150 &&
@@ -63,7 +63,7 @@ function PecBridge({ actor }: { actor: NonNullable<ReturnType<typeof useAuth>["u
       if(!active)return;
       if(error || !data?.length){setStatus("Nenhuma sala ativa disponível. Procure a gestão da unidade.");return;}
       setRooms(data);setRoomId(data.some(r=>r.id===actor.salaId)?actor.salaId||"":"");
-      setStatus("Selecione o destino e gere o código de vínculo.");
+      setStatus("Gere o código de vínculo. A sala também pode ser selecionada na extensão.");
     })().catch(()=>{if(active)setStatus("Falha ao consultar as salas.");});
     return ()=>{active=false;mounted.current=false;linked.current=null;};
   },[actor.unidadeId,actor.salaId]);
@@ -72,7 +72,8 @@ function PecBridge({ actor }: { actor: NonNullable<ReturnType<typeof useAuth>["u
   };
   const link=()=>{
     if(busy.current)return;
-    const room=rooms.find(r=>r.id===roomId);if(!room)return;
+    if(!rooms.length)return;
+    const room=rooms.find(r=>r.id===roomId)??null;
     const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,"0")).join("");
     const next={token,expires:Date.now()+MAX_AGE,room};
     linked.current=next;setPair(next);seen.current.clear();setStatus("Integração autorizada nesta aba. Vincule a extensão.");
@@ -90,28 +91,51 @@ function PecBridge({ actor }: { actor: NonNullable<ReturnType<typeof useAuth>["u
       if(!msg || msg.channel!==CHANNEL || msg.direction!=="request" || typeof msg.id!=="string" ||
         !REQUEST_RE.test(msg.id) || typeof msg.token!=="string" || !TOKEN_RE.test(msg.token) ||
         !current || current.token!==msg.token || current.expires<=Date.now())return;
-      const reply=(result:string)=>window.postMessage({channel:CHANNEL,direction:"response",id:msg.id,status:result},window.location.origin);
+      const reply=(result:string, extra?: {rooms?:Room[];roomId?:string;unitName?:string})=>window.postMessage({channel:CHANNEL,direction:"response",id:msg.id,status:result,...extra},window.location.origin);
       if(msg.type==="ping"){reply("ready");return;}
-      if(msg.type!=="call" || !pecNomeValido(msg.name)){reply("bloqueado");return;}
-      if(busy.current || seen.current.has(msg.id) || Date.now()-lastCall.current<2000){reply("ocupado");return;}
-      const name=msg.name.trim();
-      busy.current=true;lastCall.current=Date.now();
+      const isCall=msg.type==="call";
+      const isList=msg.type==="rooms";
+      const isSelect=msg.type==="select-room";
+      const name=isCall && pecNomeValido(msg.name)?msg.name.trim():null;
+      if((!isCall&&!isList&&!isSelect) || (isCall&&!name) ||
+        (isSelect&&(typeof msg.roomId!=="string" || !msg.roomId || msg.roomId.length>100))){reply("bloqueado");return;}
+      if(busy.current || seen.current.has(msg.id) || (isCall && Date.now()-lastCall.current<2000)){reply("ocupado");return;}
+      if(isCall&&!current.room){reply("sem_destino");return;}
+      busy.current=true;
+      if(isCall)lastCall.current=Date.now();
       seen.current.add(msg.id);if(seen.current.size>500){const first=seen.current.values().next().value;if(first)seen.current.delete(first);}
       try{
         const {data:auth,error:authError}=await supabase.auth.getUser();
         if(authError || !auth.user){reply("bloqueado");return;}
-        // Revalidate the active account and destination from the server before every call.
-        const [staff,room,unit,permitted]=await Promise.all([
+        // Always revalidate the actor and unit. Room IDs supplied by the extension are never trusted.
+        const [staff,unit,permitted]=await Promise.all([
           supabase.from("funcionarios").select("id,nome,role,unidade_id,ativo").eq("auth_user_id",auth.user.id).eq("id",actor.id).eq("ativo",true).single(),
-          supabase.from("salas").select("id,nome").eq("id",current.room.id).eq("unidade_id",actor.unidadeId).eq("ativo",true).single(),
-          supabase.from("unidades").select("id").eq("id",actor.unidadeId).eq("ativo",true).single(),
+          supabase.from("unidades").select("id,nome").eq("id",actor.unidadeId).eq("ativo",true).single(),
           freshPermission(actor)
         ]);
-        if(!permitted || unit.error || !unit.data || staff.error || room.error || !room.data || !staff.data || staff.data.unidade_id!==actor.unidadeId ||
-          staff.data.role!==actor.role || !mounted.current || linked.current!==current || current.expires<=Date.now()){
+        const stillLinked=()=>mounted.current && linked.current===current && current.expires>Date.now();
+        if(!permitted || unit.error || !unit.data || staff.error || !staff.data || staff.data.unidade_id!==actor.unidadeId ||
+          staff.data.role!==actor.role || !stillLinked()){
           reply("bloqueado");return;
         }
-        const result=await solicitarChamada(actor.unidadeId,{pacienteNome:name,local:room.data.nome,profissionalNome:staff.data.nome});
+        const {data:activeRooms,error:roomsError}=await supabase.from("salas").select("id,nome").eq("unidade_id",actor.unidadeId).eq("ativo",true).order("nome");
+        if(roomsError||!activeRooms||!stillLinked()){reply("bloqueado");return;}
+        const selection=activeRooms.find(r=>r.id===current.room?.id)??null;
+        if(isList || isSelect){
+          const nextRoom=isSelect?activeRooms.find(r=>r.id===msg.roomId)??null:selection;
+          if(isSelect&&!nextRoom){reply("bloqueado");return;}
+          setRooms(activeRooms);
+          if(nextRoom?.id!==current.room?.id || nextRoom?.nome!==current.room?.nome){
+            const next={...current,room:nextRoom};
+            linked.current=next;setPair(next);setRoomId(nextRoom?.id??"");
+          }
+          reply("ready",{rooms:activeRooms,roomId:nextRoom?.id??"",unitName:unit.data.nome});
+          if(isSelect)setStatus(nextRoom?"Destino atualizado pela extensão: "+nextRoom.nome:"Selecione uma sala.");
+          return;
+        }
+        // Reject a stale/inactivated room instead of silently switching destinations.
+        if(!selection || !name){reply("sem_destino");return;}
+        const result=await solicitarChamada(actor.unidadeId,{pacienteNome:name,local:selection.nome,profissionalNome:staff.data.nome});
         reply(result);
         if(mounted.current && linked.current===current)setStatus(result==="recebida"?"TV confirmou o recebimento.":result==="recebida_sem_audio"?"TV recebeu a chamada, mas está sem áudio.":result==="ocupado"?"Fila ocupada.":result==="nao_confirmada"?"TV não confirmou a chamada.":"Não foi possível enviar a chamada.");
       }catch{reply("erro");}
@@ -126,9 +150,9 @@ function PecBridge({ actor }: { actor: NonNullable<ReturnType<typeof useAuth>["u
     <section className="rounded-lg border bg-card p-4 space-y-3">
       <label htmlFor="pec-room" className="block text-sm font-medium">Sala ou consultório</label>
       <select id="pec-room" className="w-full border rounded-md bg-background p-2" value={roomId} onChange={e=>setRoomId(e.target.value)} disabled={!!pair}>
-        <option value="">Selecione uma sala</option>{rooms.map(room=><option key={room.id} value={room.id}>{room.nome}</option>)}
+        <option value="">Selecione uma sala (ou escolha na extensão)</option>{rooms.map(room=><option key={room.id} value={room.id}>{room.nome}</option>)}
       </select>
-      {pair?<><label htmlFor="pec-token" className="block text-sm font-medium">Código temporário de vínculo (não compartilhe)</label><input id="pec-token" className="w-full border rounded-md bg-background p-2" value={pair.token} readOnly onFocus={e=>e.target.select()} /><button type="button" className="border rounded-md px-3 py-2" onClick={()=>{void navigator.clipboard.writeText(pair.token).then(()=>setStatus("Código copiado.")).catch(()=>setStatus("Selecione e copie o código manualmente."));}}>Copiar código</button><button type="button" className="block w-full border rounded-md px-3 py-2" onClick={unlink}>Desativar integração</button></>:<button type="button" disabled={!roomId} className="w-full bg-primary text-primary-foreground rounded-md px-3 py-2 disabled:opacity-50" onClick={link}>Autorizar e gerar código</button>}
+      {pair?<><label htmlFor="pec-token" className="block text-sm font-medium">Código temporário de vínculo (não compartilhe)</label><input id="pec-token" className="w-full border rounded-md bg-background p-2" value={pair.token} readOnly onFocus={e=>e.target.select()} /><button type="button" className="border rounded-md px-3 py-2" onClick={()=>{void navigator.clipboard.writeText(pair.token).then(()=>setStatus("Código copiado.")).catch(()=>setStatus("Selecione e copie o código manualmente."));}}>Copiar código</button><button type="button" className="block w-full border rounded-md px-3 py-2" onClick={unlink}>Desativar integração</button></>:<button type="button" disabled={!rooms.length} className="w-full bg-primary text-primary-foreground rounded-md px-3 py-2 disabled:opacity-50" onClick={link}>Autorizar e gerar código</button>}
       <p role="status" aria-live="polite" className="text-sm">{status}</p>
     </section>
     <p className="text-sm text-muted-foreground">Utilize somente em computadores autorizados. O código vale por até 8 horas e perde a validade ao sair desta tela ou da conta. Nenhum prontuário é importado. A compatibilidade com a versão local do PEC deve ser homologada antes do uso assistencial.</p>
@@ -136,3 +160,4 @@ function PecBridge({ actor }: { actor: NonNullable<ReturnType<typeof useAuth>["u
   </main>;
 }
 export default PecIntegration;
+

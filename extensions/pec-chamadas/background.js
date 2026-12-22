@@ -1,4 +1,4 @@
-import { BRIDGE_PATH, BRIDGE_CHANNEL, TOKEN_RE, webPage, validName, samePage, validStatus } from './protocol.js';
+import { BRIDGE_PATH, BRIDGE_CHANNEL, TOKEN_RE, webPage, validName, samePage, validStatus, roomState } from './protocol.js';
 const storage = chrome.storage.session;
 const read = async () => (await storage.get('pairing')).pairing || {};
 let busy = false;
@@ -21,11 +21,12 @@ async function connect(message, sender) {
   if (message.type === 'pair-app') {
     if (u.protocol !== 'https:' || u.pathname !== BRIDGE_PATH || !TOKEN_RE.test(message.token)) return {status:'bloqueado'};
     const app = {...scope,token:message.token};
-    if (await relay(app,{type:'ping'}) !== 'ready') return {status:'desconectado'};
-    await storage.set({pairing:{...current,app}});
+    if ((await relay(app,{type:'ping'}))?.status !== 'ready') return {status:'desconectado'};
+    if (current.pec) await chrome.tabs.sendMessage(current.pec.tabId,{type:'pec-stop'}).catch(()=>{});
+    await storage.set({pairing:{app}});
   } else if (message.type === 'pair-pec') {
     if (!current.app || scope.origin === current.app.origin || scope.pathname === BRIDGE_PATH) return {status:'bloqueado'};
-    if (await relay(current.app,{type:'ping'}) !== 'ready') return {status:'desconectado'};
+    if ((await relay(current.app,{type:'ping'}))?.status !== 'ready') return {status:'desconectado'};
     if (current.pec) await chrome.tabs.sendMessage(current.pec.tabId,{type:'pec-stop'}).catch(()=>{});
     await storage.set({pairing:{...current,pec:scope}});
     try { await inject(tab.id); } catch { await storage.set({pairing:{app:current.app}}); return {status:'erro'}; }
@@ -35,33 +36,50 @@ async function connect(message, sender) {
 async function relay(app, request) {
   try {
     const tab = await chrome.tabs.get(app.tabId);
-    if (!samePage(tab.url,app)) return 'desconectado';
+    if (!samePage(tab.url,app)) return {status:'desconectado'};
     const response = await chrome.scripting.executeScript({
       target:{tabId:app.tabId},
       func:(origin,pathname,channel,token,request)=>{
-        if (location.origin!==origin || location.pathname!==pathname) return 'desconectado';
+        if (location.origin!==origin || location.pathname!==pathname) return {status:'desconectado'};
         const id=crypto.randomUUID();
         return new Promise(resolve=>{
           const finish=status=>{clearTimeout(timer);window.removeEventListener('message',onMessage);resolve(status);};
           const onMessage=e=>{
             if(e.source===window && e.origin===origin && e.data?.channel===channel &&
-              e.data?.direction==='response' && e.data?.id===id) finish(e.data.status);
+              e.data?.direction==='response' && e.data?.id===id) finish({status:e.data.status,rooms:e.data.rooms,roomId:e.data.roomId,unitName:e.data.unitName});
           };
-          const timer=setTimeout(()=>finish('nao_confirmada'),16000);
+          const timer=setTimeout(()=>finish({status:'nao_confirmada'}),16000);
           window.addEventListener('message',onMessage);
           window.postMessage({channel,direction:'request',id,token,...request},origin);
         });
       },args:[app.origin,app.pathname,BRIDGE_CHANNEL,app.token,request]
     });
-    return response[0]?.result;
-  } catch { return 'desconectado'; }
+    return response[0]?.result || {status:'desconectado'};
+  } catch { return {status:'desconectado'}; }
 }
 async function handle(message,sender) {
   if (!sender.tab) {
     if (message.type==='get-state' && sender.url===chrome.runtime.getURL('popup.html')) {
       const pair=await read();return {app:!!pair.app,pec:!!pair.pec};
     }
-    if (['pair-app','pair-pec','disconnect'].includes(message.type)) return connect(message,sender);
+    if(sender.url!==chrome.runtime.getURL('popup.html'))return {status:'bloqueado'};
+    if(message.type==='rooms'||message.type==='select-room'){
+      const {app}=await read();
+      if(!app)return {status:'desconectado'};
+      if(message.type==='select-room' && (typeof message.roomId!=='string'||!message.roomId||message.roomId.length>100))return {status:'bloqueado'};
+      if(busy)return {status:'ocupado'};
+      busy=true;
+      try{
+        const result=await relay(app,{type:message.type,...(message.type==='select-room'?{roomId:message.roomId}:{})});
+        if(result.status==='ready')return roomState(result)||{status:'erro'};
+        return {status:validStatus(result.status)?result.status:'erro'};
+      }finally{busy=false;}
+    }
+    if (['pair-app','pair-pec','disconnect'].includes(message.type)) {
+      if(busy)return {status:'ocupado'};
+      busy=true;
+      try{return await connect(message,sender);}finally{busy=false;}
+    }
     return {status:'bloqueado'};
   }
   if (message.type!=='pec-call' || sender.frameId!==0 || !validName(message.name)) return {status:'bloqueado'};
@@ -70,8 +88,8 @@ async function handle(message,sender) {
   if (busy) return {status:'ocupado'};
   busy=true;
   try {
-    const status=await relay(app,{type:'call',name:message.name.trim()});
-    return {status:validStatus(status)?status:'nao_confirmada'};
+    const result=await relay(app,{type:'call',name:message.name.trim()});
+    return {status:validStatus(result.status)?result.status:'nao_confirmada'};
   } finally {busy=false;}
 }
 chrome.runtime.onMessage.addListener((message,sender,respond)=>{
@@ -92,3 +110,4 @@ chrome.tabs.onRemoved.addListener(async id=>{
     if(pair.pec) await chrome.tabs.sendMessage(pair.pec.tabId,{type:'pec-stop'}).catch(()=>{});
   } else if(pair.pec?.tabId===id) await storage.set({pairing:{app:pair.app}});
 });
+
