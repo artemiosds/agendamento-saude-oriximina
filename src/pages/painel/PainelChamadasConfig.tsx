@@ -2,6 +2,8 @@ import { avisarVideoAtualizado } from '@/lib/painelChamadas';
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { usePermissions } from "@/contexts/PermissionsContext";
+import { Link } from "react-router-dom";
 import { PageHeader } from "@/components/ui/page-header";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -17,6 +19,7 @@ const CONFIG_KEY = "painel_tv";
 
 export default function PainelChamadasConfig() {
   const { user, isGlobalAdmin } = useAuth();
+  const { can, loading } = usePermissions();
   const restrito = !!user?.unidadeId && !isGlobalAdmin;
   const [unidades, setUnidades] = useState<{ id: string; nome: string }[]>([]);
   const [unidade, setUnidade] = useState(user?.unidadeId || "");
@@ -86,6 +89,7 @@ export default function PainelChamadasConfig() {
   return (
     <div className="space-y-6">
       <PageHeader title="Painel de Chamadas (TV)" subtitle="Gere o link da TV da recepção e configure o vídeo de espera." />
+      {!loading && user?.ativo && user.unidadeId && (can("agenda","can_execute") || can("fila","can_execute") || can("atendimento","can_execute")) && <Button asChild variant="outline"><Link to="/integracao-pec" target="_blank" rel="noopener noreferrer">Integração PEC (piloto)</Link></Button>}
       <Card>
         <CardContent className="space-y-5 p-6">
           <div className="space-y-2">

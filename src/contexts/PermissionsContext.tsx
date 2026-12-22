@@ -97,7 +97,7 @@ const ROLE_ALIASES: Record<string, string> = {
   master: 'master',
 };
 
-const normalizeRole = (value: string) => {
+export const normalizeRole = (value: string) => {
   const key = (value || '').toLowerCase().trim();
   return ROLE_ALIASES[key] ?? key;
 };

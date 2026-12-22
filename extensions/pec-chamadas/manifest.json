@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "Chamadas Saúde Oriximiná — PEC",
+  "version": "0.1.0",
+  "description": "Aciona o painel institucional a partir da lista de atendimentos autorizada.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Chamadas PEC"
+  }
+}
